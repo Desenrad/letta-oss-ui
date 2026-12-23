@@ -34,10 +34,12 @@ function FileList({
   files,
   selected,
   onSelect,
+  searching = false,
 }: {
   files: MemoryFile[];
   selected: string | null;
   onSelect: (path: string) => void;
+  searching?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const { rootIndex, groups } = useMemo(() => {
@@ -56,7 +58,9 @@ function FileList({
     }
     return {
       rootIndex: indexFiles,
-      groups: [...byDirectory.entries()].sort(([a], [b]) => a.localeCompare(b)),
+      groups: [...byDirectory.entries()].sort(([a], [b]) =>
+        a === "system" ? -1 : b === "system" ? 1 : a.localeCompare(b),
+      ),
     };
   }, [files]);
 
@@ -87,7 +91,7 @@ function FileList({
       {groups.map(([directory, group]) => {
         const hidden = hiddenFiles(group);
         const visible = group.filter((file) => fileName(file.path) !== "MEMORY.md");
-        const isCollapsed = collapsed[directory] ?? false;
+        const isCollapsed = collapsed[directory] ?? (searching ? false : directory !== "system");
         return (
           <div key={directory}>
             <button
@@ -208,6 +212,8 @@ export function MemoryView() {
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [timelineRefresh, setTimelineRefresh] = useState(0);
+  const [showTimeline, setShowTimeline] = useState(false);
+  const [search, setSearch] = useState("");
   // The navigation waiting on the user's answer to "discard your changes?".
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
 
@@ -218,6 +224,16 @@ export function MemoryView() {
     files.find((item) => item.path === "MEMORY.md") ??
     files[0];
   const agentId = agent?.id;
+  const query = search.trim().toLowerCase();
+  const searchedFiles = useMemo(() => {
+    if (!query) return files;
+    return files.filter((item) =>
+      [item.path, item.description ?? "", item.content]
+        .join("\n")
+        .toLowerCase()
+        .includes(query),
+    );
+  }, [files, query]);
 
   const hasUnsavedEdit =
     (mode.kind === "edit" && mode.original !== null && mode.draft !== mode.original) ||
@@ -359,18 +375,47 @@ export function MemoryView() {
             >
               {memory?.loading ? <Spinner className="h-4 w-4" /> : <RefreshIcon className="h-4 w-4" />}
             </button>
+            <button
+              type="button"
+              aria-label="Recent memory changes"
+              title="Recent memory changes (timeline)"
+              aria-pressed={showTimeline}
+              onClick={() => setShowTimeline((value) => !value)}
+              className={`ml-auto rounded-lg p-2 transition-colors ${
+                showTimeline
+                  ? "bg-accent text-brand-content"
+                  : "text-muted hover:bg-ink-900/8 hover:text-ink-800"
+              }`}
+            >
+              <HistoryIcon className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="px-2.5 pb-2">
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search memory..."
+              spellCheck={false}
+              className="field w-full py-1.5 text-xs"
+            />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
-            <FileList
-              files={files}
-              selected={mode.kind === "new" ? null : (file?.path ?? null)}
-              onSelect={(path) =>
-                leave(() => {
-                  setSelectedPath(path);
-                  setMode({ kind: "view" });
-                })
-              }
-            />
+            {searchedFiles.length === 0 && query ? (
+              <p className="px-2 py-4 text-xs text-muted">No memory files match ?{search.trim()}?.</p>
+            ) : (
+              <FileList
+                files={searchedFiles}
+                searching={Boolean(query)}
+                selected={mode.kind === "new" ? null : (file?.path ?? null)}
+                onSelect={(path) =>
+                  leave(() => {
+                    setSelectedPath(path);
+                    setMode({ kind: "view" });
+                  })
+                }
+              />
+            )}
           </div>
           {files.some((item) => item.system) && (
             <p className="flex items-center gap-2 border-t border-border px-3.5 py-2.5 text-xs text-muted">
@@ -380,6 +425,9 @@ export function MemoryView() {
           )}
         </div>
 
+        {showTimeline && agentId ? (
+          <MemoryTimeline agentId={agentId} refreshKey={timelineRefresh} />
+        ) : (
         <div className="flex min-w-0 flex-1 flex-col">
           {memory?.error ? (
             <div className="p-6 text-sm text-error" role="alert">
@@ -559,10 +607,7 @@ export function MemoryView() {
             </div>
           )}
         </div>
-
-        {/* The timeline is a column on the right: memory changes are read while
-            the file they touch stays on screen, so no modal is needed. */}
-        {agentId ? <MemoryTimeline agentId={agentId} refreshKey={timelineRefresh} /> : null}
+        )}
       </div>
 
       <Dialog.Root open={confirmingDelete} onOpenChange={(open) => setConfirmingDelete(open)}>

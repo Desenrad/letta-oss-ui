@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { droppedFilePath } from "../lib/droppedFile";
 import { contextFill } from "../lib/context";
+import { VoiceMic } from "./VoiceMic";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { folderName, shortPath } from "../lib/format";
 import { NEW_CHAT, selectModel, useAppStore } from "../store";
@@ -760,6 +761,7 @@ export function Composer({ disabled }: { disabled: boolean }) {
               onSetWindow={setContextWindow}
             />
           ) : null}
+          <VoiceMic disabled={disabled} />
           {running && activeId ? (
             <button
               type="button"

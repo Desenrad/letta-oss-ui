@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   Menu,
   nativeTheme,
+  session,
   shell,
   type MenuItemConstructorOptions,
 } from "electron";
@@ -13,7 +14,7 @@ import { join } from "node:path";
 import { broadcast, registerIpc } from "./ipc.js";
 import { getLoadedModels, listInstalledModels, loadModel, resolveGgufPath, unloadModel } from "./libs/fit.js";
 import { getSettings, updateSettings } from "./libs/settings.js";
-import { disconnect, initRuntime, sendMessage, stopTurn } from "./libs/runtime.js";
+import { disconnect, initRuntime, sendMessage, stopTurn, warmupAgent } from "./libs/runtime.js";
 import { visibleUserText } from "./libs/transcript.js";
 import { registerLocalSendHandler, startPortalBridge, type PortalBridge } from "./libs/portal-bridge.js";
 import { duckduckgoBrowserSearch, googleBrowserSearch } from "./libs/browserSearch.js";
@@ -68,6 +69,15 @@ async function servedIdFor(path: string, port: number): Promise<string | null> {
  * is left alone: loadModel checks that itself. Failures are not fatal, the
  * picker can still load one by hand, but they are logged with the reason.
  */
+
+function preloadPromptCache(): void {
+  const agentId = getSettings().agentId;
+  console.log("warmup: priming the local model prompt cache in the background");
+  void warmupAgent(agentId)
+    .then((result) => console.log(`warmup: ${JSON.stringify(result)}`))
+    .catch((error) => console.log(`warmup failed: ${String(error)}`));
+}
+
 async function restoreLastModel(): Promise<void> {
   const settings = getSettings();
   const remembered = settings.lastModel;
@@ -106,6 +116,7 @@ async function restoreLastModel(): Promise<void> {
     const id = (await servedIdFor(path, resident.port)) ?? resident.name;
     if (settings.lastModel !== id) void updateSettings({ lastModel: id });
     broadcast({ type: "models.changed" });
+    preloadPromptCache();
     return;
   }
   // A served GGUF is addressed by the server's own model id, never by a made-up
@@ -170,7 +181,10 @@ async function restoreLastModel(): Promise<void> {
   // The harness discovered models before this server was listening, so its
   // catalog is missing the one just loaded. The window rediscovering now means
   // the picker and the first send both see it, instead of the send failing.
-  if (result.ok) broadcast({ type: "models.changed" });
+  if (result.ok) {
+    broadcast({ type: "models.changed" });
+    preloadPromptCache();
+  }
 }
 
 /**
@@ -484,6 +498,21 @@ if (!app.requestSingleInstanceLock()) {
     inheritShellPath();
     Menu.setApplicationMenu(buildMenu());
     registerIpc();
+    // Desktop voice mode records from the microphone inside the renderer. Allow
+    // audio capture (and only audio) for this app's own URLs.
+    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+      const media = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+      const url = webContents?.getURL() ?? "";
+      if (permission === "media" && media.includes("audio") && (isAppUrl(url) || url.startsWith(DEV_URL))) {
+        callback(true);
+        return;
+      }
+      callback(false);
+    });
+    session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
+      if (permission !== "media") return false;
+      return requestingOrigin.startsWith(DEV_URL) || requestingOrigin.startsWith("file://");
+    });
     portalBridge = startPortalBridge({
       port: Number(process.env.OSS_UI_PORTAL_BRIDGE_PORT ?? 9881),
       send: async (input) => {

@@ -962,6 +962,52 @@ async function runTurn(turn: Turn, text: string, otid: string): Promise<void> {
   }
 }
 
+/** Prime the local model's prompt cache with the harness system prompt at startup.
+ * Uses a throwaway archived conversation so the first real chat skips the ~40k
+ * token system/memory prefill. */
+export async function warmupAgent(agentId?: string | null): Promise<{ ok: boolean; detail?: string }> {
+  const sdk = await ensureClient();
+  let id = agentId || getSettings().agentId;
+  if (!id) {
+    try {
+      const agents = await sdk.agents.list({ limit: 1 });
+      id = agents[0]?.id ?? null;
+    } catch {
+      id = null;
+    }
+  }
+  if (!id) return { ok: false, detail: "no agent" };
+  let conversationId: string | null = null;
+  try {
+    const conversation = await sdk.conversations.create({ agentId: id, summary: "__warmup__" });
+    conversationId = conversation.id;
+    const memoryDisabled = getMemoryDisabled();
+    const session = sdk.resumeSession(conversation.id, {
+      cwd: process.cwd(),
+      permissionMode: getPermissionMode(),
+      ...(memoryDisabled
+        ? { stateless: true }
+        : {
+            ...(getLiteMode() ? { skillSources: [] } : {}),
+            tools: [...webTools, notesTool(conversation.id)],
+          }),
+    });
+    await session.send("Warm-up only. Reply with the single word READY and do not use tools or change memory.", {
+      otid: randomUUID(),
+    });
+    for await (const message of session.stream()) {
+      if (message.type === "result" || message.type === "error") break;
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, detail: describeError(error) };
+  } finally {
+    if (conversationId) {
+      await sdk.conversations.update(conversationId, { archived: true }).catch(() => undefined);
+    }
+  }
+}
+
 export async function sendMessage(input: SendMessageInput): Promise<ConversationSummary> {
   const sdk = await ensureClient();
   const text = input.text.trim();

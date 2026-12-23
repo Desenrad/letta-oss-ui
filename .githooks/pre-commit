@@ -1,0 +1,4 @@
+#!/bin/sh
+# Blocks secrets, local memory/settings, and stray personal media from being committed.
+# The check only looks at what is staged (git index).
+exec python "$(git rev-parse --show-toplevel)/.githooks/check_staged.py"

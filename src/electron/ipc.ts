@@ -45,7 +45,7 @@ import {
   loadModel,
   plannedContextWindow,
 } from "./libs/fit.js";
-import { listMemoryLog } from "./libs/memoryLog.js";
+import { listMemoryLog, memoryCommitDiff } from "./libs/memoryLog.js";
 import { configureSearch, findSearxng, probeSearch, researchBrief, searchBrief, webSearch } from "./libs/search.js";
 import { researchRead, researchSessions, researchStart, researchSweep } from "./libs/research.js";
 import { getCookbook } from "./libs/cookbook.js";
@@ -53,6 +53,7 @@ import { getDependencies } from "./libs/deps.js";
 import { hubRepoDetail, pullHubFile, searchHub } from "./libs/hub.js";
 import { getNotes, getNotesPins, setNotes, setNotesPinned } from "./libs/notes.js";
 import { setReasoningEffort } from "./libs/runtime.js";
+import { voiceSpeak, voiceTranscribe } from "./libs/voice.js";
 import {
   addConversationMedia,
   getConversationMedia,
@@ -102,7 +103,10 @@ const handlers: Handlers = {
   deleteMemoryFile,
   listMemoryHistory,
   listMemoryLog,
+  memoryCommitDiff,
   readMemoryFileAt,
+  voiceTranscribe,
+  voiceSpeak,
   listConversations,
   loadHistory,
   previewFile: (path) => previewLocalFile(path),

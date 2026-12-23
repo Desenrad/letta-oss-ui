@@ -384,6 +384,25 @@ export type MemoryCommit = {
   files?: string[];
 };
 
+export type MemoryDiffLine = {
+  kind: "add" | "del" | "context" | "hunk";
+  oldNumber: number | null;
+  newNumber: number | null;
+  text: string;
+};
+
+export type MemoryDiffFile = {
+  path: string;
+  oldPath?: string;
+  status: "added" | "deleted" | "modified" | "renamed" | "unknown";
+  lines: MemoryDiffLine[];
+};
+
+export type MemoryCommitDiff = {
+  sha: string;
+  files: MemoryDiffFile[];
+};
+
 export type ConversationSummary = {
   id: string;
   agentId: string;
@@ -525,7 +544,10 @@ export type AppRequests = {
   deleteMemoryFile(agentId: string, path: string): void;
   listMemoryHistory(agentId: string, path: string): MemoryCommit[];
   listMemoryLog(agentId: string, limit: number): MemoryCommit[];
+  memoryCommitDiff(agentId: string, sha: string): MemoryCommitDiff;
   readMemoryFileAt(agentId: string, path: string, sha: string): string;
+  voiceTranscribe(audioBase64: string, contentType: string): { ok: boolean; text?: string; error?: string };
+  voiceSpeak(text: string): { ok: boolean; audioBase64?: string; error?: string };
   listConversations(agentId: string): ConversationSummary[];
   loadHistory(conversationId: string, limit: number): HistoryResult;
   renameConversation(conversationId: string, title: string): ConversationSummary;
