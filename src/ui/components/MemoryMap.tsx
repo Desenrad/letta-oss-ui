@@ -21,14 +21,17 @@ function MemoryMap({ onOpen }: { onOpen: (path: string) => void }) {
 
   return (
     <div className="flex h-full w-full flex-col gap-2">
-      <label className="flex items-center gap-2 text-[11px] text-ink-600">
-        <input
-          type="checkbox"
-          checked={showOrphans}
-          onChange={(event) => setShowOrphans(event.target.checked)}
-        />
-        show unreferenced files
-      </label>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-600">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={showOrphans}
+            onChange={(event) => setShowOrphans(event.target.checked)}
+          />
+          show unreferenced files
+        </label>
+        <span className="text-muted">persona at center ? folder hubs ? accent lines are references</span>
+      </div>
       <div className="min-h-0 flex-1">
         <MemoryMap3D files={files} onOpen={onOpen} showOrphans={showOrphans} />
       </div>

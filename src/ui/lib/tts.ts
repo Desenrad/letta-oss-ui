@@ -10,6 +10,7 @@ export class VoiceSpeechFilter {
   private inFence = false;
   private codeNoted = false;
   private tableNoted = false;
+  private skippingSources = false;
 
   feed(delta: string): string[] {
     this.raw += String(delta || "");
@@ -45,8 +46,16 @@ export class VoiceSpeechFilter {
 
   private sanitize(text: string): string[] {
     const out: string[] = [];
+    if (this.skippingSources) return out;
     const kept: string[] = [];
     for (const line of text.split(/\r?\n/)) {
+      if (
+        /^\s{0,3}(?:#{1,6}\s*)?(?:sources?|references?|citations?|links?)\s*:?\s*$/i.test(line) ||
+        /^\s{0,3}(?:#{1,6}\s*)?(?:sources?|references?|citations?)\s*:/i.test(line)
+      ) {
+        this.skippingSources = true;
+        break;
+      }
       const pipes = (line.match(/\|/g) ?? []).length;
       if (pipes >= 2) {
         const note = this.note("table");
@@ -59,7 +68,9 @@ export class VoiceSpeechFilter {
         .replace(/^\s{0,4}[-*+]\s+/, "")
         .replace(/^\s{0,4}\d+[.)]\s+/, "")
         .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/\[[^\]]*\]\([^)]*\)/g, "")
+        .replace(/https?:\/\/[^\s)\]]+/gi, "")
+        .replace(/\[\d+(?:\s*,\s*\d+)*\]/g, "")
         .replace(/`([^`]*)`/g, "$1")
         .replace(/\*\*([^*]+)\*\*/g, "$1")
         .replace(/__([^_]+)__/g, "$1")
@@ -70,6 +81,7 @@ export class VoiceSpeechFilter {
         .replace(/[*_`#]+/g, "")
         .replace(/\s+/g, " ")
         .trim();
+      if (/^(?:sources?|references?|citations?|links?)\b/i.test(clean)) continue;
       if (clean) kept.push(clean);
     }
     const joined = kept.join(" ").replace(/\s+/g, " ").trim();

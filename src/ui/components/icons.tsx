@@ -129,6 +129,13 @@ export const MicIcon = (props: IconProps) => (
   </Icon>
 );
 
+export const SpeakerIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4Z" />
+    <path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" />
+  </Icon>
+);
+
 export const Spinner = ({ className = "h-4 w-4", ...props }: IconProps) => (
   <svg
     viewBox="0 0 24 24"

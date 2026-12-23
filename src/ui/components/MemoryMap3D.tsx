@@ -13,13 +13,28 @@ function token(name: string, fallback: string): string {
   return value || fallback;
 }
 
+function glowTexture(THREE: typeof import("three")): import("three").CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 96;
+  canvas.height = 96;
+  const ctx = canvas.getContext("2d")!;
+  const gradient = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
+  gradient.addColorStop(0, "rgba(255,255,255,1)");
+  gradient.addColorStop(0.18, "rgba(255,255,255,0.72)");
+  gradient.addColorStop(0.45, "rgba(255,255,255,0.22)");
+  gradient.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 96, 96);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 /**
- * The memory as an interactive 3D space: folders anchor clusters, linked files
- * sit near each other, and files nothing reaches float on an outer shell.
- * three.js is imported lazily - the modal is the only place that pays for it.
- *
- * Controls (three's OrbitControls): scroll zooms toward the cursor, left-drag
- * rotates, right-drag pans, double-click focuses a file or frames everything.
+ * The memory as an interactive 3D space. Persona sits at the center, folder
+ * hubs radiate from it and own their files as a tree, and real references
+ * (wikilinks, markdown links, index entries, inferred topic links) add extra
+ * lines. Circles are small with additive glow halos and never overlap.
  */
 export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
   const host = useRef<HTMLDivElement | null>(null);
@@ -40,9 +55,10 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
 
     const layout = layoutMemory(files);
     const visible = showOrphans ? layout.nodes : layout.nodes.filter((node) => node.relevant);
+    const visibleSet = new Set(visible.map((node) => node.path));
+    const edges = layout.edges.filter((edge) => visibleSet.has(edge.from) && visibleSet.has(edge.to));
 
     void (async () => {
-      // Lazy: three is ~165 KB and only the map needs it.
       const THREE = await import("three");
       const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
       if (disposed) return;
@@ -50,13 +66,18 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       const accent = token("--color-accent", "#ff2e88");
       const border = token("--color-border", "#23233a");
       const muted = token("--color-ink-600", "#8b9bb3");
+      const ink = token("--color-ink-900", "#e6eef5");
 
+      const visibleRadius = Math.max(
+        12,
+        ...visible.map((node) => Math.hypot(node.position.x, node.position.y, node.position.z)),
+      );
       const width = element.clientWidth || 640;
       const height = element.clientHeight || 420;
       const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 2000);
-      const framing = layout.radius * 2.4 + 24;
-      camera.position.set(framing * 0.7, framing * 0.45, framing * 0.7);
+      const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 4000);
+      const framing = visibleRadius * 1.75 + 22;
+      camera.position.set(framing * 0.72, framing * 0.46, framing * 0.72);
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
       renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
@@ -64,59 +85,98 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       element.appendChild(renderer.domElement);
 
       const controls = new OrbitControls(camera, renderer.domElement);
-      // Scroll zooms toward the cursor instead of the screen center.
       controls.zoomToCursor = true;
       controls.enableDamping = true;
       controls.dampingFactor = 0.12;
-      controls.minDistance = 4;
+      controls.minDistance = 2;
       controls.maxDistance = framing * 4;
 
-      // One shared geometry, one material per state: a dozen to a few hundred
-      // spheres is trivial to draw, and the shared geometry keeps memory flat.
       const sphere = new THREE.SphereGeometry(1, 16, 12);
       const materials = {
-        relevant: new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.85 }),
-        orphan: new THREE.MeshBasicMaterial({ color: muted, transparent: true, opacity: 0.3 }),
-        hover: new THREE.MeshBasicMaterial({ color: accent }),
-        folder: new THREE.MeshBasicMaterial({ color: border }),
+        persona: new THREE.MeshBasicMaterial({ color: new THREE.Color(ink).lerp(new THREE.Color(accent), 0.35) }),
+        relevant: new THREE.MeshBasicMaterial({ color: accent }),
+        orphan: new THREE.MeshBasicMaterial({ color: muted, transparent: true, opacity: 0.35 }),
+        folder: new THREE.MeshBasicMaterial({ color: new THREE.Color(muted).lerp(new THREE.Color(ink), 0.4) }),
       };
+      const glowMap = glowTexture(THREE);
+      const glowMaterials: import("three").SpriteMaterial[] = [];
+
+      const addGlow = (position: import("three").Vector3, radius: number, color: string, opacity: number) => {
+        const material = new THREE.SpriteMaterial({
+          map: glowMap,
+          color,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const sprite = new THREE.Sprite(material);
+        sprite.position.copy(position);
+        sprite.scale.setScalar(radius * 4.8);
+        scene.add(sprite);
+        glowMaterials.push(material);
+      };
+
       const nodes = visible.map((node) => {
-        const radius = node.relevant ? 1.1 + node.weight * 1.4 : 0.6;
-        const mesh = new THREE.Mesh(sphere, node.relevant ? materials.relevant : materials.orphan);
+        const material =
+          node.kind === "persona"
+            ? materials.persona
+            : node.kind === "folder"
+              ? materials.folder
+              : node.relevant
+                ? materials.relevant
+                : materials.orphan;
+        const radius = node.radius;
+        const mesh = new THREE.Mesh(sphere, material);
         mesh.position.set(node.position.x, node.position.y, node.position.z);
         mesh.scale.setScalar(radius);
-        mesh.userData = { path: node.path, radius, relevant: node.relevant };
+        mesh.userData = { path: node.path, radius, relevant: node.relevant, kind: node.kind };
         scene.add(mesh);
+        if (node.kind === "persona") addGlow(mesh.position, radius * 1.9, accent, 0.78);
+        else if (node.kind === "folder") addGlow(mesh.position, radius * 2.2, muted, 0.34);
+        else addGlow(mesh.position, radius * 2.2, node.relevant ? accent : muted, node.relevant ? 0.5 : 0.16);
         return { node, mesh };
       });
 
-      // Folder anchors: a small marker at each cluster's center, sized by count.
-      for (const folder of layout.folders) {
-        const marker = new THREE.Mesh(sphere, materials.folder);
-        marker.position.set(folder.position.x, folder.position.y, folder.position.z);
-        marker.scale.setScalar(0.5 + Math.sqrt(folder.count) * 0.35);
-        marker.userData = { folder: folder.folder };
-        scene.add(marker);
+      // Edges: folder tree lines are quiet; file-to-file references glow accent.
+      const byPath = new Map(nodes.map((entry) => [entry.node.path, entry.mesh]));
+      const hierarchyPoints: number[] = [];
+      const referencePoints: number[] = [];
+      const segment = (fromPath: string, toPath: string): number[] | null => {
+        const from = byPath.get(fromPath);
+        const to = byPath.get(toPath);
+        if (!from || !to) return null;
+        const direction = new THREE.Vector3().subVectors(to.position, from.position);
+        const distance = direction.length();
+        if (distance < 0.001) return null;
+        direction.normalize();
+        const fromRadius = Number(from.userData.radius) || 0.4;
+        const toRadius = Number(to.userData.radius) || 0.4;
+        const start = from.position.clone().addScaledVector(direction, fromRadius * 0.92);
+        const end = to.position.clone().addScaledVector(direction, -toRadius * 0.92);
+        return [start.x, start.y, start.z, end.x, end.y, end.z];
+      };
+      for (const edge of edges) {
+        const pts = segment(edge.from, edge.to);
+        if (!pts) continue;
+        const isHierarchy =
+          edge.from.startsWith("folder:") ||
+          edge.to.startsWith("folder:") ||
+          (edge.from === layout.center && edge.to.startsWith("folder:"));
+        (isHierarchy ? hierarchyPoints : referencePoints).push(...pts);
       }
+      const makeLines = (points: number[], color: string, opacity: number) => {
+        if (points.length === 0) return null;
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+        const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+        const lines = new THREE.LineSegments(geometry, material);
+        scene.add(lines);
+        return { geometry, material };
+      };
+      const hierarchyLines = makeLines(hierarchyPoints, border, 0.75);
+      const referenceLines = makeLines(referencePoints, accent, 0.48);
 
-      // Every edge in one geometry: one draw call, not one per line.
-      const byPath = new Map(nodes.map((entry) => [entry.node.path, entry.mesh.position]));
-      const points: number[] = [];
-      for (const edge of layout.edges) {
-        const from = byPath.get(edge.from);
-        const to = byPath.get(edge.to);
-        if (!from || !to) continue;
-        points.push(from.x, from.y, from.z, to.x, to.y, to.z);
-      }
-      const edgeGeometry = new THREE.BufferGeometry();
-      edgeGeometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-      const edgeLines = new THREE.LineSegments(
-        edgeGeometry,
-        new THREE.LineBasicMaterial({ color: border, transparent: true, opacity: 0.8 }),
-      );
-      scene.add(edgeLines);
-
-      // Hover picking.
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
       const canvas = renderer.domElement;
@@ -125,11 +185,9 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         pointer.set(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1);
         raycaster.setFromCamera(pointer, camera);
         const hit = raycaster.intersectObjects(nodes.map((entry) => entry.mesh), false)[0];
-        return hit?.object.userData.path as string | undefined;
+        return hit ? (hit.object.userData.path as string) : undefined;
       };
 
-      // Click opens a file, but only when it was a click: a drag that orbits
-      // the scene must not open whatever was under the pointer at release.
       let down: { x: number; y: number; path?: string } | null = null;
       const onPointerDown = (event: PointerEvent) => {
         if (event.button !== 0) return;
@@ -140,27 +198,25 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
         const path = down.path;
         down = null;
-        if (moved <= 5 && path) onOpen(path);
+        if (moved <= 5 && path && !path.startsWith("folder:")) onOpen(path);
       };
       const onPointerMove = (event: PointerEvent) => {
         if (down) return;
         const path = pick(event);
         if (path !== hoverRef.current) setHover(path ?? null);
-        canvas.style.cursor = path ? "pointer" : "grab";
+        canvas.style.cursor = path && !path.startsWith("folder:") ? "pointer" : "grab";
       };
-      // Double-click focuses: the camera target and dolly move to the file, or
-      // back out to frame everything on empty space.
       const onDoubleClick = (event: MouseEvent) => {
         const path = pick(event as unknown as PointerEvent);
         const entry = nodes.find((item) => item.node.path === path);
         const target = entry?.mesh.position;
         if (entry && target) {
           controls.target.copy(target);
-          camera.position.copy(target).add(new THREE.Vector3(0, 2, 12));
+          camera.position.copy(target).add(new THREE.Vector3(0, 2, Math.max(4, framing * 0.18)));
           controls.update();
         } else {
           controls.target.set(0, 0, 0);
-          camera.position.set(framing * 0.7, framing * 0.45, framing * 0.7);
+          camera.position.set(framing * 0.72, framing * 0.46, framing * 0.72);
           controls.update();
         }
       };
@@ -169,21 +225,31 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       canvas.addEventListener("pointermove", onPointerMove);
       canvas.addEventListener("dblclick", onDoubleClick);
 
-      // Labels as DOM, projected each frame: they inherit the theme's text
-      // styles for free and stay crisp, unlike canvas sprites.
       const labelHost = labels.current;
       const labelElements = new Map<string, HTMLDivElement>();
-      const labelFor = (path: string) => {
-        let node = labelElements.get(path);
-        if (!node && labelHost) {
-          node = document.createElement("div");
-          node.textContent = path.split("/").pop() ?? path;
-          node.className = "pointer-events-none absolute whitespace-nowrap rounded bg-surface/80 px-1 text-[10px] text-ink-600";
-          labelHost.appendChild(node);
-          labelElements.set(path, node);
+      const labelFor = (node: (typeof visible)[number]) => {
+        let element = labelElements.get(node.path);
+        if (!element && labelHost) {
+          element = document.createElement("div");
+          element.textContent = node.kind === "file" ? node.label : node.label;
+          element.className = `pointer-events-none absolute whitespace-nowrap rounded px-1 text-[10px] ${
+            node.kind === "folder"
+              ? "bg-surface/75 text-ink-700 font-mono"
+              : node.kind === "persona"
+                ? "bg-surface/85 text-ink-900 font-semibold"
+                : "bg-surface/70 text-ink-600"
+          }`;
+          labelHost.appendChild(element);
+          labelElements.set(node.path, element);
         }
-        return node;
+        return element;
       };
+      const degree = new Map<string, number>();
+      for (const edge of edges) {
+        if (edge.from.startsWith("folder:") || edge.to.startsWith("folder:")) continue;
+        degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1);
+        degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1);
+      }
 
       const projected = new THREE.Vector3();
       const render = () => {
@@ -192,12 +258,14 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         renderer.render(scene, camera);
         const current = hoverRef.current;
         const box = canvas.getBoundingClientRect();
-        // Only the hovered file and the highest-degree files get labels; past
-        // ~200 nodes the DOM transforms, not the draw calls, are the cost.
         for (const { node, mesh } of nodes) {
-          const label = labelFor(node.path);
+          const label = labelFor(node);
           if (!label) continue;
-          const shown = node.path === current || (!current && node.relevant && layout.edges.filter((edge) => edge.to === node.path).length >= 2);
+          const shown =
+            node.kind === "folder" ||
+            node.kind === "persona" ||
+            node.path === current ||
+            (!current && node.relevant && (degree.get(node.path) ?? 0) >= 4);
           if (!shown) {
             label.style.display = "none";
             continue;
@@ -235,11 +303,13 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         canvas.removeEventListener("dblclick", onDoubleClick);
         controls.dispose();
         sphere.dispose();
-        edgeGeometry.dispose();
+        hierarchyLines?.geometry.dispose();
+        hierarchyLines?.material.dispose();
+        referenceLines?.geometry.dispose();
+        referenceLines?.material.dispose();
         for (const material of Object.values(materials)) material.dispose();
-        (edgeLines.material as import("three").LineBasicMaterial).dispose();
-        // Without this every open of the modal leaks a WebGL context, and the
-        // browser only allows a handful before killing the oldest.
+        for (const material of glowMaterials) material.dispose();
+        glowMap.dispose();
         renderer.dispose();
         renderer.forceContextLoss();
         canvas.remove();
@@ -259,7 +329,9 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       <div ref={labels} className="pointer-events-none absolute inset-0 overflow-hidden" />
       {hover ? (
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-surface/90 px-2 py-1 text-[11px] text-ink-600">
-          {hover} · click to open
+          {hover.startsWith("folder:")
+            ? `${hover.slice(7)} folder ? double-click to focus`
+            : `${hover} ? click to open`}
         </div>
       ) : null}
     </div>

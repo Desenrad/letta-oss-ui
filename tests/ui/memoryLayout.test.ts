@@ -64,4 +64,33 @@ describe("layoutMemory", () => {
     expect(folders.get("reference")).toBe(2);
     expect(folders.get("notes")).toBe(1);
   });
+
+  it("keeps the persona at the center and connects every file through a folder hub", () => {
+    const layout = layoutMemory(files);
+    const persona = layout.nodes.find((node) => node.path === "system/persona.md")!;
+    expect(persona.kind).toBe("persona");
+    expect(persona.position).toEqual({ x: 0, y: 0, z: 0 });
+    expect(layout.nodes.some((node) => node.kind === "folder")).toBe(true);
+    expect(layout.edges).toContainEqual({ from: "system/persona.md", to: "folder:system" });
+    for (const node of layout.nodes.filter((item) => item.kind === "file")) {
+      const connected = layout.edges.some((edge) => edge.from === node.path || edge.to === node.path);
+      expect(connected, node.path).toBe(true);
+    }
+  });
+
+  it("keeps rendered circles from overlapping or nesting", () => {
+    const layout = layoutMemory(files);
+    for (let i = 0; i < layout.nodes.length; i += 1) {
+      for (let j = i + 1; j < layout.nodes.length; j += 1) {
+        const a = layout.nodes[i]!;
+        const b = layout.nodes[j]!;
+        const distance = Math.hypot(
+          a.position.x - b.position.x,
+          a.position.y - b.position.y,
+          a.position.z - b.position.z,
+        );
+        expect(distance, `${a.path} vs ${b.path}`).toBeGreaterThan(a.radius + b.radius);
+      }
+    }
+  });
 });

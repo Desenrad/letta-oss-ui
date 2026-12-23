@@ -6,6 +6,7 @@ import type { ChatCompactionRow, ChatRow, ChatTextRow, ChatToolRow } from "../ty
 import { ChevronRightIcon, Spinner } from "./icons";
 import { UserAttachments } from "./Attachments";
 import { useAppStore } from "../store";
+import { SpeakButton } from "./SpeakButton";
 
 function formatStamp(at?: number): string {
   if (!at) return "";
@@ -87,14 +88,17 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
         <span className="tabular-nums" title="Rough estimate: 4 characters per token">
           ~{estimateTokens(row.text).toLocaleString()} tokens
         </span>
-        <button
-          type="button"
-          className="hover:text-ink-800"
-          title="Copy this answer"
-          onClick={() => void navigator.clipboard.writeText(row.text)}
-        >
-          copy
-        </button>
+        <div className="flex items-center gap-2">
+          <SpeakButton text={row.text} />
+          <button
+            type="button"
+            className="hover:text-ink-800"
+            title="Copy this answer"
+            onClick={() => void navigator.clipboard.writeText(row.text)}
+          >
+            copy
+          </button>
+        </div>
       </div>
     </div>
   );

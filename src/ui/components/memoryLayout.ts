@@ -2,11 +2,15 @@
  * Where memory files go in the 3D map. Pure math, no three.js: the renderer
  * only draws what this decides, so the layout can be tested without a canvas.
  *
- * Folders anchor the space - files in the same directory share a region - and
- * a short relaxation pass tightens linked files toward each other without ever
- * letting a cluster leave its anchor. Files nothing points at and nothing
- * indexes are pushed to an outer shell, so they never sit among the ones that
- * matter. The same files always produce the same positions.
+ * Structure:
+ * - The persona file is the center of the space.
+ * - Every top-level folder gets a hub node around the persona; all of that
+ *   folder's files hang off the hub, so no file is ever left without a line.
+ * - Files also connect to each other from real [[wikilinks]] / markdown links,
+ *   folder index entries, and inferred keyword overlap for otherwise-unlinked
+ *   files.
+ * - Files never overlap: positions are relaxed with a minimum separation equal
+ *   to the two rendered radii plus a margin.
  */
 
 export type Vec3 = { x: number; y: number; z: number };
@@ -14,6 +18,8 @@ export type Vec3 = { x: number; y: number; z: number };
 export type MemoryFile = { path: string; content: string };
 
 export type MemoryEdge = { from: string; to: string };
+
+export type MemoryNodeKind = "file" | "folder" | "persona";
 
 export type LaidOutNode = {
   path: string;
@@ -25,6 +31,9 @@ export type LaidOutNode = {
   position: Vec3;
   /** 0-1, from file size: how big the dot is. */
   weight: number;
+  kind: MemoryNodeKind;
+  /** Drawn circle radius in world units (positions keep these apart). */
+  radius: number;
 };
 
 export type MemoryLayout = {
@@ -33,52 +42,115 @@ export type MemoryLayout = {
   folders: Array<{ folder: string; count: number; position: Vec3 }>;
   /** Radius of the relevant cluster, for framing the camera. */
   radius: number;
+  /** File path at the center (persona.md when present). */
+  center: string | null;
 };
-
-/** `[[path]]` references and relative markdown links between memory files. */
-export function referencesIn(content: string): string[] {
-  const found = new Set<string>();
-  for (const match of content.matchAll(/\[\[([^\]]+)\]\]/g)) {
-    if (match[1]) found.add(match[1].trim());
-  }
-  for (const match of content.matchAll(/\]\(([^)#]+?\.md)\)/g)) {
-    if (match[1]) found.add(match[1].trim());
-  }
-  return [...found];
-}
 
 const folderOf = (path: string) => {
   const parts = path.split("/");
   return parts.length > 1 ? parts.slice(0, -1).join("/") : "";
 };
 
+const topFolderOf = (path: string) => path.split("/")[0] && path.includes("/") ? path.split("/")[0]! : "";
+
 const labelOf = (path: string) => path.split("/").pop() ?? path;
 
-/** The edges of the graph: references resolved to files, de-duplicated. */
+/** `[[path]]` references and relative markdown links between memory files. */
+export function referencesIn(content: string): string[] {
+  const found = new Set<string>();
+  for (const match of content.matchAll(/\[\[([^\]]+)\]\]/g)) {
+    if (match[1]) found.add(match[1].split("|")[0]!.trim());
+  }
+  for (const match of content.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g)) {
+    const target = (match[1] ?? "").trim().split(/\s+/)[0] ?? "";
+    if (!target) continue;
+    if (/^(?:https?:|mailto:|data:|#)/i.test(target)) continue;
+    found.add(target);
+  }
+  return [...found];
+}
+
+function normalizePath(path: string): string {
+  const parts: string[] = [];
+  for (const part of path.replace(/\\/g, "/").split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return parts.join("/");
+}
+
+function resolveReference(
+  reference: string,
+  fromPath: string,
+  byPath: Set<string>,
+  byBasename: Map<string, string[]>,
+): string | null {
+  let raw = String(reference || "").trim().replace(/^<|>$/g, "").split("#")[0]?.split("?")[0] ?? "";
+  if (!raw || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return null;
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // keep as written
+  }
+  raw = raw.replace(/\\/g, "/").replace(/^\/+/, "").replace(/^\.\//, "");
+  const variants = [raw];
+  if (!/\.md$/i.test(raw)) variants.push(`${raw}.md`);
+  const sourceDir = folderOf(fromPath);
+  const candidates: string[] = [];
+  for (const variant of variants) {
+    if (sourceDir) candidates.push(normalizePath(`${sourceDir}/${variant}`));
+    candidates.push(normalizePath(variant));
+  }
+  for (const candidate of candidates) {
+    if (byPath.has(candidate)) return candidate;
+  }
+  for (const variant of variants) {
+    const base = variant.split("/").pop() ?? variant;
+    const matches = byBasename.get(base.toLowerCase());
+    if (!matches || matches.length === 0) continue;
+    if (matches.length === 1) return matches[0]!;
+    // Prefer a match in the same directory, then the shortest path.
+    const sameDir = matches.find((candidate) => folderOf(candidate) === sourceDir);
+    if (sameDir) return sameDir;
+    return [...matches].sort((a, b) => a.length - b.length)[0]!;
+  }
+  return null;
+}
+
 export function memoryEdges(files: MemoryFile[]): MemoryEdge[] {
   const byPath = new Set(files.map((file) => file.path));
-  const byName = new Map(files.map((file) => [labelOf(file.path), file.path]));
+  const byBasename = new Map<string, string[]>();
+  for (const file of files) {
+    const base = labelOf(file.path).toLowerCase();
+    byBasename.set(base, [...(byBasename.get(base) ?? []), file.path]);
+  }
   const edges: MemoryEdge[] = [];
   const seen = new Set<string>();
+  const add = (from: string, to: string) => {
+    if (!from || !to || from === to) return;
+    const key = `${from}->${to}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    edges.push({ from, to });
+  };
   for (const file of files) {
     for (const reference of referencesIn(file.content)) {
-      const to = byPath.has(reference) ? reference : byName.get(reference.split("/").pop() ?? reference);
-      if (!to || to === file.path) continue;
-      const key = `${file.path}->${to}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      edges.push({ from: file.path, to });
+      const to = resolveReference(reference, file.path, byPath, byBasename);
+      if (to) add(file.path, to);
+    }
+  }
+  // Folder indexes often describe files without linking them; connect those too.
+  for (const file of files) {
+    if (!/(^|\/)MEMORY\.md$/.test(file.path)) continue;
+    for (const other of files) {
+      if (other.path === file.path) continue;
+      if (file.content.includes(other.path) || file.content.includes(labelOf(other.path))) add(file.path, other.path);
     }
   }
   return edges;
 }
 
-/**
- * Relevance is about being part of the memory's structure, not about being
- * big: a file counts when something links to it, or when an index file
- * mentions it (indexes are the files loaded into the agent's prompt, so this
- * is "the agent can actually reach it").
- */
 export function classifyRelevance(files: MemoryFile[], edges: MemoryEdge[]): Set<string> {
   const relevant = new Set<string>();
   for (const edge of edges) relevant.add(edge.to);
@@ -87,131 +159,441 @@ export function classifyRelevance(files: MemoryFile[], edges: MemoryEdge[]): Set
     const text = file.content;
     for (const other of files) {
       if (other.path === file.path) continue;
-      const name = labelOf(other.path);
-      if (text.includes(other.path) || text.includes(name)) relevant.add(other.path);
+      if (text.includes(other.path) || text.includes(labelOf(other.path))) relevant.add(other.path);
     }
   }
   return relevant;
 }
 
-/** Deterministic points on a sphere: the same index always lands in the same spot. */
-function fibonacciSphere(index: number, count: number, radius: number): Vec3 {
-  if (count <= 1) return { x: 0, y: 0, z: 0 };
+function fibonacciDirection(index: number, count: number): Vec3 {
   const golden = Math.PI * (3 - Math.sqrt(5));
-  const y = 1 - (index / (count - 1)) * 2;
+  const y = count <= 1 ? 0 : 1 - ((index + 0.5) / count) * 2;
   const ring = Math.sqrt(Math.max(0, 1 - y * y));
   const theta = golden * index;
-  return { x: Math.cos(theta) * ring * radius, y: y * radius, z: Math.sin(theta) * ring * radius };
+  return { x: Math.cos(theta) * ring, y, z: Math.sin(theta) * ring };
 }
 
-/**
- * Lay the memory out in 3D.
- *
- * - Top-level folders sit on a ring around the origin, one per folder, so
- *   `system/` is always across from `notes/` rather than wherever an index lands.
- * - Files orbit their own folder's anchor on a Fibonacci sphere, sized by how
- *   many files share the folder.
- * - Linked files pull together for a bounded number of passes, but every node
- *   has a spring back to its anchor, so a cluster can tighten, never wander.
- * - Irrelevant files are placed on an outer shell after the relevant ones, so
- *   adding an orphan never moves the meaningful map.
- */
-export function layoutMemory(files: MemoryFile[], edges: MemoryEdge[] = memoryEdges(files)): MemoryLayout {
-  const relevant = classifyRelevance(files, edges);
-  const topFolders = [...new Set(files.map((file) => folderOf(file.path).split("/")[0] ?? ""))].sort();
-  const anchorRadius = 26;
-  const anchors = new Map<string, Vec3>();
+function nodeRadius(node: Pick<LaidOutNode, "kind" | "relevant" | "weight">): number {
+  if (node.kind === "persona") return 0.95;
+  if (node.kind === "folder") return 0.58;
+  return node.relevant ? 0.3 + node.weight * 0.42 : 0.2;
+}
+
+function fileRadius(relevant: boolean, weight: number): number {
+  return nodeRadius({ kind: "file", relevant, weight });
+}
+
+function folderLabel(folder: string): string {
+  return folder ? `${folder}/` : "memory/";
+}
+
+/** Words that say nothing about what a file is about. */
+const STOP_WORDS = new Set([
+  "the", "and", "for", "with", "from", "that", "this", "into", "when", "what", "your", "have", "will",
+  "about", "after", "before", "over", "under", "then", "than", "they", "them", "their", "there", "were",
+  "been", "being", "also", "only", "more", "most", "less", "like", "just", "some", "such", "very", "not",
+  "are", "was", "you", "his", "her", "its", "our", "out", "all", "any", "can", "how", "why", "who", "use",
+  "used", "using", "file", "files", "memory", "notes", "note", "index", "description", "name", "true",
+  "false", "keep", "kept", "when", "where", "which", "should", "could", "would", "open", "read", "write",
+  "path", "paths", "md", "format", "short", "line", "lines", "work", "first", "last", "next", "one", "two",
+]);
+
+function tokensOf(file: MemoryFile): Set<string> {
+  const tokens = new Set<string>();
+  const source = `${file.path} ${file.content.slice(0, 3000)}`.toLowerCase();
+  for (const word of source.match(/[a-z][a-z0-9_-]{3,}/g) ?? []) {
+    if (STOP_WORDS.has(word)) continue;
+    tokens.add(word);
+  }
+  return tokens;
+}
+
+function similarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+  for (const token of small) if (large.has(token)) shared += 1;
+  if (shared === 0) return 0;
+  return shared / Math.sqrt(a.size * b.size);
+}
+
+export function layoutMemory(files: MemoryFile[], explicitEdges: MemoryEdge[] = memoryEdges(files)): MemoryLayout {
+  const relevant = classifyRelevance(files, explicitEdges);
+
+  // Center: persona if there is one, otherwise the root memory index.
+  const persona =
+    files.find((file) => /(^|\/)persona\.md$/i.test(file.path) && file.path.includes("/")) ??
+    files.find((file) => /(^|\/)persona\.md$/i.test(file.path)) ??
+    files.find((file) => file.path === "MEMORY.md") ??
+    files[0] ??
+    null;
+  const centerPath = persona?.path ?? null;
+
+  const topFolders = [...new Set(files.map((file) => topFolderOf(file.path)))].sort();
+  const hubId = (folder: string) => `folder:${folder || "root"}`;
+  const hubRadius = 18 + Math.min(22, topFolders.length * 2.4);
+  const hubPositions = new Map<string, Vec3>();
   topFolders.forEach((folder, index) => {
     const angle = (index / Math.max(1, topFolders.length)) * Math.PI * 2;
-    anchors.set(folder, {
-      x: Math.cos(angle) * anchorRadius,
-      y: topFolders.length > 1 ? Math.sin(angle * 2) * 6 : 0,
-      z: Math.sin(angle) * anchorRadius,
+    hubPositions.set(folder, {
+      x: Math.cos(angle) * hubRadius,
+      y: topFolders.length > 1 ? Math.sin(angle * 2) * 5 : 0,
+      z: Math.sin(angle) * hubRadius,
     });
   });
 
-  const byFolder = new Map<string, MemoryFile[]>();
-  for (const file of files) {
-    const top = folderOf(file.path).split("/")[0] ?? "";
-    byFolder.set(top, [...(byFolder.get(top) ?? []), file]);
+  const maxSize = Math.max(1, ...files.map((file) => file.content.length));
+  const weightOf = (file: MemoryFile) => Math.min(1, Math.sqrt(file.content.length / maxSize));
+  const positions = new Map<string, Vec3>();
+  const radii = new Map<string, number>();
+  const nodesByPath = new Map<string, LaidOutNode>();
+
+  const pushNode = (node: LaidOutNode) => {
+    nodesByPath.set(node.path, node);
+    positions.set(node.path, node.position);
+    radii.set(node.path, node.radius);
+  };
+
+  // Persona at the center.
+  if (centerPath && persona) {
+    const isPersona = /(^|\/)persona\.md$/i.test(centerPath);
+    pushNode({
+      path: centerPath,
+      label: labelOf(centerPath),
+      folder: folderOf(centerPath),
+      relevant: true,
+      position: { x: 0, y: 0, z: 0 },
+      weight: weightOf(persona),
+      kind: isPersona ? "persona" : "file",
+      radius: isPersona ? nodeRadius({ kind: "persona", relevant: true, weight: 1 }) : fileRadius(true, weightOf(persona)),
+    });
+    if (!isPersona) radii.set(centerPath, fileRadius(relevant.has(centerPath), weightOf(persona)));
   }
 
-  const maxSize = Math.max(1, ...files.map((file) => file.content.length));
-  const positions = new Map<string, Vec3>();
-  const nodes: LaidOutNode[] = [];
-  const shellRadius = anchorRadius + 34;
-  let orphanIndex = 0;
-  const orphanCount = files.filter((file) => !relevant.has(file.path)).length;
+  // Folder hubs around the persona.
+  const folderNodes: Array<{ folder: string; path: string; count: number; position: Vec3 }> = [];
+  for (const folder of topFolders) {
+    const position = hubPositions.get(folder)!;
+    const id = hubId(folder);
+    const members = files.filter((file) => topFolderOf(file.path) === folder);
+    pushNode({
+      path: id,
+      label: folderLabel(folder),
+      folder,
+      relevant: true,
+      position: { ...position },
+      weight: Math.min(1, Math.sqrt(members.length) / 8),
+      kind: "folder",
+      radius: nodeRadius({ kind: "folder", relevant: true, weight: 0 }),
+    });
+    folderNodes.push({ folder, path: id, count: members.length, position });
+  }
 
-  for (const [folder, members] of byFolder) {
-    const anchor = anchors.get(folder) ?? { x: 0, y: 0, z: 0 };
+  // Files cluster in a volume around their top-level folder hub.
+  const orphans: MemoryFile[] = [];
+  for (const folder of topFolders) {
+    const hub = hubPositions.get(folder)!;
+    const members = files.filter((file) => topFolderOf(file.path) === folder && file.path !== centerPath);
     const clustered = members.filter((file) => relevant.has(file.path));
-    const clusterRadius = 4 + Math.sqrt(clustered.length) * 4;
+    const clusterRadius = clustered.length <= 1 ? 4.4 : 4.6 + 2.3 * Math.cbrt(clustered.length);
     clustered.forEach((file, index) => {
-      const local = fibonacciSphere(index, clustered.length, clusterRadius);
-      positions.set(file.path, { x: anchor.x + local.x, y: anchor.y + local.y, z: anchor.z + local.z });
+      const direction = fibonacciDirection(index, clustered.length);
+      const radiusAt = clustered.length === 1 ? 4.4 : clusterRadius * Math.cbrt((index + 0.5) / clustered.length);
+      const radius = fileRadius(true, weightOf(file));
+      pushNode({
+        path: file.path,
+        label: labelOf(file.path),
+        folder: folderOf(file.path),
+        relevant: true,
+        position: {
+          x: hub.x + direction.x * radiusAt,
+          y: hub.y + direction.y * radiusAt,
+          z: hub.z + direction.z * radiusAt,
+        },
+        weight: weightOf(file),
+        kind: "file",
+        radius,
+      });
     });
     for (const file of members) {
       if (relevant.has(file.path)) continue;
-      // Spread the shell evenly, keeping siblings of one folder together.
-      const spot = fibonacciSphere(orphanIndex, Math.max(orphanCount, 2), shellRadius);
-      orphanIndex += 1;
-      positions.set(file.path, spot);
+      orphans.push(file);
+      // Placeholder until the outer-shell pass below; keep them connected to their hub.
+      pushNode({
+        path: file.path,
+        label: labelOf(file.path),
+        folder: folderOf(file.path),
+        relevant: false,
+        position: { x: hub.x, y: hub.y, z: hub.z },
+        weight: weightOf(file),
+        kind: "file",
+        radius: fileRadius(false, weightOf(file)),
+      });
     }
   }
 
-  // Bounded relaxation: linked pairs pull toward each other, the anchor pulls
-  // back. 50 passes is enough to tighten without a simulation loop.
-  for (let pass = 0; pass < 50; pass += 1) {
-    for (const edge of edges) {
+  // Hierarchy edges: persona -> folder hubs -> every file in the folder.
+  const allEdges: MemoryEdge[] = [];
+  const seenEdges = new Set<string>();
+  const addEdge = (from: string, to: string) => {
+    if (!from || !to || from === to) return;
+    const key = `${from}->${to}`;
+    if (seenEdges.has(key)) return;
+    seenEdges.add(key);
+    allEdges.push({ from, to });
+  };
+  const hierarchy: MemoryEdge[] = [];
+  if (centerPath) {
+    for (const folder of folderNodes) {
+      const key = `${centerPath}->${folder.path}`;
+      if (!seenEdges.has(key)) {
+        seenEdges.add(key);
+        allEdges.push({ from: centerPath, to: folder.path });
+        hierarchy.push({ from: centerPath, to: folder.path });
+      }
+    }
+  }
+  for (const folder of folderNodes) {
+    for (const file of files) {
+      if (topFolderOf(file.path) !== folder.folder || file.path === centerPath) continue;
+      const key = `${centerPath ?? ""}->${folder.path}`;
+      const pairKey = `${folder.path}->${file.path}`;
+      if (seenEdges.has(pairKey)) continue;
+      // Add every hierarchy edge, even when the hub was already linked.
+      seenEdges.add(pairKey);
+      allEdges.push({ from: folder.path, to: file.path });
+      hierarchy.push({ from: folder.path, to: file.path });
+      void key;
+    }
+  }
+  for (const edge of explicitEdges) addEdge(edge.from, edge.to);
+
+  // Index files connect to files they describe even if not explicitly linked.
+  for (const file of files) {
+    if (!/(^|\/)MEMORY\.md$/.test(file.path)) continue;
+    for (const other of files) {
+      if (other.path === file.path) continue;
+      if (file.content.includes(other.path) || file.content.includes(labelOf(other.path))) addEdge(file.path, other.path);
+    }
+  }
+
+  // Infer links for files that have no file-to-file edges: connect the closest
+  // topical sibling (shared rare words in path/content), max two links.
+  const fileEdgeCount = new Map<string, number>();
+  for (const edge of allEdges) {
+    if (edge.from.startsWith("folder:") || edge.to.startsWith("folder:")) continue;
+    fileEdgeCount.set(edge.from, (fileEdgeCount.get(edge.from) ?? 0) + 1);
+    fileEdgeCount.set(edge.to, (fileEdgeCount.get(edge.to) ?? 0) + 1);
+  }
+  const tokenSets = new Map(files.map((file) => [file.path, tokensOf(file)]));
+  for (const file of files) {
+    if (file.path === centerPath) continue;
+    if ((fileEdgeCount.get(file.path) ?? 0) > 0) continue;
+    const candidates = files
+      .filter((other) => other.path !== file.path && other.path !== centerPath)
+      .map((other) => ({
+        path: other.path,
+        score: similarity(tokenSets.get(file.path)!, tokenSets.get(other.path)!),
+      }))
+      .filter((entry) => entry.score >= 0.16)
+      .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
+      .slice(0, 2);
+    for (const candidate of candidates) {
+      addEdge(file.path, candidate.path);
+      addEdge(candidate.path, file.path);
+      fileEdgeCount.set(file.path, (fileEdgeCount.get(file.path) ?? 0) + 1);
+    }
+  }
+
+  // Relax positions: linked files pull toward each other, anchors pull back,
+  // and every pair of rendered circles is pushed apart so nothing overlaps.
+  const movable = [...positions.keys()].filter((path) => {
+    if (path === centerPath) return false;
+    const node = nodesByPath.get(path);
+    return !(node?.kind === "file" && !node.relevant);
+  });
+  const anchorFor = (path: string): Vec3 | null => {
+    const node = nodesByPath.get(path);
+    if (!node) return null;
+    if (node.kind === "folder") return node.position;
+    if (node.kind === "persona") return { x: 0, y: 0, z: 0 };
+    return hubPositions.get(topFolderOf(path)) ?? null;
+  };
+  const pullEdges = allEdges.filter((edge) => !edge.from.startsWith("folder:") && !edge.to.startsWith("folder:"));
+  const clampToAnchor = (path: string, strength: number) => {
+    if (path === centerPath) return;
+    const point = positions.get(path);
+    const anchor = anchorFor(path);
+    if (!point || !anchor) return;
+    point.x += (anchor.x - point.x) * strength;
+    point.y += (anchor.y - point.y) * strength;
+    point.z += (anchor.z - point.z) * strength;
+  };
+  for (let pass = 0; pass < 55; pass += 1) {
+    for (const edge of pullEdges) {
       const a = positions.get(edge.from);
       const b = positions.get(edge.to);
-      if (!a || !b) continue;
+      if (!a || !b || edge.from === centerPath || edge.to === centerPath) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dz = b.z - a.z;
       const distance = Math.hypot(dx, dy, dz) || 1;
-      const pull = Math.min(1.5, (distance - 8) * 0.04);
+      const target = 7;
+      const pull = Math.min(0.8, (distance - target) * 0.012);
       if (pull <= 0) continue;
-      a.x += (dx / distance) * pull;
-      a.y += (dy / distance) * pull;
-      a.z += (dz / distance) * pull;
-      b.x -= (dx / distance) * pull;
-      b.y -= (dy / distance) * pull;
-      b.z -= (dz / distance) * pull;
+      if (edge.from !== centerPath) {
+        a.x += (dx / distance) * pull;
+        a.y += (dy / distance) * pull;
+        a.z += (dz / distance) * pull;
+      }
+      if (edge.to !== centerPath) {
+        b.x -= (dx / distance) * pull;
+        b.y -= (dy / distance) * pull;
+        b.z -= (dz / distance) * pull;
+      }
     }
-    for (const file of files) {
-      const point = positions.get(file.path);
-      if (!point || !relevant.has(file.path)) continue;
-      const anchor = anchors.get(folderOf(file.path).split("/")[0] ?? "") ?? { x: 0, y: 0, z: 0 };
-      point.x += (anchor.x - point.x) * 0.05;
-      point.y += (anchor.y - point.y) * 0.05;
-      point.z += (anchor.z - point.z) * 0.05;
+    for (const path of movable) clampToAnchor(path, 0.025);
+    // Pairwise separation: circles cannot overlap or nest inside another.
+    for (let i = 0; i < movable.length; i += 1) {
+      const aPath = movable[i]!;
+      const a = positions.get(aPath);
+      if (!a) continue;
+      const aRadius = radii.get(aPath) ?? 0.4;
+      for (let j = i + 1; j < movable.length; j += 1) {
+        const bPath = movable[j]!;
+        const b = positions.get(bPath);
+        if (!b) continue;
+        const bRadius = radii.get(bPath) ?? 0.4;
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let dz = b.z - a.z;
+        let distance = Math.hypot(dx, dy, dz);
+        const minimum = aRadius + bRadius + 0.9;
+        if (distance >= minimum) continue;
+        if (distance < 0.001) {
+          dx = ((i + 1) * 0.37) % 1 || 0.3;
+          dy = ((j + 1) * 0.53) % 1 || 0.2;
+          dz = 0.5;
+          distance = Math.hypot(dx, dy, dz);
+        }
+        const push = (minimum - distance) * 0.5;
+        const nx = dx / distance;
+        const ny = dy / distance;
+        const nz = dz / distance;
+        if (aPath !== centerPath) {
+          a.x -= nx * push;
+          a.y -= ny * push;
+          a.z -= nz * push;
+        }
+        b.x += nx * push;
+        b.y += ny * push;
+        b.z += nz * push;
+      }
     }
+    // Keep persona exactly centered (if it is a persona, not a regular file).
+    if (centerPath && nodesByPath.get(centerPath)?.kind === "persona") positions.set(centerPath, { x: 0, y: 0, z: 0 });
   }
 
-  for (const file of files) {
-    const position = positions.get(file.path) ?? { x: 0, y: 0, z: 0 };
-    nodes.push({
-      path: file.path,
-      label: labelOf(file.path),
-      folder: folderOf(file.path),
-      relevant: relevant.has(file.path),
-      position,
-      weight: Math.min(1, Math.sqrt(file.content.length / maxSize)),
+  // Orphans: outer shell, far from the meaningful cluster, still linked to hub.
+  if (orphans.length > 0) {
+    let maxRelevant = 1;
+    for (const node of nodesByPath.values()) {
+      if (!node.relevant) continue;
+      const p = positions.get(node.path);
+      if (p) maxRelevant = Math.max(maxRelevant, Math.hypot(p.x, p.y, p.z));
+    }
+    const shellRadius = maxRelevant + 12;
+    orphans.forEach((file, index) => {
+      const dir = fibonacciDirection(index, orphans.length);
+      const radius = shellRadius + (orphans.length > 1 ? (index % 4) * 1.2 : 0);
+      positions.set(file.path, {
+        x: dir.x * radius,
+        y: dir.y * radius,
+        z: dir.z * radius,
+      });
     });
   }
 
-  const folders = [...byFolder].map(([folder, members]) => ({
-    folder,
-    count: members.length,
-    position: anchors.get(folder) ?? { x: 0, y: 0, z: 0 },
+  // Final physics pass over every circle (persona, folder hubs, files, orphans):
+  // nothing may overlap or nest inside another circle, including after the
+  // orphan shell is placed.
+  const allPaths = [...positions.keys()];
+  for (let pass = 0; pass < 30; pass += 1) {
+    let moved = false;
+    for (let i = 0; i < allPaths.length; i += 1) {
+      const aPath = allPaths[i]!;
+      const a = positions.get(aPath);
+      if (!a) continue;
+      const aRadius = radii.get(aPath) ?? 0.4;
+      for (let j = i + 1; j < allPaths.length; j += 1) {
+        const bPath = allPaths[j]!;
+        const b = positions.get(bPath);
+        if (!b) continue;
+        const bRadius = radii.get(bPath) ?? 0.4;
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let dz = b.z - a.z;
+        let distance = Math.hypot(dx, dy, dz);
+        const minimum = aRadius + bRadius + 0.9;
+        if (distance >= minimum) continue;
+        if (distance < 0.001) {
+          dx = 0.31 + ((i + j) % 7) * 0.05;
+          dy = 0.27 + ((i * 3 + j) % 5) * 0.04;
+          dz = 0.43;
+          distance = Math.hypot(dx, dy, dz);
+        }
+        const push = minimum - distance + 0.02;
+        const nx = dx / distance;
+        const ny = dy / distance;
+        const nz = dz / distance;
+        if (aPath === centerPath) {
+          b.x += nx * push;
+          b.y += ny * push;
+          b.z += nz * push;
+        } else if (bPath === centerPath) {
+          a.x -= nx * push;
+          a.y -= ny * push;
+          a.z -= nz * push;
+        } else {
+          a.x -= nx * push * 0.5;
+          a.y -= ny * push * 0.5;
+          a.z -= nz * push * 0.5;
+          b.x += nx * push * 0.5;
+          b.y += ny * push * 0.5;
+          b.z += nz * push * 0.5;
+        }
+        moved = true;
+      }
+    }
+    if (centerPath && nodesByPath.get(centerPath)?.kind === "persona") positions.set(centerPath, { x: 0, y: 0, z: 0 });
+    if (!moved) break;
+  }
+
+  const nodeList: LaidOutNode[] = [...nodesByPath.values()].map((node) => {
+    const position = positions.get(node.path) ?? node.position;
+    return { ...node, position };
+  });
+  const layoutPositions = new Map(nodeList.map((node) => [node.path, node.position]));
+  for (const node of nodeList) node.position = layoutPositions.get(node.path)!;
+
+  const nodes = nodeList.sort((a, b) => {
+    if (a.kind === "persona") return -1;
+    if (b.kind === "persona") return 1;
+    if (a.kind === "folder" && b.kind !== "folder") return -1;
+    if (b.kind === "folder" && a.kind !== "folder") return 1;
+    return a.path.localeCompare(b.path);
+  });
+
+  const folders = folderNodes.map((folder) => ({
+    folder: folder.folder,
+    count: folder.count,
+    position: positions.get(folder.path) ?? folder.position,
   }));
 
   const radius = Math.max(
     1,
-    ...nodes.filter((node) => node.relevant).map((node) => Math.hypot(node.position.x, node.position.y, node.position.z)),
+    ...nodes.filter((node) => node.relevant && node.kind !== "folder").map((node) => Math.hypot(node.position.x, node.position.y, node.position.z)),
   );
 
-  return { nodes, edges, folders, radius };
+  return { nodes, edges: allEdges, folders, radius, center: centerPath };
 }
