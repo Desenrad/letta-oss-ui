@@ -172,7 +172,11 @@ export function startPortalBridge(options: {
           const previous = turn.textSent[key] ?? 0;
           if (full.length > previous) {
             turn.textSent[key] = full.length;
-            emitPhone(conversationId, kind === "assistant" ? "text" : "think", { delta: full.slice(previous) });
+            emitPhone(conversationId, kind === "assistant" ? "text" : "think", {
+              delta: full.slice(previous),
+              key,
+              messageId: String(row.messageId ?? ""),
+            });
           }
         } else if (kind === "tool_call") {
           const tid = String(row.toolCallId || key || "");
