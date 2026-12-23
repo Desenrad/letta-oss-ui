@@ -27,6 +27,7 @@ function memoryDirs(agentId: string): string[] {
   const home = homedir();
   return [
     join(home, ".letta", "agents", agentId, "memory"),
+    join(home, ".letta", "lc-local-backend", "memfs", agentId, "memory"),
     join(home, ".letta", "lc-local-backend", "memfs", agentId),
   ];
 }

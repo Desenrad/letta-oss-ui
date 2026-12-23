@@ -83,6 +83,90 @@ function TaskItem({ checked, children }: { checked: boolean; children: React.Rea
   );
 }
 
+type ChartHour = {
+  time?: string;
+  label?: string;
+  temp?: string | number;
+  temperature?: string | number;
+  icon?: string;
+  emoji?: string;
+  precip?: string | number;
+  precipitation?: string | number;
+  rain?: string | number;
+  condition?: string;
+  wind?: string | number;
+};
+
+type ChartSpec = {
+  title?: string;
+  subtitle?: string;
+  hours?: ChartHour[];
+  items?: ChartHour[];
+};
+
+/** A tiny fenced ```chart JSON block rendered as an hourly timeline. */
+function ChartBlock({ raw }: { raw: string }) {
+  let spec: ChartSpec;
+  try {
+    const parsed = JSON.parse(raw) as ChartSpec;
+    if (!parsed || typeof parsed !== "object") return <pre className="mt-3 overflow-x-auto rounded-xl bg-surface-tertiary p-3 text-[13px] text-ink-800">{raw}</pre>;
+    spec = parsed;
+  } catch {
+    return (
+      <pre className="mt-3 overflow-x-auto rounded-xl bg-surface-tertiary p-3 font-mono text-[13px] text-ink-800">
+        {raw}
+      </pre>
+    );
+  }
+  const hours = Array.isArray(spec.hours) ? spec.hours : Array.isArray(spec.items) ? spec.items : [];
+  if (hours.length === 0) {
+    return (
+      <pre className="mt-3 overflow-x-auto rounded-xl bg-surface-tertiary p-3 font-mono text-[13px] text-ink-800">
+        {raw}
+      </pre>
+    );
+  }
+  return (
+    <div className="mt-3 overflow-hidden rounded-2xl border border-border bg-surface-secondary">
+      {spec.title || spec.subtitle ? (
+        <div className="border-b border-border px-4 py-2.5">
+          {spec.title ? <div className="text-sm font-semibold text-ink-900">{spec.title}</div> : null}
+          {spec.subtitle ? <div className="text-xs text-muted">{spec.subtitle}</div> : null}
+        </div>
+      ) : null}
+      <div className="flex gap-2 overflow-x-auto p-3">
+        {hours.map((hour, index) => {
+          const temp = hour.temp ?? hour.temperature;
+          const precip = hour.precip ?? hour.precipitation ?? hour.rain;
+          const icon = hour.icon ?? hour.emoji ?? "\u2022";
+          return (
+            <div
+              key={index}
+              className="flex min-w-[76px] flex-1 flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-2.5 text-center"
+            >
+              <span className="font-mono text-[10px] uppercase tracking-wide text-muted">
+                {hour.time ?? hour.label ?? ""}
+              </span>
+              <span className="text-2xl leading-none" aria-hidden="true">{icon}</span>
+              {temp !== undefined && temp !== "" ? (
+                <span className="text-sm font-semibold tabular-nums text-ink-900">{temp}</span>
+              ) : null}
+              {hour.condition ? (
+                <span className="max-w-full truncate text-[10px] text-muted">{hour.condition}</span>
+              ) : null}
+              {precip !== undefined && precip !== "" ? (
+                <span className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] tabular-nums text-accent">
+                  {precip}
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Text that reads as a recommendation gets the green marker: the word
  * "recommended" (or a check prefix) right after an option's bold label.
@@ -178,12 +262,23 @@ function MDContent({ text }: { text: string }) {
           <th className="border-b border-border px-2 py-1.5 text-left font-semibold" {...props} />
         ),
         td: (props) => <td className="border-b border-border px-2 py-1.5 align-top" {...props} />,
-        pre: (props) => (
-          <pre
-            className="mt-3 max-w-full overflow-x-auto rounded-xl bg-surface-tertiary p-3 text-[13px] leading-relaxed text-ink-800"
-            {...props}
-          />
-        ),
+        pre: ({ children, ...props }) => {
+          const child = Array.isArray(children) ? children[0] : children;
+          const childProps = (child as { props?: { className?: string; children?: unknown } } | null)?.props;
+          const className = childProps?.className ?? "";
+          if (/language-(chart|timeline)/.test(className)) {
+            const raw = String(childProps?.children ?? "").replace(/\n$/, "");
+            return <ChartBlock raw={raw} />;
+          }
+          return (
+            <pre
+              className="mt-3 max-w-full overflow-x-auto rounded-xl bg-surface-tertiary p-3 text-[13px] leading-relaxed text-ink-800"
+              {...props}
+            >
+              {children}
+            </pre>
+          );
+        },
         code: ({ children, className, ...rest }) => {
           const isBlock = /language-/.test(className ?? "") || String(children).includes("\n");
           return isBlock ? (

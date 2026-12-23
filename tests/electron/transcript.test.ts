@@ -58,6 +58,7 @@ describe("toChatRow", () => {
       kind: "user",
       key: "user:otid:o1",
       otid: "o1",
+      messageId: "o1",
       text: "Fix the bug",
       raw: "<system-reminder>\nDevice info\n</system-reminder>\n\nFix the bug",
     });
@@ -74,6 +75,7 @@ describe("toChatRow", () => {
       kind: "user",
       key: "user:otid:o3",
       otid: "o3",
+      messageId: "o3",
       text: "What is left on the trailer?",
       raw: "What is left on the trailer?\n\n<chat-notes>\nNotes kept for this chat.\n\naxle: tacked, not welded\n</chat-notes>",
     });
@@ -90,6 +92,7 @@ describe("toChatRow", () => {
       kind: "user",
       key: "user:otid:o4",
       otid: "o4",
+      messageId: "o4",
       text: "Summarize this",
       raw: "Summarize this\n\n<chat-media>\nFiles attached to this chat:\n- C:\\Users\\example\\media\\weld-log.txt\n</chat-media>",
     });
@@ -124,6 +127,7 @@ describe("toChatRow", () => {
       kind: "user",
       key: "user:otid:o3",
       otid: "o3",
+      messageId: "o3",
       text: "Fix the bug",
       raw: "Fix the bug\n\nReply style:\n- Answer the question in the first line, then explain.",
     });

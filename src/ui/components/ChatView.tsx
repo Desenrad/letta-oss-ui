@@ -671,18 +671,39 @@ export function ChatView() {
             setInspectMenu(null);
           }}
         >
-          <button
-            type="button"
-            className="absolute rounded-md border border-border bg-surface px-3 py-1.5 text-xs text-ink-800 shadow-elevated hover:bg-surface-tertiary"
+          <div
+            className="absolute flex flex-col overflow-hidden rounded-md border border-border bg-surface text-xs text-ink-800 shadow-elevated"
             style={{ left: inspectMenu.x, top: inspectMenu.y }}
             onMouseDown={(event) => event.stopPropagation()}
-            onClick={() => {
-              setInspected(inspectMenu.row);
-              setInspectMenu(null);
-            }}
           >
-            Inspect message
-          </button>
+            <button
+              type="button"
+              className="px-3 py-1.5 text-left hover:bg-surface-tertiary"
+              onClick={() => {
+                setInspected(inspectMenu.row);
+                setInspectMenu(null);
+              }}
+            >
+              Inspect message
+            </button>
+            <button
+              type="button"
+              className="border-t border-border px-3 py-1.5 text-left hover:bg-surface-tertiary"
+              onClick={() => {
+                const row = inspectMenu.row;
+                const messageId =
+                  row.kind === "compaction"
+                    ? row.key
+                    : row.messageId ?? (row.kind === "tool_call" ? row.toolCallId : row.key);
+                void navigator.clipboard.writeText(
+                  `chat: ${activeId ?? ""}\nmessage: ${messageId}`,
+                );
+                setInspectMenu(null);
+              }}
+            >
+              Copy chat ID + message ID
+            </button>
+          </div>
         </div>
       ) : null}
 

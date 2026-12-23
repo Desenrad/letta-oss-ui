@@ -5,7 +5,7 @@ import { directoryOf, fileName, isIndexFile, withHeader } from "../lib/memory";
 import MDContent from "../render/markdown";
 import { useAppStore } from "../store";
 import type { MemoryCommit, MemoryFile } from "../types";
-import { HistoryIcon, RefreshIcon, Spinner } from "./icons";
+import { ChevronRightIcon, HistoryIcon, RefreshIcon, Spinner } from "./icons";
 import { MemoryTimeline } from "./MemoryTimeline";
 import { MemoryMapButton } from "./MemoryMap";
 
@@ -39,45 +39,89 @@ function FileList({
   selected: string | null;
   onSelect: (path: string) => void;
 }) {
-  const groups = useMemo(() => {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const { rootIndex, groups } = useMemo(() => {
+    const indexFiles: MemoryFile[] = [];
     const byDirectory = new Map<string, MemoryFile[]>();
     for (const file of files) {
       const directory = directoryOf(file.path);
-      byDirectory.set(directory, [...(byDirectory.get(directory) ?? []), file]);
+      if (directory === "" && file.path === "MEMORY.md") {
+        indexFiles.push(file);
+        continue;
+      }
+      // memfs-v2 keeps core memory at the memory root; present those files in a
+      // collapsible system/ group so they read as a unit like the old layout.
+      const group = directory === "" ? "system" : directory;
+      byDirectory.set(group, [...(byDirectory.get(group) ?? []), file]);
     }
-    return [...byDirectory.entries()].sort(([a], [b]) => a.localeCompare(b));
+    return {
+      rootIndex: indexFiles,
+      groups: [...byDirectory.entries()].sort(([a], [b]) => a.localeCompare(b)),
+    };
   }, [files]);
 
+  const fileButton = (file: MemoryFile) => (
+    <button
+      key={file.path}
+      type="button"
+      onClick={() => onSelect(file.path)}
+      title={file.description ?? file.path}
+      className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${selected === file.path ? "bg-ink-900/8 text-ink-900" : "text-ink-800 hover:bg-ink-900/4"}`}
+    >
+      <span className="min-w-0 flex-1 truncate">{fileName(file.path)}</span>
+      {file.system && (
+        <span
+          className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+          title="Always in the agent's context"
+        />
+      )}
+    </button>
+  );
+
+  const hiddenFiles = (group: MemoryFile[]) =>
+    group.filter((file) => fileName(file.path) === "MEMORY.md");
+
   return (
-    <div className="grid gap-3">
-      {groups.map(([directory, group]) => (
-        <div key={directory}>
-          {directory && (
-            <div className="truncate px-2.5 pb-1 font-mono text-[11px] text-muted">
-              {directory}/
-            </div>
-          )}
-          <div className="flex flex-col gap-0.5">
-            {group.map((file) => (
-              <button
-                key={file.path}
-                type="button"
-                onClick={() => onSelect(file.path)}
-                title={file.description ?? file.path}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${selected === file.path ? "bg-ink-900/8 text-ink-900" : "text-ink-800 hover:bg-ink-900/5"}`}
-              >
-                <span className="min-w-0 flex-1 truncate">{fileName(file.path)}</span>
-                {file.system && (
-                  <span
-                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
-                    title="Always in the agent's context"
-                  />
-                )}
-              </button>
-            ))}
+    <div className="grid gap-2">
+      {rootIndex.map(fileButton)}
+      {groups.map(([directory, group]) => {
+        const hidden = hiddenFiles(group);
+        const visible = group.filter((file) => fileName(file.path) !== "MEMORY.md");
+        const isCollapsed = collapsed[directory] ?? false;
+        return (
+          <div key={directory}>
+            <button
+              type="button"
+              onClick={() => setCollapsed((state) => ({ ...state, [directory]: !isCollapsed }))}
+              className="flex w-full items-center gap-1 rounded px-1.5 py-1 text-left font-mono text-[11px] text-muted hover:text-ink-700"
+              aria-expanded={!isCollapsed}
+            >
+              <ChevronRightIcon
+                className={`h-3 w-3 shrink-0 transition-transform ${isCollapsed ? "" : "rotate-90"}`}
+              />
+              <span className="min-w-0 flex-1 truncate">{directory}/</span>
+              <span className="shrink-0 text-[10px] tabular-nums text-muted-light">
+                {group.length}
+              </span>
+            </button>
+            {!isCollapsed && (
+              <div className="ml-2 flex flex-col gap-0.5 border-l border-border pl-1.5">
+                {visible.map(fileButton)}
+                {hidden.length > 0 ? (
+                  <details className="mt-0.5">
+                    <summary className="cursor-pointer list-none px-2.5 py-1 font-mono text-[10px] text-muted hover:text-ink-700">
+                      Hidden ({hidden.length})
+                    </summary>
+                    <div className="flex flex-col gap-0.5">
+                      {hidden.map(fileButton)}
+                    </div>
+                  </details>
+                ) : null}
+              </div>
+            )}
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -163,6 +207,7 @@ export function MemoryView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [timelineRefresh, setTimelineRefresh] = useState(0);
   // The navigation waiting on the user's answer to "discard your changes?".
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
 
@@ -306,7 +351,10 @@ export function MemoryView() {
               type="button"
               aria-label="Refresh"
               title="Refresh"
-              onClick={() => void loadMemory()}
+              onClick={() => {
+                setTimelineRefresh((value) => value + 1);
+                void loadMemory();
+              }}
               className="rounded-lg p-2 text-muted hover:bg-ink-900/8 hover:text-ink-800 transition-colors"
             >
               {memory?.loading ? <Spinner className="h-4 w-4" /> : <RefreshIcon className="h-4 w-4" />}
@@ -425,42 +473,15 @@ export function MemoryView() {
                     {mode.kind === "history" ? "Close history" : "History"}
                   </button>
                 )}
-                {mode.kind === "view" &&
-                  (confirmingDelete ? (
-                    <>
-                      <button
-                        type="button"
-                        className="button-secondary text-error"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(
-                            () => deleteMemoryFile(file.path),
-                            () => {
-                              setSelectedPath(null);
-                              setConfirmingDelete(false);
-                            },
-                          )
-                        }
-                      >
-                        Confirm delete
-                      </button>
-                      <button
-                        type="button"
-                        className="button-secondary"
-                        onClick={() => setConfirmingDelete(false)}
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="button-secondary"
-                      onClick={() => setConfirmingDelete(true)}
-                    >
-                      Delete
-                    </button>
-                  ))}
+                {mode.kind === "view" && (
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    onClick={() => setConfirmingDelete(true)}
+                  >
+                    Delete
+                  </button>
+                )}
               </div>
 
               <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-5">
@@ -541,8 +562,55 @@ export function MemoryView() {
 
         {/* The timeline is a column on the right: memory changes are read while
             the file they touch stays on screen, so no modal is needed. */}
-        {agentId ? <MemoryTimeline agentId={agentId} /> : null}
+        {agentId ? <MemoryTimeline agentId={agentId} refreshKey={timelineRefresh} /> : null}
       </div>
+
+      <Dialog.Root open={confirmingDelete} onOpenChange={(open) => setConfirmingDelete(open)}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]" />
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-surface p-5 shadow-elevated"
+          >
+            <Dialog.Title className="text-base font-semibold text-ink-900">
+              Delete memory file?
+            </Dialog.Title>
+            <p className="mt-2 text-sm text-muted">
+              Are you sure you want to permanently delete{" "}
+              <code className="break-all rounded bg-surface-tertiary px-1 py-0.5 font-mono text-[11px] text-ink-800">
+                {file?.path}
+              </code>
+              ? This cannot be undone.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button-secondary text-error"
+                disabled={busy || !file}
+                onClick={() => {
+                  if (!file) return;
+                  void run(
+                    () => deleteMemoryFile(file.path),
+                    () => {
+                      setSelectedPath(null);
+                      setConfirmingDelete(false);
+                    },
+                  );
+                }}
+              >
+                Delete permanently
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <Dialog.Root open={pendingLeave !== null} onOpenChange={(open) => !open && setPendingLeave(null)}>
         <Dialog.Portal>

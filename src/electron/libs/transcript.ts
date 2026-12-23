@@ -99,6 +99,11 @@ function compactionFromRecord(message: unknown): ChatRow | null {
 }
 
 /** What a user message should read as: only the words the user wrote. */
+/** Display text for a user message: drops harness wrappers and old portal voice prefixes. */
+export function visibleUserText(text: string): string {
+  return userText(text);
+}
+
 function userText(text: string): string {
   const cleaned = text
     .replace(SYSTEM_REMINDER, "")
@@ -138,6 +143,7 @@ export function toChatRow(row: TranscriptRow, at?: number): ChatRow {
       kind: "tool_call",
       key: row.key,
       toolCallId: row.toolCallId,
+      ...(row.uuid || row.otid ? { messageId: row.uuid || row.otid } : {}),
       toolName: row.toolName,
       toolInput: row.toolInput,
       status: row.status,
@@ -158,6 +164,7 @@ export function toChatRow(row: TranscriptRow, at?: number): ChatRow {
     kind: row.kind,
     key: row.key,
     text,
+    ...(row.uuid || row.otid ? { messageId: row.uuid || row.otid } : {}),
     ...(row.kind === "user" ? { raw: row.text } : {}),
     ...(row.otid ? { otid: row.otid } : {}),
     ...(stamp ? { at: stamp } : {}),

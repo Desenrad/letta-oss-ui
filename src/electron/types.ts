@@ -403,12 +403,15 @@ export type ChatTextRow = {
   at?: number;
   /** Original stored text with harness wrappers, for the right-click Inspect view. */
   raw?: string;
+  /** Server message id, for copying chat + message id and Inspect. */
+  messageId?: string;
 };
 
 export type ChatToolRow = {
   kind: "tool_call";
   key: string;
   toolCallId: string;
+  messageId?: string;
   toolName: string;
   toolInput: Record<string, unknown>;
   status: "streaming" | "ready" | "complete";

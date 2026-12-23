@@ -14,6 +14,7 @@ import { broadcast, registerIpc } from "./ipc.js";
 import { getLoadedModels, listInstalledModels, loadModel, resolveGgufPath, unloadModel } from "./libs/fit.js";
 import { getSettings, updateSettings } from "./libs/settings.js";
 import { disconnect, initRuntime, sendMessage, stopTurn } from "./libs/runtime.js";
+import { visibleUserText } from "./libs/transcript.js";
 import { registerLocalSendHandler, startPortalBridge, type PortalBridge } from "./libs/portal-bridge.js";
 import { duckduckgoBrowserSearch, googleBrowserSearch } from "./libs/browserSearch.js";
 import type { AppEvent } from "./types.js";
@@ -516,12 +517,14 @@ if (!app.requestSingleInstanceLock()) {
       // The renderer shows the phone's own message as a bubble right away, then
       // opens the chat and streams the turn live as its rows arrive.
       onSent: (conversationId, text, otid) => {
-        broadcast({ type: "portal.sent", conversationId, text, otid });
+        // Show only the user's own words in the desktop bubble; harness guidance
+        // appended for the model stays in the raw stored message for Inspect.
+        broadcast({ type: "portal.sent", conversationId, text: visibleUserText(text), otid });
         broadcast({ type: "portal.open", conversationId });
       },
       log: (line) => console.log(line),
     });
-    registerLocalSendHandler((input) => portalBridge?.noteUserMessage(input.conversationId, input.text, input.otid));
+    registerLocalSendHandler((input) => portalBridge?.noteUserMessage(input.conversationId, visibleUserText(input.text), input.otid));
     initRuntime((event) => {
       broadcast(event);
       portalBridge?.publish(event);
