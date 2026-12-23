@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { isCriticalTool, useAppStore, type SettingsTab } from "../store";
 import type { AppSettings, BackendKind, Preset, SettingsUpdate, ToolPolicy } from "../types";
@@ -642,13 +642,15 @@ function PermissionsPanel({ policies }: { policies: Record<string, ToolPolicy> }
 }
 
 
+type VoiceOption = { name: string; language: string; style: string; description: string };
+
 type VoiceBackend = {
   id: string;
   label: string;
   note: string;
   default_voice: string;
   styles: string[];
-  voices: string[];
+  voices: VoiceOption[];
   available: boolean;
 };
 
@@ -657,6 +659,11 @@ type VoiceSettingsState = {
   voice: string;
   style: string;
   speed: number;
+  loaded: boolean;
+  loading: boolean;
+  loadedVoice: string;
+  loadedBackends: Array<{ backend: string; voice: string }>;
+  loadError: string;
   backends: VoiceBackend[];
 };
 
@@ -669,8 +676,11 @@ function VoicePanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
 
   const apply = (payload: VoiceSettingsState) => {
     setData(payload);
@@ -678,6 +688,26 @@ function VoicePanel() {
     setVoice(payload.voice);
     setStyle(payload.style || "");
     setSpeed(Number(payload.speed) || 1);
+  };
+
+  const refreshStatus = async () => {
+    try {
+      const latest = await window.bridge.getVoiceSettings();
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              loaded: latest.loaded,
+              loading: latest.loading,
+              loadedVoice: latest.loadedVoice,
+              loadedBackends: latest.loadedBackends,
+              loadError: latest.loadError,
+            }
+          : latest,
+      );
+    } catch {
+      // keep the status we have; the panel already shows a load error if the service is down
+    }
   };
 
   useEffect(() => {
@@ -693,12 +723,21 @@ function VoicePanel() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    const timer = window.setInterval(() => void refreshStatus(), 2000);
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
+      try {
+        audioSourceRef.current?.stop();
+      } catch {
+        // already stopped
+      }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const meta = data?.backends.find((item) => item.id === backend) ?? null;
+  const selectedVoice = meta?.voices.find((item) => item.name === voice) ?? null;
 
   const chooseBackend = (id: string) => {
     setBackend(id);
@@ -722,7 +761,7 @@ function VoicePanel() {
         speed: Number(speed) || 1,
       });
       apply(updated);
-      setNote("Saved. The next spoken reply uses this voice.");
+      setNote("Saved. Loading the voice in the preview service...");
       return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -733,6 +772,13 @@ function VoicePanel() {
   };
 
   const testVoice = async () => {
+    // Unlock audio in the click itself: subsequent playback happens after an async
+    // save/test round-trip, which browsers other than a direct gesture may block.
+    if (!audioCtxRef.current) {
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      audioCtxRef.current = Ctor ? new Ctor() : new AudioContext();
+    }
+    void audioCtxRef.current.resume().catch(() => undefined);
     setTesting(true);
     setError(null);
     setNote("");
@@ -744,8 +790,33 @@ function VoicePanel() {
       setNote(
         `OK ${result.backend}/${result.voice}: ${((result.audioMs ?? 0) / 1000).toFixed(1)}s audio in ${(
           (result.elapsedMs ?? 0) / 1000
-        ).toFixed(1)}s (${ratio}x realtime)`,
+        ).toFixed(1)}s (${ratio}x realtime) ? playing sample`,
       );
+      if (result.audioBase64) {
+        try {
+          const ctx = audioCtxRef.current;
+          const binary = atob(result.audioBase64);
+          const bytes = new Uint8Array(binary.length);
+          for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+          const buffer = await ctx.decodeAudioData(bytes.buffer);
+          try {
+            audioSourceRef.current?.stop();
+          } catch {
+            // already stopped
+          }
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(ctx.destination);
+          source.onended = () => setPlaying(false);
+          audioSourceRef.current = source;
+          setPlaying(true);
+          source.start();
+        } catch (playFailure) {
+          setPlaying(false);
+          setError(`Test clip generated but playback failed: ${playFailure instanceof Error ? playFailure.message : String(playFailure)}`);
+        }
+      }
+      void refreshStatus();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -770,8 +841,29 @@ function VoicePanel() {
     );
   }
 
+  const loadedText = data.loading
+    ? `LOADING ? ${data.backend}`
+    : data.loaded
+      ? `LOADED ? ${data.backend}${data.loadedVoice ? " / " + data.loadedVoice : ""}`
+      : `NOT LOADED ? ${data.backend} / ${data.voice}`;
+  const loadedDot = data.loading ? "#f4df56" : data.loaded ? "#6ee7a8" : "#7f8b93";
+
   return (
     <div className="mt-4 grid gap-4">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs">
+        <span className="inline-block h-2 w-2 rounded-full" style={{ background: loadedDot }} />
+        <span className="font-medium text-ink-800">{loadedText}</span>
+        {data.loadedBackends.length > 0 ? (
+          <span className="text-muted">
+            ? loaded: {data.loadedBackends.map((item) => item.backend).join(", ")}
+          </span>
+        ) : null}
+      </div>
+      {data.loadError ? (
+        <p className="text-xs text-error" role="alert">
+          Last load error: {data.loadError}
+        </p>
+      ) : null}
       <p className="text-xs text-muted">
         Choose the CPU text-to-speech model used by desktop voice mode, the speaker buttons, and the
         phone portal. Changes are saved to the portal voice service.
@@ -785,15 +877,21 @@ function VoicePanel() {
           ))}
         </select>
       </Field>
-      <Field label="Voice">
+      <Field
+        label="Voice (language ? style)"
+        hint={selectedVoice ? selectedVoice.language : undefined}
+      >
         <select className="field" value={voice} onChange={(event) => setVoice(event.target.value)}>
-          {(meta?.voices ?? []).map((name) => (
-            <option key={name} value={name}>
-              {name}
+          {(meta?.voices ?? []).map((item) => (
+            <option key={item.name} value={item.name}>
+              {item.name} ? {item.language} ? {item.style}
             </option>
           ))}
         </select>
       </Field>
+      {selectedVoice ? (
+        <p className="-mt-2 text-xs text-muted">{selectedVoice.description || selectedVoice.style}</p>
+      ) : null}
       {meta && meta.styles.length > 1 ? (
         <Field label="Speaking style">
           <select className="field" value={style} onChange={(event) => setStyle(event.target.value)}>
@@ -829,7 +927,7 @@ function VoicePanel() {
         </button>
         <button type="button" className="button-secondary" disabled={saving || testing} onClick={() => void testVoice()}>
           {testing ? <Spinner className="h-3.5 w-3.5" /> : null}
-          {testing ? "Testing..." : "Test voice"}
+          {testing ? "Testing..." : playing ? "Playing..." : "Test voice"}
         </button>
       </div>
     </div>

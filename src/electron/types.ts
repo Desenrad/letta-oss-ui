@@ -553,13 +553,18 @@ export type AppRequests = {
     voice: string;
     style: string;
     speed: number;
+    loaded: boolean;
+    loading: boolean;
+    loadedVoice: string;
+    loadedBackends: Array<{ backend: string; voice: string }>;
+    loadError: string;
     backends: Array<{
       id: string;
       label: string;
       note: string;
       default_voice: string;
       styles: string[];
-      voices: string[];
+      voices: Array<{ name: string; language: string; style: string; description: string }>;
       available: boolean;
     }>;
   };
@@ -568,17 +573,34 @@ export type AppRequests = {
     voice: string;
     style: string;
     speed: number;
+    loaded: boolean;
+    loading: boolean;
+    loadedVoice: string;
+    loadedBackends: Array<{ backend: string; voice: string }>;
+    loadError: string;
     backends: Array<{
       id: string;
       label: string;
       note: string;
       default_voice: string;
       styles: string[];
-      voices: string[];
+      voices: Array<{ name: string; language: string; style: string; description: string }>;
       available: boolean;
     }>;
   };
-  testVoice(): { ok: boolean; backend?: string; voice?: string; style?: string; elapsedMs?: number; audioMs?: number; bytes?: number; error?: string };
+  testVoice(): {
+    ok: boolean;
+    backend?: string;
+    voice?: string;
+    style?: string;
+    elapsedMs?: number;
+    audioMs?: number;
+    bytes?: number;
+    sample?: string;
+    mime?: string;
+    audioBase64?: string;
+    error?: string;
+  };
   listConversations(agentId: string): ConversationSummary[];
   loadHistory(conversationId: string, limit: number): HistoryResult;
   renameConversation(conversationId: string, title: string): ConversationSummary;

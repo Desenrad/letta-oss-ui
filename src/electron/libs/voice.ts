@@ -104,13 +104,20 @@ export async function voiceSpeak(text: string): Promise<VoiceSpeakResult> {
   }
 }
 
+export type VoiceOption = {
+  name: string;
+  language: string;
+  style: string;
+  description: string;
+};
+
 export type VoiceBackendOption = {
   id: string;
   label: string;
   note: string;
   default_voice: string;
   styles: string[];
-  voices: string[];
+  voices: VoiceOption[];
   available: boolean;
 };
 
@@ -119,6 +126,11 @@ export type VoiceSettingsPayload = {
   voice: string;
   style: string;
   speed: number;
+  loaded: boolean;
+  loading: boolean;
+  loadedVoice: string;
+  loadedBackends: Array<{ backend: string; voice: string }>;
+  loadError: string;
   backends: VoiceBackendOption[];
 };
 
@@ -130,6 +142,9 @@ export type VoiceTestResult = {
   elapsedMs?: number;
   audioMs?: number;
   bytes?: number;
+  sample?: string;
+  mime?: string;
+  audioBase64?: string;
   error?: string;
 };
 
