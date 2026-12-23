@@ -548,6 +548,37 @@ export type AppRequests = {
   readMemoryFileAt(agentId: string, path: string, sha: string): string;
   voiceTranscribe(audioBase64: string, contentType: string): { ok: boolean; text?: string; error?: string };
   voiceSpeak(text: string): { ok: boolean; audioBase64?: string; error?: string };
+  getVoiceSettings(): {
+    backend: string;
+    voice: string;
+    style: string;
+    speed: number;
+    backends: Array<{
+      id: string;
+      label: string;
+      note: string;
+      default_voice: string;
+      styles: string[];
+      voices: string[];
+      available: boolean;
+    }>;
+  };
+  setVoiceSettings(input: { backend: string; voice: string; style?: string; speed?: number }): {
+    backend: string;
+    voice: string;
+    style: string;
+    speed: number;
+    backends: Array<{
+      id: string;
+      label: string;
+      note: string;
+      default_voice: string;
+      styles: string[];
+      voices: string[];
+      available: boolean;
+    }>;
+  };
+  testVoice(): { ok: boolean; backend?: string; voice?: string; style?: string; elapsedMs?: number; audioMs?: number; bytes?: number; error?: string };
   listConversations(agentId: string): ConversationSummary[];
   loadHistory(conversationId: string, limit: number): HistoryResult;
   renameConversation(conversationId: string, title: string): ConversationSummary;

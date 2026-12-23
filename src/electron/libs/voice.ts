@@ -103,3 +103,79 @@ export async function voiceSpeak(text: string): Promise<VoiceSpeakResult> {
     return unavailable(`voice service unavailable: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
+
+export type VoiceBackendOption = {
+  id: string;
+  label: string;
+  note: string;
+  default_voice: string;
+  styles: string[];
+  voices: string[];
+  available: boolean;
+};
+
+export type VoiceSettingsPayload = {
+  backend: string;
+  voice: string;
+  style: string;
+  speed: number;
+  backends: VoiceBackendOption[];
+};
+
+export type VoiceTestResult = {
+  ok: boolean;
+  backend?: string;
+  voice?: string;
+  style?: string;
+  elapsedMs?: number;
+  audioMs?: number;
+  bytes?: number;
+  error?: string;
+};
+
+function requireConfig(): { base: string; token: string } {
+  const config = voiceConfig();
+  if (!config) {
+    throw new Error("Voice service is not configured. Start LettaRemote, or set OSS_UI_VOICE_URL and OSS_UI_VOICE_TOKEN.");
+  }
+  return config;
+}
+
+export async function getVoiceSettings(): Promise<VoiceSettingsPayload> {
+  const config = requireConfig();
+  const response = await fetch(`${config.base}/api/voice/settings`, {
+    headers: { Cookie: `lr_portal=${config.token}`, Origin: config.base, Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`voice service HTTP ${response.status}`);
+  return (await response.json()) as VoiceSettingsPayload;
+}
+
+export async function setVoiceSettings(input: {
+  backend: string;
+  voice: string;
+  style?: string;
+  speed?: number;
+}): Promise<VoiceSettingsPayload> {
+  const config = requireConfig();
+  const response = await fetch(`${config.base}/api/voice/settings`, {
+    method: "POST",
+    headers: { Cookie: `lr_portal=${config.token}`, Origin: config.base, "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const body = (await response.json().catch(() => ({}))) as VoiceSettingsPayload & { ok?: boolean; error?: string };
+  if (!response.ok || body.ok === false) throw new Error(body.error || `voice service HTTP ${response.status}`);
+  return body;
+}
+
+export async function testVoice(): Promise<VoiceTestResult> {
+  const config = requireConfig();
+  const response = await fetch(`${config.base}/api/voice/test`, {
+    method: "POST",
+    headers: { Cookie: `lr_portal=${config.token}`, Origin: config.base, "Content-Type": "application/json" },
+    body: "{}",
+    signal: AbortSignal.timeout(90_000),
+  });
+  return (await response.json()) as VoiceTestResult;
+}

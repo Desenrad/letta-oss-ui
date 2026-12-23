@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { isCriticalTool, useAppStore, type SettingsTab } from "../store";
 import type { AppSettings, BackendKind, Preset, SettingsUpdate, ToolPolicy } from "../types";
@@ -8,6 +8,7 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "connection", label: "Connection" },
   { id: "presets", label: "Presets" },
   { id: "permissions", label: "Permissions" },
+  { id: "voice", label: "Voice" },
 ];
 
 /** Tools worth a saved answer. Anything else still asks. */
@@ -640,6 +641,201 @@ function PermissionsPanel({ policies }: { policies: Record<string, ToolPolicy> }
   );
 }
 
+
+type VoiceBackend = {
+  id: string;
+  label: string;
+  note: string;
+  default_voice: string;
+  styles: string[];
+  voices: string[];
+  available: boolean;
+};
+
+type VoiceSettingsState = {
+  backend: string;
+  voice: string;
+  style: string;
+  speed: number;
+  backends: VoiceBackend[];
+};
+
+function VoicePanel() {
+  const [data, setData] = useState<VoiceSettingsState | null>(null);
+  const [backend, setBackend] = useState("phonon");
+  const [voice, setVoice] = useState("");
+  const [style, setStyle] = useState("");
+  const [speed, setSpeed] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const apply = (payload: VoiceSettingsState) => {
+    setData(payload);
+    setBackend(payload.backend);
+    setVoice(payload.voice);
+    setStyle(payload.style || "");
+    setSpeed(Number(payload.speed) || 1);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    window.bridge
+      .getVoiceSettings()
+      .then((payload) => {
+        if (!cancelled) apply(payload);
+      })
+      .catch((failure: unknown) => {
+        if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const meta = data?.backends.find((item) => item.id === backend) ?? null;
+
+  const chooseBackend = (id: string) => {
+    setBackend(id);
+    const next = data?.backends.find((item) => item.id === id);
+    if (next) {
+      setVoice(next.default_voice);
+      setStyle("");
+      setNote(next.note);
+    }
+    setError(null);
+  };
+
+  const saveVoice = async (): Promise<boolean> => {
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await window.bridge.setVoiceSettings({
+        backend,
+        voice,
+        style,
+        speed: Number(speed) || 1,
+      });
+      apply(updated);
+      setNote("Saved. The next spoken reply uses this voice.");
+      return true;
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const testVoice = async () => {
+    setTesting(true);
+    setError(null);
+    setNote("");
+    try {
+      if (!(await saveVoice())) return;
+      const result = await window.bridge.testVoice();
+      if (!result.ok) throw new Error(result.error || "Voice test failed");
+      const ratio = result.elapsedMs && result.audioMs ? (result.audioMs / result.elapsedMs).toFixed(1) : "?";
+      setNote(
+        `OK ${result.backend}/${result.voice}: ${((result.audioMs ?? 0) / 1000).toFixed(1)}s audio in ${(
+          (result.elapsedMs ?? 0) / 1000
+        ).toFixed(1)}s (${ratio}x realtime)`,
+      );
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setTesting(false);
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="mt-4 flex justify-center py-8">
+        <Spinner className="h-5 w-5 text-muted" />
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="mt-4 rounded-xl border border-border p-4 text-sm text-error" role="alert">
+        {error ?? "Could not read voice settings."}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-4 grid gap-4">
+      <p className="text-xs text-muted">
+        Choose the CPU text-to-speech model used by desktop voice mode, the speaker buttons, and the
+        phone portal. Changes are saved to the portal voice service.
+      </p>
+      <Field label="Voice model" hint={meta?.note}>
+        <select className="field" value={backend} onChange={(event) => chooseBackend(event.target.value)}>
+          {data.backends.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Voice">
+        <select className="field" value={voice} onChange={(event) => setVoice(event.target.value)}>
+          {(meta?.voices ?? []).map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {meta && meta.styles.length > 1 ? (
+        <Field label="Speaking style">
+          <select className="field" value={style} onChange={(event) => setStyle(event.target.value)}>
+            {meta.styles.map((name) => (
+              <option key={name} value={name}>
+                {name || "default"}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : null}
+      <Field label="Speed" hint="0.5x to 2.0x. Used by Kokoro and Libra's slow/fast pace; other models ignore it.">
+        <input
+          type="number"
+          min={0.5}
+          max={2}
+          step={0.05}
+          value={speed}
+          onChange={(event) => setSpeed(Number(event.target.value) || 1)}
+          className="field font-mono"
+        />
+      </Field>
+      {note ? <p className="text-xs text-muted">{note}</p> : null}
+      {error ? (
+        <p className="text-xs text-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <button type="button" className="button-primary" disabled={saving || testing} onClick={() => void saveVoice()}>
+          {saving && !testing ? <Spinner className="h-3.5 w-3.5" /> : null}
+          Save voice
+        </button>
+        <button type="button" className="button-secondary" disabled={saving || testing} onClick={() => void testVoice()}>
+          {testing ? <Spinner className="h-3.5 w-3.5" /> : null}
+          {testing ? "Testing..." : "Test voice"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsDialog() {
   const open = useAppStore((state) => state.settingsOpen);
   const tab = useAppStore((state) => state.settingsTab);
@@ -691,6 +887,7 @@ export function SettingsDialog() {
           {open && tab === "permissions" && settings && (
             <PermissionsPanel policies={settings.toolPolicies} />
           )}
+          {open && tab === "voice" && <VoicePanel />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

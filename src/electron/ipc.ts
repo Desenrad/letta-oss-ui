@@ -53,7 +53,7 @@ import { getDependencies } from "./libs/deps.js";
 import { hubRepoDetail, pullHubFile, searchHub } from "./libs/hub.js";
 import { getNotes, getNotesPins, setNotes, setNotesPinned } from "./libs/notes.js";
 import { setReasoningEffort } from "./libs/runtime.js";
-import { voiceSpeak, voiceTranscribe } from "./libs/voice.js";
+import { getVoiceSettings, setVoiceSettings, testVoice, voiceSpeak, voiceTranscribe } from "./libs/voice.js";
 import {
   addConversationMedia,
   getConversationMedia,
@@ -107,6 +107,9 @@ const handlers: Handlers = {
   readMemoryFileAt,
   voiceTranscribe,
   voiceSpeak,
+  getVoiceSettings,
+  setVoiceSettings,
+  testVoice,
   listConversations,
   loadHistory,
   previewFile: (path) => previewLocalFile(path),

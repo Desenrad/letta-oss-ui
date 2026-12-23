@@ -52,7 +52,7 @@ export type MemoryState = {
   files: MemoryFile[];
 };
 
-export type SettingsTab = "connection" | "providers" | "presets" | "permissions";
+export type SettingsTab = "connection" | "providers" | "presets" | "permissions" | "voice";
 export type SearchMode = "auto" | "always" | "deep" | "research" | "off";
 
 const EMPTY_CHAT: ChatState = {
