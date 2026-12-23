@@ -21,6 +21,110 @@ const MAX_TOOL_OUTPUT_CHARS = 20_000;
  * blocks. They are part of the prompt, not something the user typed.
  */
 const SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>\s*/g;
+/** Old voice-mode prompt prefix stored on portal voice turns; hide from bubbles. */
+const VOICE_MODE_PREFIX = /^\s*\[VOICE MODE:[\s\S]*?\]\s*/;
+
+/**
+ * The reply-style guidance appended to outbound text (see
+ * src/ui/lib/reply-style.ts). It is sent to the agent but is not something the
+ * user typed, so it must not come back in their bubble when history reloads.
+ */
+const REPLY_STYLE_SUFFIX = /\n\nReply style:\n[\s\S]*$/;
+
+/**
+ * The preset instructions appended to outbound text (see
+ * src/ui/lib/presets.ts). Like the reply style, they are for the agent only:
+ * the user's bubble keeps their own words, and the active presets show as
+ * chips in the composer instead.
+ */
+const PRESET_BLOCK = /\n*<harness-preset>[\s\S]*?<\/harness-preset>/g;
+
+/** The chat's notes, re-sent with every turn (see runtime.ts withNotes). */
+const CHAT_NOTES = /\n*<chat-notes>[\s\S]*?<\/chat-notes>/g;
+
+/** The chat's attached media paths, re-sent with every turn (see runtime.ts withMedia). */
+const CHAT_MEDIA = /\n*<chat-media>[\s\S]*?<\/chat-media>/g;
+
+/**
+ * A compaction's summary text, as it is inserted into the conversation. The
+ * stored message is a JSON `system_alert`; the summary proper follows the
+ * "The following is a summary ...:" lead-in. Returns null when the text is not
+ * a compaction alert, so ordinary user text passes through untouched.
+ */
+export function parseCompactionAlert(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{"type":"system_alert"')) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as { type?: string; message?: unknown };
+    if (parsed.type !== "system_alert" || typeof parsed.message !== "string") return null;
+    const match = parsed.message.match(
+      /The following is an? (?:in-context recursive )?summary(?: of the (?:previous|prior) messages)?:\s*([\s\S]*)/,
+    );
+    return (match?.[1] ?? parsed.message).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The compaction record itself, when the history page includes it. The record
+ * carries the full summary and its stats in metadata, while the inserted user
+ * message only has the alert text; the record is the better row to draw.
+ */
+function compactionFromRecord(message: unknown): ChatRow | null {
+  const record = asRecord(message);
+  if (record?.type !== "compaction") return null;
+  const metadata = asRecord(asRecord(record.message)?.metadata);
+  const compaction = asRecord(metadata?.compaction);
+  const summary =
+    typeof compaction?.summary === "string"
+      ? compaction.summary.trim()
+      : typeof record.summary === "string"
+        ? record.summary.trim()
+        : "";
+  if (!summary) return null;
+  const stats = asRecord(compaction?.stats);
+  const num = (value: unknown) => (typeof value === "number" ? value : undefined);
+  return {
+    kind: "compaction",
+    key: `compaction:${String(record.id ?? summary.slice(0, 32))}`,
+    summary,
+    stats: {
+      trigger: typeof stats?.trigger === "string" ? stats.trigger : undefined,
+      contextTokensBefore: num(stats?.context_tokens_before),
+      contextTokensAfter: num(stats?.context_tokens_after),
+      contextWindow: num(stats?.context_window),
+    },
+  };
+}
+
+/** What a user message should read as: only the words the user wrote. */
+function userText(text: string): string {
+  const cleaned = text
+    .replace(SYSTEM_REMINDER, "")
+    .replace(PRESET_BLOCK, "")
+    .replace(VOICE_MODE_PREFIX, "")
+    .replace(CHAT_NOTES, "")
+    .replace(CHAT_MEDIA, "")
+    .replace(REPLY_STYLE_SUFFIX, "")
+    .trim();
+  return cleaned;
+}
+
+function messageStamp(value: unknown): number {
+  const record = asRecord(value);
+  if (!record) return 0;
+  const nested = asRecord(record.message);
+  const metadata = asRecord(nested?.metadata);
+  for (const candidate of [record.date, record.timestamp, record.created_at, metadata?.created_at, metadata?.updated_at, nested?.date]) {
+    if (typeof candidate === "number" && candidate > 0) return candidate < 1e12 ? candidate * 1000 : candidate;
+    if (typeof candidate === "string" && candidate.trim()) {
+      const parsed = Date.parse(candidate);
+      if (!Number.isNaN(parsed)) return parsed;
+    }
+  }
+  return 0;
+}
 
 function clip(text: string): string {
   if (text.length <= MAX_TOOL_OUTPUT_CHARS) return text;
@@ -28,7 +132,7 @@ function clip(text: string): string {
   return `${text.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n... ${hidden.toLocaleString()} more characters`;
 }
 
-export function toChatRow(row: TranscriptRow): ChatRow {
+export function toChatRow(row: TranscriptRow, at?: number): ChatRow {
   if (row.kind === "tool_call") {
     return {
       kind: "tool_call",
@@ -42,11 +146,21 @@ export function toChatRow(row: TranscriptRow): ChatRow {
         : {}),
     };
   }
+  const text = row.kind === "user" ? userText(row.text) : row.text;
+  // A compaction arrives as a user message carrying the summary alert; it is a
+  // context event, not something the user said, so it gets its own row kind.
+  if (row.kind === "user") {
+    const summary = parseCompactionAlert(text);
+    if (summary) return { kind: "compaction", key: row.key, summary };
+  }
+  const stamp = at && at > 0 ? at : undefined;
   return {
     kind: row.kind,
     key: row.key,
-    text: row.kind === "user" ? row.text.replace(SYSTEM_REMINDER, "").trim() : row.text,
+    text,
+    ...(row.kind === "user" ? { raw: row.text } : {}),
     ...(row.otid ? { otid: row.otid } : {}),
+    ...(stamp ? { at: stamp } : {}),
   };
 }
 
@@ -56,7 +170,9 @@ export function toChatRow(row: TranscriptRow): ChatRow {
  * Keep in sync with `rowIdentity` in src/ui/lib/rows.ts.
  */
 export function rowIdentity(row: ChatRow): string {
-  return row.kind !== "tool_call" && row.otid ? `${row.kind}:otid:${row.otid}` : row.key;
+  return row.kind !== "tool_call" && row.kind !== "compaction" && row.otid
+    ? `${row.kind}:otid:${row.otid}`
+    : row.key;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -89,11 +205,48 @@ function deniedToolCallIds(messages: readonly LettaConversationMessage[]): Set<s
 export function projectHistory(messages: readonly LettaConversationMessage[]): ChatRow[] {
   const rows = createTranscriptAccumulator().rebase(messages, { order: "desc" });
   const denied = deniedToolCallIds(messages);
+  const stamps = new Map<string, number>();
+  for (const message of messages) {
+    const stamp = messageStamp(message);
+    if (!stamp) continue;
+    const record = asRecord(message);
+    const nested = asRecord(record?.message);
+    for (const id of [record?.id, record?.uuid, record?.otid, nested?.id]) {
+      if (typeof id === "string" && id) stamps.set(id, stamp);
+    }
+  }
+  const stampFor = (row: TranscriptRow): number =>
+    (row.uuid && stamps.get(row.uuid)) || (row.otid && stamps.get(row.otid)) || 0;
+
+  // Compaction records are the authoritative version of a compaction (full
+  // summary plus stats); the summary alert they insert is drawn from them.
+  const compactions: ChatRow[] = [];
+  const recordHeads = new Set<string>();
+  for (const message of messages) {
+    const compaction = compactionFromRecord(message);
+    if (!compaction || compaction.kind !== "compaction") continue;
+    const head = compaction.summary.slice(0, 80);
+    if (recordHeads.has(head)) continue;
+    recordHeads.add(head);
+    compactions.push(compaction);
+  }
 
   const projected: ChatRow[] = [];
+  const emittedAlerts = new Set<string>();
   for (const source of rows) {
-    const row = toChatRow(source);
-    if (row.kind === "tool_call") {
+    const row = toChatRow(source, stampFor(source));
+    if (row.kind === "compaction") {
+      const head = row.summary.slice(0, 80);
+      const position = compactions.findIndex(
+        (entry) => entry.kind === "compaction" && entry.summary.slice(0, 80) === head,
+      );
+      // Prefer the record's version; drop duplicate alerts of the same summary.
+      if (position >= 0) projected.push(compactions.splice(position, 1)[0]!);
+      else if (!recordHeads.has(head) && !emittedAlerts.has(head)) {
+        emittedAlerts.add(head);
+        projected.push(row);
+      }
+    } else if (row.kind === "tool_call") {
       projected.push(
         !row.result && denied.has(row.toolCallId)
           ? { ...row, status: "complete", result: { content: "Denied", isError: true } }

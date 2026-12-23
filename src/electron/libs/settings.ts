@@ -2,7 +2,15 @@ import { app, safeStorage } from "electron";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AppSettings, BackendKind, PermissionMode, SettingsUpdate } from "../types.js";
+import type {
+  AppSettings,
+  BackendKind,
+  ConversationMedia,
+  PermissionMode,
+  Preset,
+  SettingsUpdate,
+  ToolPolicy,
+} from "../types.js";
 
 /**
  * App settings, persisted as JSON in the user data directory.
@@ -23,6 +31,32 @@ type StoredSettings = {
   agentIds?: Partial<Record<BackendKind, string>>;
   recentCwds?: string[];
   conversationCwds?: Record<string, string>;
+  presets?: Preset[];
+  contextWindowLimit?: number | null;
+  toolPolicies?: Record<string, ToolPolicy>;
+  liteMode?: boolean;
+  searxngUrl?: string;
+  braveApiKey?: string;
+  searchProviders?: string[];
+  /** Tried first whatever the order, when set. */
+  searchPreferred?: string;
+  /** The agent the user chose, and the backend it belongs to. Only an explicit
+   *  choice may write this; nothing implicit may switch it. */
+  preferredAgent?: { backend: BackendKind; agentId: string };
+  /** Media attached to each conversation, by id, so a restart still lists it. */
+  conversationMedia?: Record<string, ConversationMedia[]>;
+  /** The model picked last, so the picker still lists it while nothing serves
+   *  it and the app can bring llama-server back up on launch. */
+  lastModel?: string;
+  /** Reasoning level for local models; llama-server reads it as a chat
+   *  template variable, so it is applied when the server starts. */
+  reasoningLevel?: string;
+  /** Run sessions without the agent's memory, like a plain local chat. */
+  memoryDisabled?: boolean;
+  /** Stop llama-server and Ollama models when the app quits. On by default:
+   *  a detached llama-server outliving the window holds the VRAM and keeps
+   *  the port after the app is gone, so quitting frees both. */
+  unloadOnQuit?: boolean;
 };
 
 export type ConnectionConfig = {
@@ -70,39 +104,18 @@ function encodeSecret(value: string): string {
   return `raw:${value}`;
 }
 
-function decodeSecret(stored: string | undefined): string {
-  if (!stored) return "";
-  try {
-    if (stored.startsWith("enc:")) {
-      return safeStorage.decryptString(Buffer.from(stored.slice(4), "base64"));
-    }
-    if (stored.startsWith("raw:")) return stored.slice(4);
-  } catch {
-    // An undecryptable secret (e.g. a keychain reset) is treated as unset.
-  }
-  return "";
-}
-
-function env(name: string): string {
-  return process.env[name]?.trim() ?? "";
-}
-
 export function getConnectionConfig(): ConnectionConfig {
-  const stored = load();
-  const apiKey = decodeSecret(stored.apiKey) || env("LETTA_API_KEY");
-  const envBackend = env("LETTA_BACKEND").toLowerCase() as BackendKind;
-  const backend =
-    stored.backend ??
-    (BACKENDS.includes(envBackend) ? envBackend : apiKey ? "cloud" : "local");
+  const apiKey = "";
+  // Local only, unconditionally. Every other source of a backend value caused a
+  // switch into a cloud account: a stored "cloud", an empty string, or a
+  // LETTA_API_KEY inherited from `letta login`. None of them can win now.
+  const backend: BackendKind = "local";
   return {
     backend,
     apiKey,
-    serverUrl: stored.serverUrl ?? env("LETTA_SERVER_URL"),
-    serverToken:
-      decodeSecret(stored.serverToken) ||
-      env("LETTA_SERVER_TOKEN") ||
-      env("LETTA_APP_SERVER_TOKEN"),
-    apiBaseUrl: stored.apiBaseUrl ?? env("LETTA_BASE_URL"),
+    serverUrl: "",
+    serverToken: "",
+    apiBaseUrl: "",
   };
 }
 
@@ -116,9 +129,26 @@ export function getSettings(): AppSettings {
     hasApiKey: config.apiKey.length > 0,
     hasServerToken: config.serverToken.length > 0,
     permissionMode: stored.permissionMode ?? "standard",
-    agentId: stored.agentIds?.[config.backend] ?? null,
+    agentId:
+      (stored.preferredAgent?.backend === config.backend
+        ? stored.preferredAgent.agentId
+        : undefined) ??
+      stored.agentIds?.[config.backend] ??
+      null,
     recentCwds: stored.recentCwds ?? [],
     defaultCwd: homedir(),
+    contextWindowLimit: stored.contextWindowLimit ?? null,
+    presets: stored.presets ?? [],
+    toolPolicies: stored.toolPolicies ?? {},
+    liteMode: stored.liteMode ?? false,
+    searxngUrl: stored.searxngUrl ?? process.env.SEARXNG_URL ?? "",
+    braveApiKey: stored.braveApiKey ?? process.env.BRAVE_API_KEY ?? "",
+    searchProviders: stored.searchProviders ?? [],
+    searchPreferred: stored.searchPreferred ?? "",
+    lastModel: stored.lastModel ?? "",
+    reasoningLevel: stored.reasoningLevel ?? "",
+    memoryDisabled: stored.memoryDisabled ?? false,
+    unloadOnQuit: stored.unloadOnQuit ?? true,
   };
 }
 
@@ -139,6 +169,17 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
   if (update.permissionMode && PERMISSION_MODES.includes(update.permissionMode)) {
     next.permissionMode = update.permissionMode;
   }
+  if (update.contextWindowLimit !== undefined) next.contextWindowLimit = update.contextWindowLimit;
+  if (update.presets !== undefined) next.presets = update.presets;
+  if (update.toolPolicies !== undefined) next.toolPolicies = update.toolPolicies;
+  if (update.liteMode !== undefined) next.liteMode = update.liteMode;
+  if (update.searxngUrl !== undefined) next.searxngUrl = update.searxngUrl.trim();
+  if (update.braveApiKey !== undefined) next.braveApiKey = update.braveApiKey.trim();
+  if (update.searchProviders !== undefined) next.searchProviders = update.searchProviders;
+  if (update.searchPreferred !== undefined) next.searchPreferred = update.searchPreferred;
+  if (update.lastModel !== undefined) next.lastModel = update.lastModel.trim();
+  if (update.reasoningLevel !== undefined) next.reasoningLevel = update.reasoningLevel.trim();
+  if (update.memoryDisabled !== undefined) next.memoryDisabled = update.memoryDisabled;
   save(next);
 
   if (update.agentId !== undefined) setAgentId(update.agentId);
@@ -151,11 +192,48 @@ export function setAgentId(agentId: string | null): void {
   const agentIds = { ...stored.agentIds };
   if (agentId) agentIds[backend] = agentId;
   else delete agentIds[backend];
-  save({ ...stored, agentIds });
+  // Choosing an agent is an explicit act, so it becomes the preference that
+  // survives restarts. Nothing else may write this field: that is what used to
+  // switch the selection away from the user's own agent.
+  save({
+    ...stored,
+    agentIds,
+    ...(agentId ? { preferredAgent: { backend, agentId } } : {}),
+  });
 }
 
 export function getPermissionMode(): PermissionMode {
   return load().permissionMode ?? "standard";
+}
+
+/** True when the tool surface should be trimmed for a small local model. */
+export function getLiteMode(): boolean {
+  return load().liteMode ?? false;
+}
+
+/** True when sessions should run without the agent's memory. */
+export function getMemoryDisabled(): boolean {
+  return load().memoryDisabled ?? false;
+}
+
+/**
+ * Where web search should go. SearXNG needs no key and no quota; Brave needs a key
+ * and gives about 1,000 free requests a month; with neither set, search falls back
+ * to scraping.
+ */
+export function getSearchConfig(): {
+  searxngUrl: string;
+  braveApiKey: string;
+  providers: string[];
+  preferred: string;
+} {
+  const stored = load();
+  return {
+    searxngUrl: (stored.searxngUrl ?? process.env.SEARXNG_URL ?? "").trim(),
+    braveApiKey: (stored.braveApiKey ?? process.env.BRAVE_API_KEY ?? "").trim(),
+    providers: stored.searchProviders ?? [],
+    preferred: stored.searchPreferred ?? "",
+  };
 }
 
 export function getConversationCwd(conversationId: string): string | null {
@@ -182,4 +260,29 @@ export function forgetConversation(conversationId: string): void {
   const conversationCwds = { ...stored.conversationCwds };
   delete conversationCwds[conversationId];
   save({ ...stored, conversationCwds });
+}
+
+/** The media attached to one conversation, oldest first. */
+export function getConversationMedia(conversationId: string): ConversationMedia[] {
+  return load().conversationMedia?.[conversationId] ?? [];
+}
+
+/**
+ * Add a dropped file to a conversation's media list. Dropping the same file
+ * again moves it to the end instead of listing it twice.
+ */
+export function addConversationMedia(conversationId: string, media: ConversationMedia): ConversationMedia[] {
+  const stored = load();
+  const all = stored.conversationMedia ?? {};
+  const list = [...(all[conversationId] ?? []).filter((item) => item.path !== media.path), media];
+  save({ ...stored, conversationMedia: { ...all, [conversationId]: list } });
+  return list;
+}
+
+export function removeConversationMedia(conversationId: string, path: string): ConversationMedia[] {
+  const stored = load();
+  const all = stored.conversationMedia ?? {};
+  const list = (all[conversationId] ?? []).filter((item) => item.path !== path);
+  save({ ...stored, conversationMedia: { ...all, [conversationId]: list } });
+  return list;
 }

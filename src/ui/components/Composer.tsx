@@ -1,10 +1,14 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { droppedFilePath } from "../lib/droppedFile";
+import { contextFill } from "../lib/context";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { folderName, shortPath } from "../lib/format";
-import { NEW_CHAT, selectCwd, selectModel, useAppStore } from "../store";
-import type { PermissionMode } from "../types";
-import { ModelPicker } from "./ModelPicker";
+import { NEW_CHAT, selectModel, useAppStore } from "../store";
+import type { ModelOption, PermissionMode, Preset } from "../types";
 import { ArrowUpIcon, CheckIcon, ChevronDownIcon, FolderIcon, ShieldIcon, StopIcon } from "./icons";
+
+/** Stable empty list, so the selector for a chat with no presets does not re-render. */
+const EMPTY_PRESETS: string[] = [];
 
 const MAX_HEIGHT = 240;
 // A stable reference: a selector must not return a fresh array on every call.
@@ -21,7 +25,13 @@ const menuContent =
 const menuItem =
   "flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-800 outline-none data-[highlighted]:bg-surface-tertiary";
 
-function FolderMenu({ cwd }: { cwd: string }) {
+function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
+export function FolderMenu({ cwd }: { cwd: string }) {
   const recentCwds = useAppStore((state) => state.settings?.recentCwds ?? NO_FOLDERS);
   const setCwd = useAppStore((state) => state.setCwd);
   const pickCwd = useAppStore((state) => state.pickCwd);
@@ -97,6 +107,333 @@ function PermissionMenu() {
   );
 }
 
+const TEMPLATES: Array<{ label: string; text: string }> = [
+  {
+    label: "Review this",
+    text: "Review the following and tell me what is wrong, in order of severity.\n\n",
+  },
+  { label: "Explain", text: "Explain this step by step, assuming I know the basics.\n\n" },
+  { label: "Find the bug", text: "Find the bug here. State the cause before the fix.\n\n" },
+  {
+    label: "Write tests",
+    text: "Write tests for this that would fail if the behaviour regressed.\n\n",
+  },
+  {
+    label: "Summarise",
+    text: "Summarise the following in a few sentences, then list anything I would need to act on.\n\n",
+  },
+];
+
+const REASONING_SUFFIXES = ["-minimal", "-low", "-medium", "-high", "-xhigh", "-max", "-none"];
+
+/** `deepseek-v4.1-flash-low` and its siblings share this base. */
+function baseHandle(handle: string): string {
+  for (const suffix of REASONING_SUFFIXES) {
+    if (handle.endsWith(suffix)) return handle.slice(0, -suffix.length);
+  }
+  return handle;
+}
+
+function effortLabel(handle: string): string {
+  for (const suffix of REASONING_SUFFIXES) {
+    if (handle.endsWith(suffix)) return suffix.slice(1);
+  }
+  return "default";
+}
+
+/**
+ * Reasoning effort. For catalog models it switches to the model's own variant
+ * (`-low`, `-max`), which is an honest control. Local models have no variants:
+ * their level is stored in settings and passed to llama-server when it starts,
+ * so changing it while a model is loaded reloads the server.
+ */
+function ThinkingMenu({
+  value,
+  models,
+  onChange,
+}: {
+  value: string | null;
+  models: ModelOption[];
+  onChange: (handle: string) => void;
+}) {
+  const savedLevel = useAppStore((state) => state.settings?.reasoningLevel ?? "");
+  const saveSettings = useAppStore((state) => state.saveSettings);
+  // A level is "applied" only when the served model was started with it. The
+  // stored value is the request; the model has to be reloaded to honor it.
+  const localLevel = savedLevel || null;
+  if (!value) return null;
+  const base = baseHandle(value);
+  const isLocal = base.startsWith("ollama/") || value.startsWith("ollama/");
+  const variants = models.filter((model) => baseHandle(model.handle) === base);
+  // Local models ship no per-level variants; they take a reasoning effort instead.
+  if (!isLocal && variants.length < 2) return null;
+  const localLevels = ["none", "minimal", "low", "medium", "high"];
+
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className="chip" title="Reasoning effort. For local models it is applied when the model loads">
+        <span className="truncate">
+          Thinking: {isLocal ? (localLevel ?? "default") : effortLabel(value)}
+        </span>
+        <ChevronDownIcon className="h-3 w-3 shrink-0" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className={menuContent} side="top" align="start" sideOffset={8}>
+          {isLocal
+            ? localLevels.map((level) => (
+                <DropdownMenu.Item
+                  key={level}
+                  className={menuItem}
+                  onSelect={() => void saveSettings({ reasoningLevel: level })}
+                >
+                  <span className="w-4 shrink-0">
+                    {localLevel === level ? <CheckIcon className="h-4 w-4 text-accent" /> : null}
+                  </span>
+                  <span className="block">{level}</span>
+                </DropdownMenu.Item>
+              ))
+            : null}
+          {variants.map((variant) => (
+            <DropdownMenu.Item
+              key={variant.handle}
+              className={menuItem}
+              onSelect={() => onChange(variant.handle)}
+            >
+              <span className="w-4 shrink-0">
+                {variant.handle === value ? <CheckIcon className="h-4 w-4 text-accent" /> : null}
+              </span>
+              <span className="min-w-0">
+                <span className="block">{effortLabel(variant.handle)}</span>
+                <span className="block truncate font-mono text-[11px] text-muted">
+                  {variant.handle}
+                </span>
+              </span>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/** Prompt templates: a starting shape for a common request, not a system prompt. */
+function TemplateMenu({ onPick }: { onPick: (text: string) => void }) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className="chip" title="Insert a prompt template">
+        Templates
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          className="z-50 min-w-[180px] rounded-xl border border-border bg-surface p-1 shadow-elevated"
+          align="start"
+          sideOffset={6}
+        >
+          {TEMPLATES.map((template) => (
+            <DropdownMenu.Item
+              key={template.label}
+              className="flex cursor-pointer items-center rounded-lg px-3 py-2 text-sm text-ink-800 outline-none data-[highlighted]:bg-surface-tertiary"
+              onSelect={() => onPick(template.text)}
+            >
+              {template.label}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/** Saved presets: named bundles applied on top of the draft. */
+/**
+ * The preset menu. Picking a preset toggles it rather than inserting text: the
+ * instructions go to the agent as a harness block, and what the user sees is
+ * the glowing chip next to the search chip.
+ */
+function PresetPicker({
+  presets,
+  active,
+  onToggle,
+}: {
+  presets: Preset[];
+  active: string[];
+  onToggle: (preset: Preset) => void;
+}) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
+        className={`chip ${active.length > 0 ? "bg-accent text-brand-content" : ""}`}
+        title="Pick how the agent should work; several can be on at once"
+      >
+        Presets{active.length > 0 ? ` ${active.length}` : ""}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          className="z-50 min-w-[200px] rounded-xl border border-border bg-surface p-1 shadow-elevated"
+          align="start"
+          sideOffset={6}
+        >
+          {presets.length === 0 ? (
+            <div className="px-3 py-4 text-center text-xs text-muted">No presets yet.</div>
+          ) : null}
+          {presets.map((preset) => {
+            const on = active.includes(preset.name);
+            return (
+              <DropdownMenu.Item
+                key={preset.name}
+                // Keep the menu open: picking several presets in a row is normal.
+                onSelect={(event) => {
+                  event.preventDefault();
+                  onToggle(preset);
+                }}
+                className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-800 outline-none data-[highlighted]:bg-surface-tertiary"
+              >
+                <span className="w-3 shrink-0 text-accent">{on ? <CheckIcon className="h-3 w-3" /> : null}</span>
+                <span className="min-w-0 truncate">{preset.name}</span>
+              </DropdownMenu.Item>
+            );
+          })}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/**
+ * Context usage as a filling ring: the arc is the share of the window used and
+ * the number in the middle is that share. Color steps from quiet to accent to
+ * warning as it fills, so a nearly-full context reads at a glance. Clicking it
+ * opens the window slider: the served context is the lever on how often a
+ * conversation compacts, so it is adjusted beside the evidence of the fill.
+ */
+function ContextRing({
+  used,
+  window: windowSize,
+  ceiling,
+  autoWindow,
+  onSetWindow,
+}: {
+  used: number;
+  window: number;
+  /** The largest context that makes sense here: what the GPU can serve. */
+  ceiling: number;
+  /** What the automatic fit would serve, shown when nothing is pinned. */
+  autoWindow: number | null;
+  onSetWindow: (next: number | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // While the handle is held the slider moves a local draft; only letting go
+  // commits, so one drag is one settings write instead of one per step.
+  const [draft, setDraft] = useState<number | null>(null);
+  const ratio = windowSize > 0 ? Math.min(used / windowSize, 1) : 0;
+  const percent = Math.floor(ratio * 100);
+  const radius = 8;
+  const circumference = 2 * Math.PI * radius;
+  const tone =
+    ratio >= 0.9 ? "text-error" : ratio >= 0.7 ? "text-warning" : "text-accent";
+  // The slider works in whole k steps; the ceiling is the GPU's real limit.
+  const step = 1024;
+  const max = Math.max(step, Math.floor(ceiling / step) * step);
+  const min = Math.min(max, 8 * 1024);
+  // What the slider shows before it is touched: the pinned value or the auto fit.
+  const shown = windowSize;
+  const value = Math.min(Math.max(draft ?? shown, min), max);
+  const commit = () => {
+    if (draft !== null && draft !== shown) onSetWindow(draft);
+    setDraft(null);
+  };
+  const reference = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => {
+      if (!reference.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={reference} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-label="Context window"
+        aria-expanded={open}
+        className="relative grid h-7 w-7 place-items-center rounded-full hover:bg-surface-tertiary"
+        title={`~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Click to change the context window.`}
+      >
+        <svg viewBox="0 0 20 20" className="h-7 w-7 -rotate-90">
+          <circle cx="10" cy="10" r={radius} fill="none" strokeWidth="2" className="stroke-border" />
+          <circle
+            cx="10"
+            cy="10"
+            r={radius}
+            fill="none"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference * (1 - ratio)}
+            className={`${tone} stroke-current transition-[stroke-dashoffset] duration-500`}
+          />
+        </svg>
+        <span className="absolute text-[8px] font-medium tabular-nums text-ink-700">{percent}%</span>
+      </button>
+      {open ? (
+        <div className="absolute bottom-full right-0 z-40 mb-2 w-72 rounded-lg border border-border bg-surface p-3 shadow-xl">
+          <div className="flex items-baseline justify-between">
+            <span className="text-[11px] font-medium text-ink-800">Context window</span>
+            <span className="font-mono text-[11px] tabular-nums text-accent">
+              {formatTokens(value)}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(event) => setDraft(Number.parseInt(event.target.value, 10))}
+            onPointerUp={commit}
+            onKeyUp={commit}
+            onBlur={commit}
+            className="mt-2 w-full accent-[var(--color-accent)]"
+            aria-label="Context window size"
+          />
+          <div className="flex justify-between text-[10px] text-muted-light">
+            <span>{formatTokens(min)}</span>
+            <span title="The most this GPU can serve">{formatTokens(max)} (GPU max)</span>
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-[10px] text-muted">
+              {autoWindow
+                ? `Auto fit: ${formatTokens(autoWindow)}`
+                : "Auto fit: from the model and GPU"}
+            </span>
+            <button
+              type="button"
+              onClick={() => onSetWindow(null)}
+              className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted hover:bg-surface-tertiary hover:text-ink-800"
+              title="Forget the pinned value and use the automatic fit"
+            >
+              Auto
+            </button>
+          </div>
+          <p className="mt-2 text-[10px] leading-snug text-muted-light">
+            Applies the next time the model is loaded. The ring and the agent's
+            context are capped by what llama-server is actually serving.
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function Composer({ disabled }: { disabled: boolean }) {
   const activeId = useAppStore((state) => state.activeId);
   const key = activeId ?? NEW_CHAT;
@@ -104,13 +441,39 @@ export function Composer({ disabled }: { disabled: boolean }) {
   const running = useAppStore((state) =>
     activeId ? (state.chats[activeId]?.running ?? false) : state.pendingFirstMessage !== null,
   );
-  const cwd = useAppStore((state) => selectCwd(state, key));
+  const attachFiles = useAppStore((state) => state.attachFiles);
+  const openDroppedFile = useAppStore((state) => state.openDroppedFile);
+  const references = useAppStore((state) => state.references);
+  const clearReferences = useAppStore((state) => state.clearReferences);
+
+  /**
+   * Dropping onto the composer means "hand this to the agent": the file opens
+   * in the pane, joins this chat's media list, and the agent reads it by path
+   * from there. No reference is added automatically: a whole file quoted into
+   * every message would eat the context without being asked for.
+   */
+  const dropOnComposer = (event: React.DragEvent) => {
+    const file = event.dataTransfer.files[0];
+    if (!file) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const path = droppedFilePath(file);
+    if (!path) return;
+    void openDroppedFile(path);
+    const { activeId, addMedia } = useAppStore.getState();
+    if (activeId) void addMedia(activeId, path);
+  };
   const model = useAppStore((state) => selectModel(state, key));
   const models = useAppStore((state) => state.models);
+  const settings = useAppStore((state) => state.settings);
+  const saveSettings = useAppStore((state) => state.saveSettings);
+  const presets = useMemo(() => settings?.presets ?? [], [settings?.presets]);
   const setDraft = useAppStore((state) => state.setDraft);
   const setModel = useAppStore((state) => state.setModel);
   const send = useAppStore((state) => state.send);
   const stop = useAppStore((state) => state.stop);
+  // Every row of this conversation: what has actually gone into the context.
+  const rows = useAppStore((state) => (activeId ? state.chats[activeId]?.rows : undefined));
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
@@ -126,10 +489,179 @@ export function Composer({ disabled }: { disabled: boolean }) {
   }, [key, disabled]);
 
   const canSend = !disabled && !running && draft.trim().length > 0;
+  const searchMode = useAppStore((state) => state.searchMode);
+  const setSearchMode = useAppStore((state) => state.setSearchMode);
+  // Presets are per chat: the unsent chat keeps its own set until it is sent.
+  const activePresets = useAppStore((state) => state.activePresets[key] ?? EMPTY_PRESETS);
+  const togglePreset = useAppStore((state) => state.togglePreset);
+  // The real window of the selected model, when the backend can say: a served
+  // llama-server reports the size it was started with, which is the truth the
+  // settings limit only overrides.
+  // Last known window, also kept in localStorage so a freshly started app shows
+  // the ring immediately for the chat it reopens, before capabilities resolve.
+  const [modelWindow, setModelWindow] = useState<number | null>(null);
+  // The largest context this model can be served with on this machine: the
+  // architecture's own maximum, capped by what the GPU can hold. The slider
+  // never offers more, so it cannot be dragged into a configuration that
+  // spills or refuses to load.
+  const [windowCeiling, setWindowCeiling] = useState<number | null>(null);
+  // What the automatic fit would serve, shown beside the slider as the value
+  // the Auto button returns to.
+  const [autoWindow, setAutoWindow] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    void window.bridge
+      .getModelCapabilities()
+      .then((caps) => {
+        if (!live) return;
+        const info = model ? caps[model.replace(/^[^/]+\//, "")] : undefined;
+        setModelWindow(info?.window ?? info?.nativeWindow ?? null);
+        setWindowCeiling(info?.nativeWindow ?? info?.window ?? null);
+      })
+      .catch(() => {
+        if (live) {
+          setModelWindow(null);
+          setWindowCeiling(null);
+        }
+      });
+    return () => {
+      live = false;
+    };
+    // models is a dependency on purpose: capabilities can be empty while a
+    // model is still loading, and a refresh after it is served brings the
+    // window back (the ring used to stay hidden until the app restarted).
+  }, [model, models]);
+  useEffect(() => {
+    if (!model || model.startsWith("ollama/")) return;
+    let live = true;
+    window.bridge
+      .plannedContextWindow(model)
+      .then((planned) => {
+        if (live) setAutoWindow(planned);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [model]);
+  // An Ollama model has no GGUF fit to plan, so the stale value is dropped at
+  // render time rather than from inside an effect.
+  const shownAutoWindow = model && !model.startsWith("ollama/") ? autoWindow : null;
+
+  /**
+   * Save the pinned window and say so. The value only takes effect when the
+   * model is next loaded, so the toast names the number and the moment rather
+   * than letting the ring look changed when nothing has.
+   */
+  const setContextWindow = (next: number | null) => {
+    void saveSettings({ contextWindowLimit: next }).then(
+      () =>
+        useAppStore
+          .getState()
+          .setNotice(
+            next
+              ? `Context window pinned to ${formatTokens(next)} tokens`
+              : "Context window back to the automatic fit",
+            "done",
+            "Applies the next time the model is loaded.",
+          ),
+      (error: unknown) =>
+        useAppStore
+          .getState()
+          .setNotice(
+            "Could not save the context window",
+            "error",
+            error instanceof Error ? error.message : String(error),
+          ),
+    );
+  };
+
+  /**
+   * Searching is the agent's job, not the app's: no silent pre-search and no
+   * injected result pile. The mode only shapes the instruction sent with the
+   * turn, wrapped as a harness preset so the user's bubble keeps their words.
+   */
+  const searchInstruction = (): string => {
+    if (searchMode === "always") {
+      return "Search the web using your own web search tools before answering. Cite the sources you used.";
+    }
+    if (searchMode === "deep") {
+      return "Use your own web research tools to search several sources and read the most useful pages before answering. Be thorough and cite your sources.";
+    }
+    if (searchMode === "research") {
+      return "Do deep research using your own search, fetch and file tools: gather multiple sources, verify claims, and produce a detailed report with sources.";
+    }
+    return "";
+  };
+  const submit = async () => {
+    const grounded = draft;
+    if (!grounded.trim()) return;
+    const instruction = searchInstruction();
+    const composed = instruction
+      ? `${grounded}\n\n<harness-preset>\n${instruction}\n</harness-preset>`
+      : undefined;
+    await send(draft, composed);
+  };
+  const windowLimit = settings?.contextWindowLimit ?? modelWindow ?? null;
+  // Keep the last known window around: while a model is loading (or the model
+  // list is being refreshed) capabilities can briefly come back empty, and the
+  // ring should not vanish from the composer in the meantime.
+  const [stickyWindow, setStickyWindow] = useState<number | null>(() => {
+    try {
+      const stored = Number(globalThis.localStorage?.getItem("oss-ui.contextWindow"));
+      return Number.isFinite(stored) && stored > 0 ? stored : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (!windowLimit) return;
+    setStickyWindow(windowLimit);
+    try {
+      globalThis.localStorage?.setItem("oss-ui.contextWindow", String(windowLimit));
+    } catch {
+      // Storage unavailable: the in-memory sticky value still covers this run.
+    }
+  }, [windowLimit]);
+  const shownWindowLimit = windowLimit ?? stickyWindow;
+  // Approximate how full the context is: rows since the last compaction plus
+  // the draft (see contextFill). The model's own count comes back in usage,
+  // which the stream does not expose here, so the ring is an estimate.
+  const contextTokens = useMemo(() => contextFill(rows ?? [], draft), [rows, draft]);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-6 pb-5">
-      <div className="rounded-2xl border border-border bg-surface shadow-card transition-colors focus-within:border-border-hover">
+    <div
+      className="mx-auto w-full max-w-[1400px] px-6 pb-5"
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+      }}
+      onDrop={dropOnComposer}
+    >
+      <div
+        className="rounded-2xl border border-border shadow-card transition-colors focus-within:border-border-hover"
+        style={{
+          background: "color-mix(in srgb, var(--color-surface) 80%, transparent)",
+          backdropFilter: "blur(14px)",
+          WebkitBackdropFilter: "blur(14px)",
+        }}
+      >
+        {references.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
+            <span className="text-[11px] text-muted">Referencing:</span>
+            {references.map((reference, index) => (
+              <span
+                key={`${reference.path}-${index}`}
+                className="rounded-full bg-surface-tertiary px-2 py-0.5 font-mono text-[10px] text-ink-700"
+                title={reference.text.slice(0, 400)}
+              >
+                {reference.path.split(/[\\/]/).pop()} L{reference.fromLine}-{reference.toLine}
+              </span>
+            ))}
+            <button type="button" className="text-[11px] text-muted hover:text-ink-800" onClick={clearReferences}>
+              clear
+            </button>
+          </div>
+        ) : null}
         <textarea
           ref={inputRef}
           rows={1}
@@ -141,16 +673,93 @@ export function Composer({ disabled }: { disabled: boolean }) {
             // Enter sends; Shift+Enter and IME composition insert a newline.
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
-            if (canSend) void send(draft);
+            if (canSend) void submit();
           }}
           className="block w-full resize-none bg-transparent px-4 pt-3.5 text-[15px] leading-relaxed text-ink-900 placeholder:text-muted focus:outline-none disabled:cursor-not-allowed"
         />
         <div className="flex items-center gap-1.5 px-2.5 pb-2.5 pt-1.5">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <FolderMenu cwd={cwd} />
-            <ModelPicker value={model} models={models} onChange={setModel} className="min-w-0" />
+            <button
+              type="button"
+              className="rounded p-1.5 text-muted transition-colors hover:bg-surface-tertiary hover:text-ink-800"
+              title="Open a file to read, edit, or quote a selection from"
+              aria-label="Open file"
+              onClick={() => void attachFiles()}
+            >
+              <FolderIcon className="h-4 w-4" />
+            </button>
+            <TemplateMenu
+              onPick={(text) => {
+                setDraft(`${text}${draft}`);
+                window.requestAnimationFrame(() => {
+                  const input = inputRef.current;
+                  if (!input) return;
+                  const end = text.length + draft.length;
+                  input.focus();
+                  input.setSelectionRange(end, end);
+                });
+              }}
+            />
+            <ThinkingMenu value={model} models={models} onChange={setModel} />
             <PermissionMenu />
+            <PresetPicker
+              presets={presets}
+              active={activePresets}
+              onToggle={(preset) => togglePreset(key, preset.name)}
+            />
+            <button
+              type="button"
+              onClick={() =>
+                setSearchMode(
+                  searchMode === "auto"
+                    ? "always"
+                    : searchMode === "always"
+                      ? "deep"
+                      : searchMode === "deep"
+                        ? "research"
+                        : searchMode === "research"
+                          ? "off"
+                          : "auto",
+                )
+              }
+              title="Searching is done by the agent with its own tools: auto lets it decide, always asks it to search, deep asks for multi-source research, research asks for a deep research report, off never mentions searching"
+              className={`chip ${
+                searchMode === "off"
+                  ? "text-muted-light"
+                  : searchMode === "always"
+                    ? "bg-accent text-brand-content"
+                    : ""
+              }`}
+            >
+              {`Search: ${searchMode}`}
+            </button>
+            {/* What is shaping this chat, right of the search chip. Each chip is
+                removable on its own; the glow is the same breathing accent the
+                primary button uses, so an active preset reads as "live". */}
+            {activePresets.map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => togglePreset(key, name)}
+                title={`${name} is on for this chat. Click to turn it off.`}
+                className="chip preset-chip max-w-[180px] gap-1"
+              >
+                <span className="min-w-0 truncate">{name}</span>
+                <span aria-hidden className="shrink-0 text-[10px] opacity-70">
+                  ×
+                </span>
+              </button>
+            ))}
           </div>
+          {shownWindowLimit ? (
+            <ContextRing
+              used={contextTokens}
+              window={shownWindowLimit}
+              ceiling={windowCeiling ?? shownWindowLimit}
+              autoWindow={shownAutoWindow}
+              onSetWindow={setContextWindow}
+            />
+          ) : null}
           {running && activeId ? (
             <button
               type="button"
@@ -164,7 +773,7 @@ export function Composer({ disabled }: { disabled: boolean }) {
           ) : (
             <button
               type="button"
-              onClick={() => void send(draft)}
+              onClick={() => void submit()}
               disabled={!canSend}
               aria-label="Send"
               title="Send (Enter)"

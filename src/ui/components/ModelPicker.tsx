@@ -1,123 +1,1108 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { modelLabel } from "../lib/format";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  CookbookReport,
+  CookbookRow,
+  DepReport,
+  HubModelRepo,
+  HubSearchReport,
+  LoadedModel,
+  ModelOption,
+} from "../types";
+import { judgeHubSize, readModelSpeeds } from "../lib/format";
+import { playChime } from "../lib/chime";
 import { useAppStore } from "../store";
-import type { ModelOption } from "../types";
-import { CheckIcon, ChevronDownIcon } from "./icons";
 
-const MAX_RESULTS = 60;
+/**
+ * The model window, modelled on Odysseus's cookbook: hardware chips from a scan,
+ * then one table of fit / params / quant / vram / context / speed / score / mode.
+ * Fit and speed are estimates and labelled as such in the column titles.
+ */
+const FIT_LABEL: Record<CookbookRow["fit"], string> = {
+  perfect: "PERFECT",
+  good: "GOOD",
+  marginal: "MARGINAL",
+  too_tight: "TIGHT",
+  no_fit: "NO FIT",
+  unknown: "?",
+};
 
-/** Searchable model menu. Catalogs run to hundreds of models, so it filters as you type. */
+const FIT_RANK: Record<CookbookRow["fit"], number> = {
+  perfect: 5,
+  good: 4,
+  marginal: 3,
+  too_tight: 2,
+  no_fit: 1,
+  unknown: 0,
+};
+
+const HUB_LABEL: Record<HubModelRepo["verdict"], string> = {
+  comfortable: "comfortable",
+  fits: "fits",
+  offload: "RAM offload",
+  too_big: "too big",
+  unknown: "?",
+};
+
+const HUB_CLASS: Record<HubModelRepo["verdict"], string> = {
+  comfortable: "border-success/60 text-success",
+  fits: "border-success/40 text-success",
+  offload: "border-accent/60 text-accent",
+  too_big: "border-error/60 text-error",
+  unknown: "border-border text-muted",
+};
+
+function HubBadge({ repo }: { repo: HubModelRepo }) {
+  return (
+    <span
+      className={`rounded-full border px-2 py-0.5 text-[10px] ${HUB_CLASS[repo.verdict]}`}
+      title={`${repo.bestSizeGb.toFixed(1)} GB of weights against ${repo.vramGb.toFixed(0)} GB VRAM and ${repo.ramGb.toFixed(0)} GB RAM`}
+    >
+      {repo.bestSizeGb ? `~${repo.bestSizeGb.toFixed(1)} GB ` : ""}
+      {HUB_LABEL[repo.verdict]}
+    </span>
+  );
+}
+
+type SortKey = "fit" | "name" | "paramsB" | "requiredGb" | "context" | "tps" | "score" | "mode";
+
 export function ModelPicker({
   value,
-  models,
   onChange,
-  disabled = false,
-  placement = "top",
-  className = "",
+  className,
 }: {
   value: string | null;
   models: ModelOption[];
   onChange: (handle: string) => void;
-  disabled?: boolean;
-  placement?: "top" | "bottom";
   className?: string;
+  placement?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [report, setReport] = useState<CookbookReport | null>(null);
+  const [scanning, setScanning] = useState(false);
   const [query, setQuery] = useState("");
-  const rootRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const refreshModels = useAppStore((state) => state.refreshModels);
-
+  const [device, setDevice] = useState<"all" | "gpu" | "ram">("all");
+  const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: "fit", asc: false });
+  const [need, setNeed] = useState<{ tools: boolean; vision: boolean; thinking: boolean }>({
+    tools: false,
+    vision: false,
+    thinking: false,
+  });
+  const [pullName, setPullName] = useState("");
+  const [pulling, setPulling] = useState(false);
+  // Load and unload outcomes go through the app-wide toast stack, so they are
+  // still visible after the picker closes (a load takes minutes).
+  const startNotice = useAppStore((state) => state.startNotice);
+  // One model list: installed models, or hub results once a search finds none.
+  // The left search box drives both; the right pane only ever shows details.
+  const [showInstalled, setShowInstalled] = useState(true);
+  const [hub, setHub] = useState<HubSearchReport | null>(null);
+  const [hubBusy, setHubBusy] = useState(false);
+  const [hubError, setHubError] = useState("");
+  // Which hub request is the newest, so a stale response cannot overwrite it.
+  const hubRequest = useRef(0);
+  const [detail, setDetail] = useState<HubModelRepo | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  // What the runtime is holding right now, so the chip itself says loaded or not.
+  const [loaded, setLoaded] = useState<LoadedModel[]>([]);
+  // Serve and Dependencies are real tabs; Settings hands off to the app dialog.
+  const [tab, setTab] = useState<"download" | "serve" | "dependencies">("download");
+  const [serverProbe, setServerProbe] = useState<Array<{ port: number; models: string[] }>>([]);
+  const [depReport, setDepReport] = useState<DepReport | null>(null);
+  const [depBusy, setDepBusy] = useState(false);
+  const openSettings = useAppStore((state) => state.openSettings);
+  const windowLimit = useAppStore((state) => state.settings?.contextWindowLimit ?? null);
+  const saveSettings = useAppStore((state) => state.saveSettings);
+  // The served window is the biggest lever on how often a local conversation
+  // compacts. Blank means auto: the hardware-aware computation in fit.ts.
+  // What the hardware fit would serve for the selected GGUF, so the field is a
+  // choice between a shown number and an edit, not a blind guess.
+  const [autoWindow, setAutoWindow] = useState<number | null>(null);
   useEffect(() => {
-    if (!open) return;
-    // The list fetched at connect time can be stale: a BYOK provider may have
-    // come up since. Force past the backend's availability cache so the menu
-    // is current whenever it opens; the old list shows until the refresh lands.
-    void refreshModels(true);
-    inputRef.current?.focus();
-    const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    if (!open || !value || value.startsWith("ollama/")) return;
+    let live = true;
+    window.bridge
+      .plannedContextWindow(value)
+      .then((planned) => {
+        if (live) setAutoWindow(planned);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
     };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open, refreshModels]);
+  }, [open, value]);
 
-  const results = useMemo(() => {
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const matches = terms.length
-      ? models.filter((model) => {
-          const haystack = `${model.label} ${model.handle}`.toLowerCase();
-          return terms.every((term) => haystack.includes(term));
-        })
-      : models;
-    return matches.slice(0, MAX_RESULTS);
-  }, [models, query]);
+  const refreshLoaded = useCallback(async () => {
+    try {
+      const report = await window.bridge.getLoadedModels();
+      setLoaded(report.models);
+    } catch {
+      setLoaded([]);
+    }
+  }, []);
 
-  const choose = (handle: string) => {
-    onChange(handle);
-    setOpen(false);
-    setQuery("");
+  // Poll while mounted: a model can load or expire without any click here.
+  // The first refresh is deferred like the rest so the effect body never calls
+  // setState synchronously.
+  useEffect(() => {
+    const first = setTimeout(() => void refreshLoaded(), 0);
+    const timer = setInterval(() => void refreshLoaded(), 5000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [refreshLoaded]);
+
+  const searchHub = useCallback(async (term: string) => {
+    // Only the newest search may write state: a slow earlier request must not
+    // overwrite the results for what is now in the box.
+    const request = ++hubRequest.current;
+    setHubBusy(true);
+    setHubError("");
+    try {
+      const result = await window.bridge.searchHub(term);
+      if (request === hubRequest.current) setHub(result);
+    } catch (error) {
+      if (request === hubRequest.current) {
+        setHubError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (request === hubRequest.current) setHubBusy(false);
+    }
+  }, []);
+
+  // Typing searches the hub after a pause; clearing the box shows installed
+  // models again. The state writes are inside the timer so the effect body
+  // itself stays free of setState.
+  useEffect(() => {
+    const term = query.trim();
+    const timer = setTimeout(() => {
+      if (!term) {
+        setShowInstalled(true);
+        return;
+      }
+      setShowInstalled(false);
+      void searchHub(term);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [query, searchHub]);
+
+  const openDetail = (repo: string) => {
+    setDetailBusy(true);
+    setDetail(null);
+    void window.bridge
+      .hubRepoDetail(repo)
+      .then(setDetail)
+      .catch((error: unknown) => setHubError(error instanceof Error ? error.message : String(error)))
+      .finally(() => setDetailBusy(false));
   };
 
+  const scan = useCallback(
+    async (term = query) => {
+      setScanning(true);
+      try {
+        const scanned = await window.bridge.getCookbook(term);
+        // Speeds measured in past turns replace the estimate for their model:
+        // the estimate is a formula, the measurement is what it actually ran at.
+        const measured = readModelSpeeds();
+        setReport({
+          ...scanned,
+          rows: scanned.rows.map((row) => {
+            const run = measured[row.name];
+            if (!run || run.seconds <= 0) return row;
+            return { ...row, tps: Math.round((run.tokens / run.seconds) * 10) / 10, tpsMeasured: true };
+          }),
+        });
+      } finally {
+        setScanning(false);
+      }
+    },
+    [query],
+  );
+
+  // Scanning is triggered by the click that opens the window, not by an effect,
+  // so there is no state write during render.
+  const openWindow = () => {
+    setOpen(true);
+    if (!report) void scan();
+  };
+
+  // Probe the usual llama-server ports so the Serve tab can say what is up.
+  const probeServers = useCallback(async () => {
+    const ports = [8099, 8080];
+    const found = await Promise.all(
+      ports.map(async (port) => {
+        try {
+          const response = await fetch(`http://127.0.0.1:${port}/v1/models`, {
+            signal: AbortSignal.timeout(1500),
+          });
+          if (!response.ok) return { port, models: [] };
+          const body = (await response.json()) as { data?: Array<{ id?: string }> };
+          return { port, models: (body.data ?? []).map((entry) => entry.id ?? "").filter(Boolean) };
+        } catch {
+          return { port, models: [] };
+        }
+      }),
+    );
+    setServerProbe(found);
+  }, []);
+
+  const checkDependencies = useCallback(async () => {
+    setDepBusy(true);
+    try {
+      setDepReport(await window.bridge.getDependencies());
+    } finally {
+      setDepBusy(false);
+    }
+  }, []);
+
+  const rows = useMemo(() => {
+    if (!report) return [];
+    const filtered = report.rows
+      .filter((row) => row.name.toLowerCase().includes(query.trim().toLowerCase()))
+      .filter((row) => (device === "all" ? true : device === "gpu" ? row.mode === "gpu" : row.mode !== "gpu"))
+      .filter(
+        (row) =>
+          (!need.tools || row.capabilities.includes("tools")) &&
+          (!need.vision || row.capabilities.includes("vision")) &&
+          (!need.thinking || row.capabilities.includes("thinking")),
+      );
+    const pick = (row: CookbookRow): number | string => {
+      switch (sort.key) {
+        case "fit":
+          return FIT_RANK[row.fit];
+        case "name":
+          return row.name.toLowerCase();
+        case "mode":
+          return row.mode;
+        case "paramsB":
+          return row.paramsB ?? 0;
+        case "requiredGb":
+          return row.requiredGb;
+        case "context":
+          return row.context ?? 0;
+        case "tps":
+          return row.tps ?? 0;
+        case "score":
+          return row.score ?? 0;
+      }
+    };
+    return [...filtered].sort((a, b) => {
+      const av = pick(a);
+      const bv = pick(b);
+      const order = av < bv ? -1 : av > bv ? 1 : (b.paramsB ?? 0) - (a.paramsB ?? 0);
+      return sort.asc ? order : -order;
+    });
+  }, [report, query, device, sort, need]);
+
+  const head = (key: SortKey, label: string, title?: string) => (
+    <button
+      type="button"
+      title={title}
+      onClick={() => setSort((s) => ({ key, asc: s.key === key ? !s.asc : false }))}
+      className="flex items-center gap-1 text-left text-[10px] font-semibold uppercase tracking-wide text-muted hover:text-ink-800"
+    >
+      {label}
+      {sort.key === key ? <span className="text-accent">{sort.asc ? "▲" : "▼"}</span> : null}
+    </button>
+  );
+
+  const selectedName = (value ?? "").replace(/^ollama\//, "");
+  // Server models are matched by file name: a served GGUF's id is its full path,
+  // while a pick may be the file name alone (or the other way round). Only the
+  // file name is checked for an Ollama tag colon: a Windows path ("C:\models\...")
+  // has a drive colon too, and a sharded file ends in "-00001-of-00002.gguf", not
+  // a single extension.
+  const fileName = (name: string) => name.split(/[\\/]/).pop() ?? name;
+  const isServerModel = (name: string) => !fileName(name).includes(":");
+  // Sharded GGUFs carry a long "-IQ3_XXS-00001-of-00002" tail. The chip keeps the
+  // readable head and the exact name stays in the tooltip.
+  const shortName = (name: string) => fileName(name).replace(/-\d{5}-of-\d{5}\.gguf$/i, ".gguf");
+  // The handle may be a path to a GGUF while the probe reports only "x.gguf",
+  // so compare on the file name.
+  const selectedFile = fileName(selectedName);
+  const selectedLoaded = loaded.find(
+    (model) =>
+      model.name === selectedName ||
+      model.name === `${selectedName}:latest` ||
+      (isServerModel(selectedName) && fileName(model.name) === selectedFile),
+  );
+  // A model being pulled into memory: loading is not instant (11s warm on this
+  // machine), and without this the chip just sat on "cold" while nothing happened.
+  const [loadingModel, setLoadingModel] = useState<string | null>(null);
+
+  /** Pick a model and pull it into memory, so the chip turns from cold to loaded. */
+  const choose = (handle: string) => {
+    onChange(handle);
+    // A llama-server model is already resident; only Ollama loads on demand.
+    if (!handle.startsWith("ollama/")) return;
+    setLoadingModel(handle);
+    const name = handle.replace(/^ollama\//, "");
+    const notice = startNotice(`Loading ${name}...`, "Warming it in Ollama");
+    void window.bridge
+      .warmModel(handle)
+      .then((result) => {
+        notice.finish(
+          result.ok ? `${result.model} loaded` : `Could not load ${result.model}`,
+          result.ok ? "done" : "error",
+        );
+        return refreshLoaded();
+      })
+      // A rejected warm would otherwise leave the toast saying "Loading" forever.
+      .catch((error: unknown) => {
+        notice.finish(
+          "Could not load model",
+          "error",
+          error instanceof Error ? error.message : String(error),
+        );
+      })
+      .finally(() => setLoadingModel(null));
+  };
+
+  const loading = loadingModel !== null;
+
+  /**
+   * Bring a model into memory without changing the selection. A served GGUF is
+   * started as a llama-server; an Ollama model is warmed through its registry.
+   * A served model needs its full path, which the picker handle carries.
+   */
+  const load = useCallback(
+    async (handle: string) => {
+      if (loadingModel !== null) return;
+      setLoadingModel(handle);
+      const name = handle.replace(/^ollama\//, "").split(/[\\/]/).pop() ?? handle;
+      const notice = startNotice(`Loading ${name}...`, "Pulling the weights into memory");
+      // Ollama reports no percentage, and llama-server only answers once it is
+      // ready, so the bar stays indeterminate: honest motion, not fake data.
+      // A served model can be 14 GB off disk, which is minutes, so the elapsed
+      // seconds are the only truthful progress there is.
+      const started = Date.now();
+      const tick = window.setInterval(() => {
+        notice.update(0, `Loading ${name}... ${Math.round((Date.now() - started) / 1000)}s`);
+      }, 1_000);
+      try {
+        const result = handle.startsWith("ollama/")
+          ? await window.bridge.warmModel(handle).then((entry) => ({
+              ok: entry.ok,
+              model: entry.model,
+              detail: undefined as string | undefined,
+            }))
+          : await window.bridge.loadModel(handle, windowLimit);
+        const seconds = Math.round((Date.now() - started) / 1000);
+        if (result.ok) {
+          notice.finish(`${result.model} loaded`, "done", `Ready in ${seconds}s`);
+          void playChime("load");
+        } else {
+          notice.finish(`Could not load ${result.model}`, "error", result.detail);
+        }
+        // Select the id the server actually serves (a bare file name), not the
+        // path that was used to start it: the harness can only address the model
+        // by that id, and a path handle fails the next send with "Unknown model
+        // ... for provider llama-cpp".
+        if (result.ok) onChange(result.model);
+      } catch (error) {
+        notice.finish(
+          "Could not load model",
+          "error",
+          error instanceof Error ? error.message : String(error),
+        );
+      } finally {
+        window.clearInterval(tick);
+        await refreshLoaded();
+        // A model that just came up (or went away) changes what the harness can
+        // address: it only learns served models by rediscovery. Refreshing here
+        // keeps the picker and the next send in step without a failed turn.
+        void useAppStore.getState().refreshModels(true);
+        setLoadingModel(null);
+      }
+    },
+    [loadingModel, onChange, refreshLoaded, startNotice, windowLimit],
+  );
+
   return (
-    <div ref={rootRef} className={`relative ${className}`}>
-      <button
-        type="button"
-        disabled={disabled || models.length === 0}
-        onClick={() => setOpen(!open)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        title={value ?? undefined}
-        className="chip max-w-full"
+    <>
+      <span
+        className={`chip min-w-0 max-w-[22rem] ${className ?? ""}`}
+        title={
+          loading
+            ? "Loading into memory. Ollama reports no percentage, so the bar cannot show one."
+            : selectedLoaded
+              ? `Loaded: ${selectedLoaded.sizeGb.toFixed(1)} GB, ${selectedLoaded.vramGb.toFixed(1)} GB on GPU.`
+              : value
+                ? "Not loaded in memory right now."
+                : "No model selected."
+        }
       >
-        <span className="truncate">{modelLabel(value, models)}</span>
-        <ChevronDownIcon className="h-3 w-3 shrink-0" />
-      </button>
-      {open && (
+        <button
+          type="button"
+          onClick={openWindow}
+          className="group relative flex min-w-0 items-center gap-1.5"
+        >
+          {/* While loading, a bar crosses the width of the chip under the text. */}
+          {loading ? (
+            <span className="absolute inset-x-0 bottom-0 h-[2px] overflow-hidden rounded bg-surface-tertiary">
+              <span className="block h-full w-1/3 animate-[loadingbar_1.1s_ease-in-out_infinite] rounded bg-accent" />
+            </span>
+          ) : null}
+          {/* The status dot doubles as the memory control: hovering a loaded
+              model turns the dot into an X (unload), a cold one into a check
+              (load), so neither needs an extra chip. */}
+          {selectedLoaded ? (
+            <button
+              type="button"
+              aria-label="Unload model"
+              title="Unload from memory now instead of waiting out the keep-alive"
+              className="relative inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center"
+              onClick={(event) => {
+                // The chip opens the picker; this only evicts.
+                event.stopPropagation();
+                // Report the outcome: a silent failure read as "nothing happened".
+                const name = value ?? "";
+                const notice = startNotice(`Unloading ${name.split(/[\\/]/).pop() ?? name}...`);
+                void window.bridge
+                  .unloadModel(name)
+                  .then((result) => {
+                    notice.finish(
+                      result.ok ? `${result.model} unloaded` : `Could not unload ${result.model}`,
+                      result.ok ? "done" : "error",
+                    );
+                    if (result.ok) void playChime("unload");
+                    // The harness keeps listing a model the server no longer
+                    // serves until it rediscovers, so drop it right away.
+                    void useAppStore.getState().refreshModels(true);
+                    return refreshLoaded();
+                  })
+                  .catch((error: unknown) => {
+                    notice.finish(
+                      "Could not unload model",
+                      "error",
+                      error instanceof Error ? error.message : String(error),
+                    );
+                  });
+              }}
+            >
+              <span className="absolute inline-block h-1.5 w-1.5 rounded-full bg-success group-hover:opacity-0" />
+              <span className="absolute hidden text-[10px] font-bold leading-none text-error group-hover:inline">
+                ✕
+              </span>
+            </button>
+          ) : value ? (
+            <button
+              type="button"
+              aria-label="Load model"
+              title="Load into memory"
+              disabled={loading}
+              className="relative inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center"
+              onClick={(event) => {
+                event.stopPropagation();
+                void load(value);
+              }}
+            >
+              <span
+                className={`absolute inline-block h-1.5 w-1.5 rounded-full ${
+                  loading ? "animate-pulse bg-accent" : "bg-muted group-hover:opacity-0"
+                }`}
+              />
+              {loading ? null : (
+                <span className="absolute hidden text-[10px] font-bold leading-none text-success group-hover:inline">
+                  ✓
+                </span>
+              )}
+            </button>
+          ) : (
+            <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-error" />
+          )}
+          {/* The loaded name is exact (tag included); the cold one is just the handle. */}
+          <span className="truncate" title={selectedLoaded?.name ?? value ?? undefined}>
+            {shortName(selectedLoaded?.name ?? (value ?? "no model").replace(/^ollama\//, ""))}
+          </span>
+          <span className="shrink-0 text-[9px] uppercase text-muted">
+            {loading
+              ? "loading…"
+              : selectedLoaded
+                ? isServerModel(selectedLoaded.name)
+                  ? "served"
+                  : `loaded ${selectedLoaded.vramGb.toFixed(1)}/${selectedLoaded.sizeGb.toFixed(1)} GB gpu`
+                : value
+                  ? "cold"
+                  : ""}
+          </span>
+        </button>
+      </span>
+
+      {open ? (
         <div
-          className={`absolute left-0 z-50 w-80 rounded-xl border border-border bg-surface p-1.5 shadow-elevated ${placement === "top" ? "bottom-full mb-2" : "top-full mt-2"}`}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              setOpen(false);
-            }
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
+          onMouseDown={(event) => {
+            // Only a press that starts and ends on the backdrop closes; a drag
+            // that began inside the dialog (selecting text) must not.
+            if (event.target === event.currentTarget) setOpen(false);
           }}
         >
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && results[0]) choose(results[0].handle);
-            }}
-            placeholder="Search models"
-            className="w-full rounded-lg bg-surface-tertiary px-3 py-2 text-sm text-ink-900 placeholder:text-muted focus:outline-none"
-          />
-          <div role="listbox" className="mt-1.5 max-h-72 overflow-y-auto">
-            {results.length === 0 && (
-              <div className="px-3 py-4 text-center text-sm text-muted">No models match.</div>
-            )}
-            {results.map((model) => (
-              <button
-                key={model.handle}
-                type="button"
-                role="option"
-                aria-selected={model.handle === value}
-                onClick={() => choose(model.handle)}
-                className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-surface-tertiary"
+          <div
+            role="dialog"
+            aria-label="Model cookbook"
+            className="flex h-full max-h-[85vh] w-full max-w-[112rem] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl"
+          >
+            <header className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2">
+              <span className="text-sm font-semibold text-accent">Cookbook</span>
+              <label
+                className="ml-4 flex items-center gap-1.5 text-[11px] text-muted"
+                title="Context window llama-server is asked to serve. Caps by available VRAM, so a value too big for the card is lowered, not refused. Blank uses the automatic fit."
               >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-ink-900">{model.label}</span>
-                  <span className="block truncate font-mono text-[11px] text-muted">
-                    {model.handle}
-                  </span>
-                </span>
-                {model.handle === value && <CheckIcon className="h-4 w-4 shrink-0 text-accent" />}
+                <span>Context</span>
+                <input
+                  key={windowLimit ?? "auto"}
+                  type="number"
+                  inputMode="numeric"
+                  min={2048}
+                  step={1024}
+                  placeholder={autoWindow ? String(autoWindow) : "auto"}
+                  defaultValue={windowLimit ? String(windowLimit) : ""}
+                  onBlur={(event) => {
+                    const parsed = Number.parseInt(event.target.value, 10);
+                    const next = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+                    if (next !== windowLimit) void saveSettings({ contextWindowLimit: next });
+                  }}
+                  className="w-20 rounded border border-border bg-surface-secondary px-1.5 py-0.5 text-right font-mono text-[11px] text-ink-800 outline-none focus:border-accent"
+                />
+                <span className="text-[10px] text-muted-light">tok, applies on next load</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close"
+                className="ml-auto rounded px-2 py-0.5 text-muted hover:bg-surface-tertiary hover:text-ink-800"
+              >
+                ✓
               </button>
-            ))}
+            </header>
+
+            <div className="flex shrink-0 gap-4 border-b border-border px-4 pt-2 text-xs">
+              {(["download", "serve", "dependencies", "settings"] as const).map((item) => {
+                const label =
+                  item === "download"
+                    ? "Download"
+                    : item === "serve"
+                      ? "Serve"
+                      : item === "dependencies"
+                        ? "Dependencies"
+                        : "Settings";
+                const active = item !== "settings" && tab === item;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => {
+                      if (item === "settings") {
+                        openSettings("connection");
+                        setOpen(false);
+                        return;
+                      }
+                      setTab(item);
+                      if (item === "serve") void probeServers();
+                      if (item === "dependencies" && !depReport) void checkDependencies();
+                    }}
+                    className={`pb-1.5 ${
+                      active ? "border-b-2 border-accent text-ink-900" : "text-muted hover:text-ink-800"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex min-h-0 flex-1">
+              {tab !== "download" ? (
+                <div className="min-h-0 w-full overflow-y-auto p-4 text-[11px]">
+                  {tab === "serve" ? (
+                    <div className="space-y-3">
+                      <h2 className="text-sm font-semibold text-ink-900">Serve</h2>
+                      <p className="text-muted">
+                        A llama-server process serves GGUF files Ollama refuses (sharded files,
+                        custom tokenizers). Point the app at one with the{" "}
+                        <span className="font-mono">openai-compatible</span> provider.
+                      </p>
+                      {serverProbe.map((server) => (
+                        <div
+                          key={server.port}
+                          className="rounded border border-border bg-surface-secondary px-3 py-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                server.models.length > 0 ? "bg-success" : "bg-muted"
+                              }`}
+                            />
+                            <span className="font-mono text-ink-800">127.0.0.1:{server.port}</span>
+                            <span className="text-muted">
+                              {server.models.length > 0 ? "serving" : "nothing listening"}
+                            </span>
+                          </div>
+                          {server.models.length > 0 ? (
+                            <ul className="mt-1 space-y-0.5">
+                              {server.models.map((model) => (
+                                <li key={model} className="break-all font-mono text-muted">
+                                  {model}
+                                </li>
+                              ))}
+                              <li className="pt-1 text-muted">
+                                In the provider panel use base URL{" "}
+                                <span className="font-mono">
+                                  http://127.0.0.1:{server.port}/v1
+                                </span>{" "}
+                                with any API key.
+                              </li>
+                            </ul>
+                          ) : null}
+                        </div>
+                      ))}
+                      <button type="button" className="chip" onClick={() => void probeServers()}>
+                        RE-PROBE
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <h2 className="text-sm font-semibold text-ink-900">Dependencies</h2>
+                      <p className="text-muted">
+                        What the local-model features need on this machine. Missing items are
+                        optional: the app still runs, the feature just does not.
+                      </p>
+                      <button
+                        type="button"
+                        className="chip"
+                        disabled={depBusy}
+                        onClick={() => void checkDependencies()}
+                      >
+                        {depBusy ? "checking..." : "CHECK AGAIN"}
+                      </button>
+                      {depReport ? (
+                        <ul className="space-y-1.5">
+                          {depReport.items.map((item) => (
+                            <li
+                              key={item.name}
+                              className="flex items-start gap-2 rounded border border-border bg-surface-secondary px-3 py-2"
+                            >
+                              <span
+                                className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${
+                                  item.ok ? "bg-success" : item.required ? "bg-error" : "bg-muted"
+                                }`}
+                              />
+                              <div className="min-w-0">
+                                <div className="text-ink-800">
+                                  {item.name}
+                                  {item.required ? "" : " (optional)"}
+                                </div>
+                                <div className="break-all text-muted">{item.detail}</div>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-muted">Checking...</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+              <div className="min-h-0 w-1/2 overflow-y-auto border-r border-border p-4">
+              <h2 className="text-sm font-semibold text-ink-900">Scan / Download</h2>
+              <p className="mt-1 text-[11px] text-muted">
+                Scans this machine for what your models actually need. Fit and speed are estimates;
+                rescan after changing GPUs.
+              </p>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void scan();
+                  }}
+                  placeholder="Search models... installed first, then Hugging Face"
+                  className="field min-w-[220px] flex-1"
+                />
+                <button
+                  type="button"
+                  title="Show only models installed on this machine"
+                  onClick={() => setShowInstalled((current) => !current)}
+                  className={`chip uppercase ${showInstalled ? "bg-accent text-brand-content" : ""}`}
+                >
+                  INSTALLED
+                </button>
+                <div className="flex overflow-hidden rounded-lg border border-border">
+                  {(["all", "gpu", "ram"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setDevice(option)}
+                      className={`px-3 py-1 text-[11px] uppercase ${
+                        device === option ? "bg-accent text-brand-content" : "text-muted"
+                      }`}
+                    >
+                      {option === "all" ? "ALL" : option === "gpu" ? "GPU" : "RAM"}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="chip" onClick={() => void scan()} disabled={scanning}>
+                  {scanning ? "scanning..." : "RESCAN"}
+                </button>
+                {(["tools", "vision", "thinking"] as const).map((capability) => (
+                  <button
+                    key={capability}
+                    type="button"
+                    title={`Only show models with ${capability}`}
+                    onClick={() => setNeed((current) => ({ ...current, [capability]: !current[capability] }))}
+                    className={`chip uppercase ${
+                      need[capability] ? "bg-accent text-brand-content" : ""
+                    }`}
+                  >
+                    {capability}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  value={pullName}
+                  onChange={(event) => setPullName(event.target.value)}
+                  placeholder="Pull any model by name, e.g. qwen3.5:9b"
+                  className="field min-w-[240px] flex-1 font-mono text-[11px]"
+                />
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={pulling || pullName.trim().length === 0}
+                  onClick={() => {
+                    const name = pullName.trim();
+                    setPulling(true);
+                    const notice = startNotice(`Pulling ${name}...`, "From the Ollama registry");
+                    void window.bridge
+                      .pullModel(name)
+                      .then((result) => {
+                        notice.finish(
+                          result.ok ? `${name} downloaded` : `Could not pull ${name}`,
+                          result.ok ? "done" : "error",
+                          result.error,
+                        );
+                        return result.ok ? scan() : undefined;
+                      })
+                      .catch((error: unknown) => {
+                        notice.finish(
+                          `Could not pull ${name}`,
+                          "error",
+                          error instanceof Error ? error.message : String(error),
+                        );
+                      })
+                      .finally(() => setPulling(false));
+                  }}
+                >
+                  {pulling ? "pulling..." : "PULL"}
+                </button>
+              </div>
+
+              {report ? (
+                <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
+                  {[
+                    report.gpu ?? "no GPU",
+                    `${report.vramUsedGb.toFixed(1)} / ${report.vramGb.toFixed(1)} GB VRAM`,
+                    `${report.cores} cores`,
+                    `${report.ramGb} GB RAM`,
+                  ].map((chip) => (
+                    <span
+                      key={chip}
+                      className="rounded-full border border-border bg-surface-tertiary px-2 py-0.5 text-muted"
+                    >
+                      {chip}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              {report?.searchBrief ? (
+                <div className="mt-2 rounded border border-accent/40 bg-accent/5 px-3 py-2 text-[11px]">
+                  <div className="mb-1 text-[10px] uppercase text-accent">
+                    Not installed here, from the web
+                  </div>
+                  <div className="whitespace-pre-wrap text-ink-800">{report.searchBrief}</div>
+                  <button
+                    type="button"
+                    className="chip mt-1.5"
+                    onClick={() => {
+                      setShowInstalled(false);
+                      void searchHub(query.trim());
+                    }}
+                  >
+                    FIND ON HUGGING FACE
+                  </button>
+                </div>
+              ) : null}
+
+              <div className="mt-3 overflow-x-auto">
+                {showInstalled ? (
+                <table className="w-full border-collapse text-[11px]">
+                  <thead>
+                    <tr className="border-b border-border">
+                      <th className="py-1.5 pr-3 text-left">{head("fit", "Fit", "Estimated from VRAM vs requirement")}</th>
+                      <th className="py-1.5 pr-3 text-left">{head("name", "Model")}</th>
+                      <th className="py-1.5 pr-3 text-right">{head("paramsB", "Param")}</th>
+                      <th className="py-1.5 pr-3 text-left">Quant</th>
+                      <th className="py-1.5 pr-3 text-right">{head("requiredGb", "VRAM", "Estimated requirement, 0.6 GB per billion parameters")}</th>
+                      <th className="py-1.5 pr-3 text-right">{head("context", "Ctx")}</th>
+                      <th className="py-1.5 pr-3 text-right">{head("tps", "Speed", "Estimate, not a measurement")}</th>
+                      <th className="py-1.5 pr-3 text-right">{head("score", "Score", "Heuristic from parameter count, as in Odysseus")}</th>
+                      <th className="py-1.5 text-left">{head("mode", "Mode")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => {
+                      const selected = (value ?? "").replace(/^ollama\//, "") === row.name;
+                      return (
+                        <tr
+                          key={row.name}
+                          onClick={() => {
+                            // A served model is addressed by its own name, not an
+                            // ollama/ handle: Ollama does not own that process.
+                            choose(row.source === "server" ? row.name : `ollama/${row.name}`);
+                            setOpen(false);
+                          }}
+                          className={`cursor-pointer border-b border-border/50 hover:bg-surface-tertiary ${
+                            selected ? "bg-accent/10" : ""
+                          }`}
+                        >
+                          <td className="py-1.5 pr-3">
+                            <span
+                              className={
+                                row.fit === "perfect" || row.fit === "good"
+                                  ? "text-success"
+                                  : row.fit === "marginal"
+                                    ? "text-accent"
+                                    : "text-error"
+                              }
+                            >
+                              {FIT_LABEL[row.fit]}
+                            </span>
+                          </td>
+                          <td className="py-1.5 pr-3">
+                            <span className="font-mono text-ink-800">{row.name}</span>
+                            {/* What the model can actually do, before you pick it. */}
+                            {row.capabilities
+                              .filter((c) => ["tools", "vision", "thinking"].includes(c))
+                              .map((capability) => (
+                                <span
+                                  key={capability}
+                                  className={`ml-1.5 rounded px-1 py-[1px] text-[9px] uppercase ${
+                                    capability === "tools"
+                                      ? "bg-accent/20 text-accent"
+                                      : "bg-surface-tertiary text-muted"
+                                  }`}
+                                >
+                                  {capability}
+                                </span>
+                              ))}
+                            {row.tools ? null : (
+                              <span className="ml-1.5 text-[9px] uppercase text-error">no tools</span>
+                            )}
+                            {row.loaded && row.source !== "server" ? (
+                              <span className="ml-1.5 inline-flex items-center gap-1 text-[9px] uppercase text-accent">
+                                loaded
+                                <button
+                                  type="button"
+                                  title={`Unload ${row.name} from memory`}
+                                  aria-label={`Unload ${row.name}`}
+                                  onClick={(event) => {
+                                    // The row itself selects the model; this only evicts it.
+                                    event.stopPropagation();
+                                    const notice = startNotice(`Unloading ${row.name}...`);
+                                    void window.bridge
+                                      .unloadModel(`ollama/${row.name}`)
+                                      .then((result) => {
+                                        notice.finish(
+                                          result.ok
+                                            ? `${row.name} unloaded`
+                                            : `Could not unload ${row.name}`,
+                                          result.ok ? "done" : "error",
+                                        );
+                                        if (result.ok) void playChime("unload");
+                                        void useAppStore.getState().refreshModels(true);
+                                        return result.ok ? scan() : undefined;
+                                      })
+                                      .catch((error: unknown) => {
+                                        notice.finish(
+                                          "Could not unload model",
+                                          "error",
+                                          error instanceof Error ? error.message : String(error),
+                                        );
+                                      });
+                                  }}
+                                  className="rounded px-1 font-bold text-error hover:bg-error/15"
+                                >
+                                  ✓
+                                </button>
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
+                            {row.paramsB ? `${row.paramsB}B` : "?"}
+                          </td>
+                          <td className="py-1.5 pr-3 font-mono text-[10px] text-muted">{row.quant ?? "?"}</td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
+                            {row.requiredGb.toFixed(1)}
+                          </td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
+                            {row.context ? `${Math.round(row.context / 1024)}k` : "?"}
+                          </td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
+                            {row.tps ? `${row.tps} t/s` : "?"}
+                            {row.tpsMeasured ? (
+                              <span className="ml-1 text-[9px] uppercase text-accent" title="Measured from turns this model ran">
+                                real
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
+                            {row.score ?? "?"}
+                          </td>
+                          <td className="py-1.5 text-muted">
+                            {row.source === "server" ? "server" : row.mode}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {rows.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-6 text-center text-muted">
+                          {report ? "No model matches this filter." : "Scanning..."}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+                ) : (
+                  <div className="space-y-1">
+                    {hubBusy ? <p className="py-4 text-[11px] text-muted">Searching Hugging Face...</p> : null}
+                    {hubError ? <p className="py-2 text-[11px] text-error">{hubError}</p> : null}
+                    {(hub?.rows ?? []).map((repo) => (
+                      <button
+                        key={repo.id}
+                        type="button"
+                        onClick={() => openDetail(repo.id)}
+                        className={`flex w-full items-center gap-2 rounded border border-border/50 px-3 py-1.5 text-left hover:bg-surface-tertiary ${
+                          detail?.id === repo.id ? "bg-accent/10" : ""
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-800">
+                          {repo.id}
+                        </span>
+                        {repo.installed ? (
+                          <span className="rounded px-1 py-[1px] text-[9px] uppercase text-success">
+                            installed
+                          </span>
+                        ) : null}
+                        <HubBadge repo={repo} />
+                      </button>
+                    ))}
+                    {hub && hub.rows.length === 0 && !hubBusy ? (
+                      <p className="py-4 text-[11px] text-muted">Nothing matched that search.</p>
+                    ) : null}
+                    {!hub && !hubBusy ? (
+                      <p className="py-4 text-[11px] text-muted">
+                        Type in the search box and press Enter to search Hugging Face for GGUF
+                        models. Only GGUF repos are listed, because Ollama is the local runtime.
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+              </div>
+
+              <div className="min-h-0 w-1/2 overflow-y-auto p-3">
+                {detailBusy ? <p className="text-[11px] text-muted">Loading...</p> : null}
+                {!detail && !detailBusy ? (
+                  <p className="text-[11px] text-muted">
+                    Pick a Hugging Face result to see its files, size, and whether it can run
+                    here.
+                  </p>
+                ) : null}
+                {detail ? (
+                  <div className="space-y-2">
+                    <h3 className="break-all font-mono text-[12px] font-semibold text-ink-900">
+                      {detail.id}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted">
+                      <span>{detail.downloads.toLocaleString()} downloads</span>
+                      <span>{detail.likes} likes</span>
+                      {detail.license ? <span>{detail.license}</span> : null}
+                      <HubBadge repo={detail} />
+                    </div>
+                    <div className="rounded border border-border bg-surface-secondary px-2 py-1 text-[11px] text-ink-800">
+                      {detail.vramGb.toFixed(0)} GB VRAM + {detail.ramGb.toFixed(0)} GB RAM
+                      detected. {detail.paramsB ? `About ${detail.paramsB}B parameters.` : ""}
+                    </div>
+                    {(detail.files ?? []).map((file) => {
+                      const fileVerdict: HubModelRepo = {
+                        ...detail,
+                        bestSizeGb: file.sizeGb,
+                        verdict: judgeHubSize(file.sizeGb, detail.vramGb, detail.ramGb, detail.paramsB, file.name),
+                      };
+                      return (
+                        <div key={file.name} className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-ink-800">
+                            {file.name}
+                          </span>
+                          <span className="text-[10px] tabular-nums text-muted">
+                            {file.sizeGb.toFixed(2)} GB
+                          </span>
+                          <HubBadge repo={{ ...fileVerdict, bestSizeGb: 0 }} />
+                          <button
+                            type="button"
+                            className="chip"
+                            disabled={pulling}
+                            onClick={() => {
+                              setPulling(true);
+                              const notice = startNotice(`Downloading ${file.name}...`);
+                              void window.bridge
+                                .pullHubFile(detail.id, file.name)
+                                .then((result) => {
+                                  notice.finish(
+                                    result.ok
+                                      ? `${file.name} downloaded`
+                                      : `Could not download ${file.name}`,
+                                    result.ok ? "done" : "error",
+                                    result.error,
+                                  );
+                                  return result.ok ? scan() : undefined;
+                                })
+                                .catch((error: unknown) => {
+                                  notice.finish(
+                                    `Could not download ${file.name}`,
+                                    "error",
+                                    error instanceof Error ? error.message : String(error),
+                                  );
+                                })
+                                .finally(() => setPulling(false));
+                            }}
+                          >
+                            Download
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+                </>
+              )}
+            </div>
+
+            <footer className="shrink-0 border-t border-border px-4 py-2 text-[10px] text-muted">
+              Click a row to use that model in this chat. Estimates come from parameters and VRAM, not
+              from a benchmark.
+            </footer>
           </div>
         </div>
-      )}
-    </div>
+      ) : null}
+    </>
   );
 }

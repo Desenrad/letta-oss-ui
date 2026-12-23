@@ -18,6 +18,10 @@ The agent remembers what it learns across every chat.
 
 </div>
 
+## About this fork
+
+This is a personal fork of OSS-UI with local-first extras: custom tool icons, richer transcript actions (timestamps, inspect, copy/reset), memory timeline/map experiments, local search/research helpers, a loopback bridge for the LettaRemote mobile portal, and voice-mode integration. Provider keys, local settings, logs, `.letta/`, and `.searxng/` are intentionally not tracked.
+
 ## What it does
 
 OSS-UI is a desktop app for [stateful agents](https://docs.letta.com/concepts/stateful-agents), built on the [Letta Agent SDK](https://docs.letta.com/agent-sdk).

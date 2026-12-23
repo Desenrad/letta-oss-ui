@@ -6,7 +6,9 @@ import type { ChatRow, ChatTextRow } from "../types";
  * Keep in sync with `rowIdentity` in src/electron/libs/transcript.ts.
  */
 export function rowIdentity(row: ChatRow): string {
-  return row.kind !== "tool_call" && row.otid ? `${row.kind}:otid:${row.otid}` : row.key;
+  return row.kind !== "tool_call" && row.kind !== "compaction" && row.otid
+    ? `${row.kind}:otid:${row.otid}`
+    : row.key;
 }
 
 /** Replace rows that already exist and append the rest, keeping first-seen order. */
@@ -34,5 +36,5 @@ export function mergeHistory(history: ChatRow[], current: ChatRow[]): ChatRow[] 
 
 /** The row drawn for a message the moment the user sends it. */
 export function optimisticUserRow(text: string, otid: string): ChatTextRow {
-  return { kind: "user", key: `user:otid:${otid}`, text, otid };
+  return { kind: "user", key: `user:otid:${otid}`, text, otid, at: Date.now() };
 }

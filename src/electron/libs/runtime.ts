@@ -29,12 +29,158 @@ import {
   forgetConversation,
   getConnectionConfig,
   getConversationCwd,
+  getConversationMedia,
+  getLiteMode,
+  getMemoryDisabled,
   getPermissionMode,
   getSettings,
   rememberCwd,
   setAgentId,
 } from "./settings.js";
 import { describeError, mergeHistory, projectHistory, toChatRow } from "./transcript.js";
+import { fetchPageText, webSearch, configureSearch } from "./search.js";
+import { getNotes, notesTool } from "./notes.js";
+import { getSearchConfig } from "./settings.js";
+import { execFileSync } from "node:child_process";
+
+const REASONING_LEVELS = ["none", "minimal", "low", "medium", "high"];
+
+/**
+ * Real web tools, implemented here and handed to the harness for the session.
+ * The local agent has no bundled web tool, and no amount of prompt wording gives
+ * it one, so the app supplies the capability itself.
+ */
+export const webTools = [
+  {
+    label: "Web search",
+    name: "web_search",
+    description:
+      "Search the web for current information. Use this whenever the answer depends on facts after your training data, or on values that change: versions, releases, prices, dates, who currently holds a role. Returns titles, URLs and snippets. Cite the URLs you use.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "What to search for" },
+      },
+      required: ["query"],
+    },
+    execute: async (_toolCallId: string, args: unknown) => {
+      const query = String((args as { query?: unknown } | null)?.query ?? "").trim();
+      if (!query) {
+        return { content: [{ type: "text" as const, text: "A query is required." }], isError: true };
+      }
+      // Settings can change between turns; read them at call time so a SearXNG URL
+      // or Brave key takes effect without a restart.
+      configureSearch(getSearchConfig());
+      const hits = await webSearch(query, 5);
+      if (hits.length === 0) {
+        return {
+          content: [{ type: "text" as const, text: `No web results for "${query}".` }],
+          isError: true,
+        };
+      }
+      const body = hits
+        .map((hit, index) => `${index + 1}. ${hit.title}\n   ${hit.url}\n   ${hit.snippet}`)
+        .join("\n");
+      // A list of landing pages is not research. Pull the text of the most
+      // relevant result so the model has something to actually read.
+      const page = await fetchPageText(hits[0]?.url ?? "", 2_500);
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `Results for "${query}", retrieved now:\n${body}${
+              page ? `\n\nPAGE TEXT from ${hits[0]?.url}:\n${page}` : ""
+            }`,
+          },
+        ],
+      };
+    },
+  },
+  {
+    label: "Read webpage",
+    name: "read_webpage",
+    description:
+      "Fetch one URL and return its readable text. Use it after web_search when a snippet is not enough.",
+    parameters: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "The page to read" },
+      },
+      required: ["url"],
+    },
+    execute: async (_toolCallId: string, args: unknown) => {
+      const url = String((args as { url?: unknown } | null)?.url ?? "").trim();
+      const text = url ? await fetchPageText(url, 4_000) : "";
+      if (!text) {
+        return {
+          content: [{ type: "text" as const, text: `Could not read ${url || "that URL"}.` }],
+          isError: true,
+        };
+      }
+      return { content: [{ type: "text" as const, text }] };
+    },
+  },
+];
+
+/**
+ * Set the agent's reasoning effort. Local models have no per-level model
+ * variants to switch between, so the only supported route is the CLI's model
+ * settings, which is what the harness reads at session start.
+ */
+/**
+ * Map the UI's effort menu onto what the harness sends a local model. Ollama
+ * tokens are the direct switch (think true/false); the levels additionally set a
+ * `reasoning_effort` option that the Qwen4 template understands. "none" must send
+ * think=false, otherwise the template's own default (high) keeps reasoning on.
+ *
+ * NOTE: the SDK session options have no field for request options yet, so this
+ * mapping is unused until the harness exposes one. The menu currently only
+ * persists the level via `letta model set --reasoning`, which the harness
+ * validates against declared tiers, and Ollama models declare none.
+ */
+const LOCAL_REASONING_LEVELS: Record<string, { think?: boolean; effort?: string }> = {
+  none: { think: false, effort: "off" },
+  minimal: { think: true, effort: "low" },
+  low: { think: true, effort: "low" },
+  medium: { think: true, effort: "medium" },
+  high: { think: true, effort: "high" },
+};
+
+/** Extra model options for a local reasoning level; {} means send nothing. */
+export function localReasoningOptions(level: string): Record<string, unknown> {
+  const mapped = LOCAL_REASONING_LEVELS[level];
+  if (!mapped) return {};
+  const options: Record<string, unknown> = {};
+  if (mapped.think !== undefined) options.think = mapped.think;
+  if (mapped.effort) options.reasoning_effort = mapped.effort;
+  return options;
+}
+
+export function setReasoningEffort(
+  agentId: string,
+  level: string,
+): { ok: boolean; error?: string } {
+  if (!agentId) return { ok: false, error: "no agent selected" };
+  if (!REASONING_LEVELS.includes(level)) return { ok: false, error: "unsupported level" };
+  try {
+    execFileSync(
+      "letta",
+      ["--backend", "local", "model", "set", "--agent", agentId, "--reasoning", level],
+      { stdio: "ignore", shell: true, timeout: 60_000 },
+    );
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: describeError(error) };
+  }
+}
+
+/**
+ * Bundled harness tools that are worth having on every agent. `web_search` and
+ * `fetch_webpage` are what let a small local model answer anything newer than its
+ * training data, and an agent created without them will correctly tell you it
+ * cannot search.
+ */
+const WEB_TOOLS = ["web_search", "fetch_webpage"];
 
 /**
  * Everything that talks to Letta: the SDK client, agent and conversation
@@ -52,19 +198,41 @@ type Turn = {
   accumulator: TranscriptAccumulator;
   /** Last version of each row sent to the renderer, for identity diffing. */
   sent: Map<string, TranscriptRow>;
+  /** First-seen time (epoch ms) for each live row key, for message timestamps. */
+  rowTimes: Map<string, number>;
   approvals: Map<string, PendingApproval>;
   activity: string | null;
   flushTimer: NodeJS.Timeout | null;
   stopped: boolean;
+  /** The app shut down mid-turn: the turn ended without the user asking it to. */
+  interrupted: boolean;
   finished: boolean;
+  /** The conversation's first turn, after which the chat gets its real name. */
+  firstTurn: boolean;
+  /** Something already came back this turn: a later send is a continuation, not a boot. */
+  responded: boolean;
 };
 
 const ROW_FLUSH_MS = 40;
 const STOP_GRACE_MS = 5_000;
 const TITLE_MAX_CHARS = 60;
+/**
+ * How often a conversation may be nudged to save memory after a compaction.
+ * Compactions can fire several turns in a row while a long task is running, and
+ * one reminder per turn would drown the actual work.
+ */
+const MEMORY_NUDGE_EVERY_MS = 10 * 60_000;
+/** Last memory nudge per conversation, so it is debounced across turns. */
+const lastMemoryNudge = new Map<string, number>();
 
+// What the chat shows while a turn runs. The harness sends SENDING_API_REQUEST
+// right after the user's message, while it is still loading the model and
+// building the prompt, so that one reads as "Booting model". Thinking and
+// Responding only appear once the model is actually working: a retry re-enters
+// the sending loop, and a resumed-after-approval loop goes straight to
+// PROCESSING, so neither label flashes during a load.
 const ACTIVITY: Record<string, string | null> = {
-  SENDING_API_REQUEST: "Thinking",
+  SENDING_API_REQUEST: "Booting up",
   WAITING_FOR_API_RESPONSE: "Thinking",
   PROCESSING_API_RESPONSE: "Responding",
   RETRYING_API_REQUEST: "Retrying",
@@ -73,6 +241,17 @@ const ACTIVITY: Record<string, string | null> = {
   EXECUTING_COMMAND: "Running command",
   WAITING_ON_INPUT: null,
 };
+
+/**
+ * The activity label for a loop status. The send status is ambiguous: it is
+ * the first request of a turn (the model is being booted) and also the request
+ * that carries tool results back (the model is already loaded and just
+ * answering). Only a send before anything has come back is a boot.
+ */
+function activityFor(turn: Turn, status: string): string | null {
+  if (status === "SENDING_API_REQUEST" && turn.responded) return "Responding";
+  return ACTIVITY[status] ?? null;
+}
 
 let emit: (event: AppEvent) => void = () => {};
 let client: LettaAgentClient | null = null;
@@ -114,7 +293,88 @@ function describeConnectionError(error: unknown, config: ConnectionConfig): stri
   return detail;
 }
 
+/**
+ * The local backend is single-listener: one process holds a lock in
+ * `~/.letta/listeners`. A lock left behind by a dead process makes the next start
+ * fail to connect or see any agents, which is exactly what happened after a stale
+ * server from the previous day kept the lock. Only dead locks are removed; a live
+ * one belongs to the tray app and must be left alone.
+ */
+async function clearStaleListenerLocks(): Promise<void> {
+  try {
+    const { readdirSync, readFileSync, unlinkSync } = await import("node:fs");
+    const { homedir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = join(homedir(), ".letta", "listeners");
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".lock")) continue;
+      try {
+        const lock = JSON.parse(readFileSync(join(dir, name), "utf8")) as { pid?: number };
+        if (typeof lock.pid !== "number" || lock.pid <= 0) continue;
+        try {
+          process.kill(lock.pid, 0);
+        } catch {
+          unlinkSync(join(dir, name));
+        }
+      } catch {
+        // An unreadable lock is not ours to judge.
+      }
+    }
+  } catch {
+    // No listeners directory yet.
+  }
+}
+
+/**
+ * The app bundles an older letta-code than the global CLI on this machine. The
+ * newer CLI accepts queued-input replay payloads up to 21 MiB; the bundled
+ * validator allows 1 MiB, so one queued cloud-chat input in the shared state
+ * directory makes the local app-server exit ("App-server socket closed").
+ * Drop entries the bundled validator would refuse, keeping a backup, before
+ * starting the server.
+ */
+const MAX_BUNDLED_QUEUED_INPUT_BYTES = 1024 * 1024;
+
+async function sanitizeDispositionStores(): Promise<void> {
+  try {
+    const { readdirSync, readFileSync, renameSync, writeFileSync } = await import("node:fs");
+    const { homedir } = await import("node:os");
+    const { join } = await import("node:path");
+    const stateRoot = join(homedir(), ".letta", "state");
+    for (const dir of readdirSync(stateRoot)) {
+      const file = join(stateRoot, dir, "input-dispositions-v2.json");
+      type Store = { entries?: Record<string, { queuedInput?: unknown }>; [key: string]: unknown };
+      let doc: Store;
+      try {
+        doc = JSON.parse(readFileSync(file, "utf8")) as Store;
+      } catch {
+        continue;
+      }
+      if (!doc || typeof doc !== "object" || !doc.entries || typeof doc.entries !== "object") continue;
+      let changed = false;
+      for (const [key, entry] of Object.entries(doc.entries)) {
+        if (!entry || typeof entry !== "object" || entry.queuedInput === undefined) continue;
+        if (Buffer.byteLength(JSON.stringify(entry.queuedInput)) > MAX_BUNDLED_QUEUED_INPUT_BYTES) {
+          delete doc.entries[key];
+          changed = true;
+        }
+      }
+      if (!changed) continue;
+      try {
+        renameSync(file, `${file}.bak-${Date.now()}`);
+        writeFileSync(file, JSON.stringify(doc));
+      } catch {
+        // If the store cannot be rewritten the app-server will report it.
+      }
+    }
+  } catch {
+    // No state directory yet.
+  }
+}
+
 async function connect(): Promise<LettaAgentClient> {
+  await clearStaleListenerLocks();
+  await sanitizeDispositionStores();
   const config = getConnectionConfig();
   setConnection({ status: "connecting", backend: config.backend });
 
@@ -195,8 +455,10 @@ function ensureClient(): Promise<LettaAgentClient> {
 export async function disconnect(): Promise<void> {
   await connecting?.catch(() => undefined);
   for (const turn of [...turns.values()]) {
-    turn.stopped = true;
-    finishTurn(turn);
+    // Shutting down is not the user stopping the turn: report it as interrupted
+    // so the chat says so, instead of looking like a turn that finished.
+    turn.interrupted = true;
+    finishTurn(turn, "The app shut down before this turn finished.");
   }
   conversations.clear();
   setControlTarget(null);
@@ -228,6 +490,19 @@ function toAgentSummary(agent: LettaAgent): AgentSummary {
 export async function listAgents(): Promise<AgentSummary[]> {
   const sdk = await ensureClient();
   const agents = await sdk.agents.list({ limit: 100 });
+  // Diagnostics: the app has been unable to find the user's own agent in this list.
+  // Written to temp so it can be read after a restart without a debugger attached.
+  try {
+    const { writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    writeFileSync(
+      join(tmpdir(), "oss-ui-agents.log"),
+      agents.map((agent) => `${agent.id}\t${agent.name}\t${agent.model ?? ""}`).join("\n"),
+    );
+  } catch {
+    // Diagnostics must never break agent listing.
+  }
   return agents.map(toAgentSummary);
 }
 
@@ -235,6 +510,8 @@ export async function createAgent(input: { name: string; model?: string }): Prom
   const sdk = await ensureClient();
   const agentId = await sdk.createAgent({
     name: input.name.trim() || "My agent",
+    // New agents get the web tools; without them the model says it cannot search.
+    baseTools: WEB_TOOLS,
     ...(input.model ? { model: input.model } : {}),
   });
   setAgentId(agentId);
@@ -280,11 +557,19 @@ function timestamp(value: unknown): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+function cleanConversationTitle(text: string): string {
+  return text
+    .replace(/^\s*\[VOICE MODE:[\s\S]*?\]\s*/, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function toConversationSummary(conversation: LettaConversation): ConversationSummary {
   const summary: ConversationSummary = {
     id: conversation.id,
     agentId: conversation.agent_id,
-    title: conversation.summary?.trim() ?? "",
+    title: cleanConversationTitle(conversation.summary?.trim() ?? ""),
     updatedAt:
       timestamp(conversation.last_message_at) ||
       timestamp(conversation.updated_at) ||
@@ -301,17 +586,56 @@ function titleFrom(text: string): string {
   return line.length > TITLE_MAX_CHARS ? `${line.slice(0, TITLE_MAX_CHARS - 1).trimEnd()}...` : line;
 }
 
+/** The readable text of a message, whichever shape the runtime sent. */
+function messageText(message: unknown): string {
+  const record = message as { content?: unknown } | null;
+  const content = record?.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        const text = (part as { text?: unknown } | null)?.text;
+        return typeof text === "string" ? text : "";
+      })
+      .join(" ");
+  }
+  return "";
+}
+
 export async function listConversations(agentId: string): Promise<ConversationSummary[]> {
   const sdk = await ensureClient();
   const list = await sdk.conversations.list({ agentId, limit: 100 });
-  return list
+  const summaries = list
     // Skip archived chats and the empty conversation every new agent starts with.
     .filter(
       (conversation) =>
         !conversation.archived && Boolean(conversation.summary || conversation.last_message_at),
     )
-    .map(toConversationSummary)
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+    .map(toConversationSummary);
+
+  // The runtime leaves a chat untitled until it summarizes, which leaves the
+  // sidebar as a column of "New chat". The first user words are a better label,
+  // and reading them costs one small call per untitled chat.
+  const untitled = summaries.filter((summary) => !summary.title).slice(0, 10);
+  await Promise.all(
+    untitled.map(async (summary) => {
+      try {
+        const page = await sdk.conversations.listMessages(summary.id, { limit: 8, order: "asc" });
+        const text = page.messages
+          .map(messageText)
+          .map((value) => value.trim())
+          // The first message in a conversation is often the harness's own
+          // <system-reminder> block, which makes a terrible title.
+          .find((value) => value.length > 0 && !value.startsWith("<"));
+        if (text) summary.title = text.replace(/\s+/g, " ").slice(0, 60);
+      } catch {
+        // An untitled chat is better than a failed list.
+      }
+    }),
+  );
+
+  return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function renameConversation(
@@ -332,13 +656,31 @@ export async function archiveConversation(conversationId: string): Promise<void>
   forgetConversation(conversationId);
 }
 
+export async function forkConversation(
+  conversationId: string,
+  messageId?: string | null,
+): Promise<ConversationSummary> {
+  const sdk = await ensureClient();
+  // Without a message id the fork keeps the whole conversation.
+  const forked = await sdk.conversations.fork(
+    conversationId,
+    messageId ? { messageId } : undefined,
+  );
+  return toConversationSummary(forked);
+}
+
 export async function loadHistory(conversationId: string, limit: number): Promise<HistoryResult> {
   const sdk = await ensureClient();
   const page = await sdk.conversations.listMessages(conversationId, { limit, order: "desc" });
   const history = projectHistory(page.messages);
   const turn = turns.get(conversationId);
   return {
-    rows: turn ? mergeHistory(history, turn.accumulator.rows().map(toChatRow)) : history,
+    rows: turn
+      ? mergeHistory(
+          history,
+          turn.accumulator.rows().map((row) => toChatRow(row, turn.rowTimes.get(row.key) ?? Date.now())),
+        )
+      : history,
     hasMore: page.hasMore ?? page.messages.length >= limit,
     running: Boolean(turn),
     activity: turn?.activity ?? null,
@@ -359,7 +701,12 @@ function flushRows(turn: Turn): void {
   for (const row of turn.accumulator.rows()) {
     if (turn.sent.get(row.key) === row) continue;
     turn.sent.set(row.key, row);
-    changed.push(toChatRow(row));
+    let at = turn.rowTimes.get(row.key);
+    if (!at) {
+      at = Date.now();
+      turn.rowTimes.set(row.key, at);
+    }
+    changed.push(toChatRow(row, at));
   }
   if (changed.length > 0) {
     emit({ type: "turn.rows", conversationId: turn.conversationId, rows: changed });
@@ -384,10 +731,59 @@ function settleApprovals(turn: Turn, message: string): void {
   turn.approvals.clear();
 }
 
+/**
+ * Messages the runtime itself wants to send, per conversation. They go in
+ * front of the user's next message (they describe the state the conversation
+ * is in right now) instead of opening a turn on their own: a turn nobody asked
+ * for would spend the model on a reply the user did not request.
+ */
+const runtimeQueue = new Map<string, string[]>();
+
+function queueRuntimeMessage(conversationId: string, text: string): void {
+  const queued = runtimeQueue.get(conversationId) ?? [];
+  queued.push(text);
+  runtimeQueue.set(conversationId, queued);
+}
+
+/** The queued runtime messages for a turn, consumed once. */
+function takeRuntimeMessages(conversationId: string): string[] {
+  const queued = runtimeQueue.get(conversationId) ?? [];
+  runtimeQueue.delete(conversationId);
+  return queued;
+}
+
+/**
+ * A turn that contained a compaction means the conversation just lost its
+ * earlier detail, so anything only held there is about to be gone. The notes
+ * are always re-sent, but the agent's own memory is only written when it
+ * chooses to, so it gets one explicit reminder, at most every ten minutes.
+ *
+ * The reminder goes out with the next turn rather than as bare text: a turn
+ * that is still running (the usual case, since compaction fires mid-turn)
+ * cannot take a message, so it is queued and sent once the chat is next used.
+ */
+function noteCompactionForMemory(conversationId: string): void {
+  // A stateless chat has no memory to save to; the notes tool is all it has.
+  if (getMemoryDisabled()) return;
+  const last = lastMemoryNudge.get(conversationId) ?? 0;
+  if (Date.now() - last < MEMORY_NUDGE_EVERY_MS) return;
+  lastMemoryNudge.set(conversationId, Date.now());
+  queueRuntimeMessage(
+    conversationId,
+    "[memory reminder] Context was just compacted, so earlier details of this chat are now a summary. " +
+      "Before going on: save what still matters to your memory (memory files, or this chat's notes with setNotes), " +
+      "then reread the summary for what you need.",
+  );
+}
+
 function finishTurn(turn: Turn, error?: string): void {
   if (turn.finished) return;
   turn.finished = true;
   flushRows(turn);
+  // The accumulator's rows are the turn's transcript, and a compaction shows up
+  // there as a row (the same projection the UI uses to reset its context ring).
+  const compacted = turn.accumulator.rows().some((row) => toChatRow(row).kind === "compaction");
+  if (compacted) noteCompactionForMemory(turn.conversationId);
   settleApprovals(turn, "The turn ended.");
   // Sessions hold a live connection to the runtime; the conversation itself is
   // durable, so the session is closed as soon as the turn is over.
@@ -400,7 +796,7 @@ function finishTurn(turn: Turn, error?: string): void {
   emit({
     type: "turn.finished",
     conversationId: turn.conversationId,
-    ...(error && !turn.stopped ? { error } : {}),
+    ...(error && !turn.interrupted ? { error } : {}),
   });
 
   const conversation = conversations.get(turn.conversationId);
@@ -409,6 +805,109 @@ function finishTurn(turn: Turn, error?: string): void {
     conversations.set(updated.id, updated);
     emit({ type: "conversation.updated", conversation: updated });
   }
+  // After the first turn the chat has content to be named by. Runs detached from
+  // the turn, so the "finished" state is never held up by it.
+  if (conversation && !error && turn.firstTurn) {
+    void nameConversation(conversation.id, conversation.model ?? undefined);
+  }
+}
+
+// Ollama's local API, the same address the fit and hub modules use.
+const OLLAMA = "http://127.0.0.1:11434";
+
+/**
+ * A short phrase for the chat, written by the local model from the first
+ * exchange.
+ *
+ * This runs detached from the turn, so the chat is never held open waiting for
+ * it. It talks to Ollama's one-shot generate endpoint directly instead of going
+ * through an agent turn: an agent turn would carry the whole harness toolset for
+ * a job that only needs a few words, and a small local model would rather call a
+ * tool than answer. Ollama also keeps the model warm, so the call is fast after
+ * the turn that just ran.
+ */
+async function nameConversation(conversationId: string, modelHandle?: string): Promise<void> {
+  const model = modelHandle?.replace(/^ollama\//, "");
+  if (!model) return;
+  try {
+    const sdk = await ensureClient();
+    const page = await sdk.conversations.listMessages(conversationId, { limit: 4, order: "asc" });
+    const texts = page.messages
+      .map(messageText)
+      .map((text) => text.trim())
+      // The first message is often the harness's own <system-reminder> block.
+      .filter((text) => text.length > 0 && !text.startsWith("<"));
+    const userText = texts[0] ?? "";
+    const replyText = texts[1] ?? "";
+    if (!userText) return;
+
+    const response = await fetch(`${OLLAMA}/api/generate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        keep_alive: "20m",
+        // A title needs no reasoning. Thinking models (qwen3 among them) would
+        // otherwise spend the whole token budget thinking and return no answer.
+        think: false,
+        options: {
+          temperature: 0.2,
+          // Room to reason first and still write the title: a model that ignores
+          // think:false (gpt-oss does) spent 200 tokens thinking and returned
+          // nothing, with the response cut off at the length limit.
+          num_predict: 600,
+        },
+        prompt:
+          "Write a title of 2 to 5 words for this chat. Reply with the title only: " +
+          "no quotes, no punctuation at the end, no explanation.\n\n" +
+          `User: ${userText.slice(0, 600)}\n` +
+          (replyText ? `Assistant: ${replyText.slice(0, 400)}\n` : "") +
+          "\nTitle:",
+      }),
+      // The title is a nicety; it gives up long before the user would notice.
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) return;
+    const body = (await response.json()) as { response?: string };
+    const title = (body.response ?? "")
+      .split("\n")[0]
+      ?.replace(/^(title|chat title)\s*:\s*/i, "")
+      .replace(/^["'#*\s]+|["'*\s.]+$/g, "")
+      .slice(0, TITLE_MAX_CHARS)
+      .trim();
+    const conversation = conversations.get(conversationId);
+    if (!title || !conversation || conversation.title === title) return;
+    const updated = toConversationSummary(
+      await sdk.conversations.update(conversationId, { summary: title }),
+    );
+    emit({ type: "conversation.updated", conversation: updated });
+  } catch {
+    // The placeholder title stays; naming is a nicety, not the turn.
+  }
+}
+
+/**
+ * The chat's notes, appended to the turn as context the agent is told to reuse.
+ * Marked like the preset block so the transcript can strip it: the user wrote
+ * these, but the bubble should not repeat them on every message.
+ */
+function withNotes(conversationId: string, text: string): string {
+  const notes = getNotes(conversationId).trim();
+  if (!notes) return text;
+  return `${text}\n\n<chat-notes>\nThis chat's notes file: a small scratchpad for this conversation, kept on disk and re-sent with every turn, written by the user and by you. It is this chat's own little memory, and it survives context compaction, so it is where you keep what a long task established: decisions, paths, names, what was tried, what is still open. Reuse it instead of re-deriving what it covers, and update it with the setNotes tool when something worth keeping is discovered or a step is finished.\n\n${notes}\n</chat-notes>`;
+}
+
+/**
+ * The files attached to this chat's media list, appended as paths the agent
+ * can open. The list lives in the sidebar for the person; nothing else told
+ * the agent the files existed, so an attached txt never reached it.
+ */
+function withMedia(conversationId: string, text: string): string {
+  const media = getConversationMedia(conversationId);
+  if (media.length === 0) return text;
+  const lines = media.map((item) => `- ${item.path}`).join("\n");
+  return `${text}\n\n<chat-media>\nFiles attached to this chat, on this computer. Read one with your file tools when it is relevant:\n${lines}\n</chat-media>`;
 }
 
 async function runTurn(turn: Turn, text: string, otid: string): Promise<void> {
@@ -417,7 +916,7 @@ async function runTurn(turn: Turn, text: string, otid: string): Promise<void> {
     // A conversation left waiting on an approval (for example, the app quit
     // mid-turn) stays wedged until the runtime re-drives it through canUseTool.
     await turn.session.recoverPendingApprovals({ timeoutMs: 5_000 }).catch(() => undefined);
-    await turn.session.send(text, { otid });
+    await turn.session.send(withMedia(turn.conversationId, withNotes(turn.conversationId, text)), { otid });
 
     for await (const message of turn.session.stream()) {
       if (turn.finished) return;
@@ -445,9 +944,13 @@ async function runTurn(turn: Turn, text: string, otid: string): Promise<void> {
           break;
         }
         case "loop_status":
-          if (message.status in ACTIVITY) setActivity(turn, ACTIVITY[message.status]);
+          if (message.status in ACTIVITY) setActivity(turn, activityFor(turn, message.status));
           break;
         default:
+          // Anything on the default branch is the model answering: text, a
+          // tool call, or the summary of a compaction. From here on a send is a
+          // continuation, so the activity reads "Responding", not "Booting".
+          turn.responded = true;
           turn.accumulator.apply(message);
           scheduleFlush(turn);
       }
@@ -484,7 +987,13 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   }
 
   rememberCwd(conversation.id, input.cwd);
-  setAgentId(conversation.agentId);
+  // Messages the runtime queued for this chat (a post-compaction memory
+  // reminder) ride in front of the user's text: they describe what just
+  // happened and are stale by the next turn if left behind.
+  const queued = takeRuntimeMessages(conversation.id);
+  // Deliberately does not touch the selected agent. Sending in an old chat used to
+  // overwrite the user's chosen agent, which is why the selection drifted away from
+  // their own agent across restarts.
   conversation = {
     ...conversation,
     cwd: input.cwd,
@@ -494,19 +1003,62 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   };
   conversations.set(conversation.id, conversation);
 
+  const memoryDisabled = getMemoryDisabled();
   const turn: Turn = {
     conversationId: conversation.id,
     accumulator: createTranscriptAccumulator(),
     sent: new Map(),
+    rowTimes: new Map(),
     approvals: new Map(),
-    activity: "Starting",
+    activity: "Booting up",
     flushTimer: null,
     stopped: false,
+    interrupted: false,
     finished: false,
+    firstTurn: !input.conversationId,
+    responded: false,
     session: sdk.resumeSession(conversation.id, {
       cwd: input.cwd,
       permissionMode: getPermissionMode(),
-      ...(input.model ? { model: input.model } : {}),
+      ...(memoryDisabled
+        ? {
+            // No memory: the harness runs the session stateless (no MemFS, skills,
+            // mods or reflection), which is as close as it gets to a plain local
+            // chat. Stateless sessions reject model, reasoning, dreaming and
+            // resource overrides, so the local model is applied by the agent.
+            stateless: true,
+          }
+        : {
+            ...(getLiteMode()
+              ? {
+                  // Drop the skills index for this session (documented meaning of an
+                  // empty skillSources). Do NOT pass reasoningEffort here: the harness
+                  // validates it against the model's declared tiers, and Ollama models
+                  // declare none, so "none" fails the send outright.
+                  skillSources: [],
+                }
+              : {}),
+            ...(input.model ? { model: input.model } : {}),
+            // Voice conversation turns ask for the quickest spoken reply: the
+            // lowest reasoning tier the model declares (GGUF/llama.cpp models
+            // have no "none" tier; "low" is the lightest one the harness takes).
+            ...(input.fast ? { reasoningEffort: "low" as const } : {}),
+          }),
+      // The app's own web tools go in as external tools. The local agent has no
+      // bundled web_search, so without this a model asked to research invents one:
+      // it scrapes with the shell, hits login-gated pages, and burns the turn.
+      // NOTE: do not try to add the harness's web tools with `toolset.include`.
+      // That field takes bundled *client* tools, and passing "web_search" fails
+      // the turn with "Unknown bundled client tool: web_search". Session `tools`
+      // are registered as external tools by the harness, alongside its own
+      // toolset, so Bash/Read/Write stay available. An older version of this
+      // comment said passing `tools` replaced the harness toolset; that came
+      // from wiring them through `toolset` instead, and is not what happens here.
+      //
+      // The notes tool joins them: the notes are injected into every turn (see
+      // withNotes), and without a tool the agent could read them but never
+      // write them. It is per conversation, since the notes are per chat.
+      tools: [...webTools, notesTool(conversation.id)],
       canUseTool: (toolName, toolInput, context) =>
         new Promise<CanUseToolResponse>((resolve) => {
           const request: ApprovalRequest = {
@@ -525,7 +1077,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   };
   turns.set(conversation.id, turn);
   emit({ type: "turn.started", conversationId: conversation.id });
-  void runTurn(turn, text, input.otid);
+  void runTurn(turn, [...queued, text].join("\n\n"), input.otid);
 
   return conversation;
 }

@@ -1,13 +1,28 @@
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { useAppStore, type SettingsTab } from "../store";
-import type { AppSettings, BackendKind, SettingsUpdate } from "../types";
-import { ProvidersPanel } from "./ProvidersPanel";
+import { isCriticalTool, useAppStore, type SettingsTab } from "../store";
+import type { AppSettings, BackendKind, Preset, SettingsUpdate, ToolPolicy } from "../types";
 import { CloseIcon, Spinner } from "./icons";
 
 const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "connection", label: "Connection" },
-  { id: "providers", label: "Model providers" },
+  { id: "presets", label: "Presets" },
+  { id: "permissions", label: "Permissions" },
+];
+
+/** Tools worth a saved answer. Anything else still asks. */
+const KNOWN_TOOLS = [
+  "Bash",
+  "Read",
+  "Write",
+  "Edit",
+  "MultiEdit",
+  "Glob",
+  "Grep",
+  "WebFetch",
+  "WebSearch",
+  "Agent",
+  "Skill",
 ];
 
 const BACKENDS: Array<{ kind: BackendKind; label: string; detail: string }> = [
@@ -15,11 +30,6 @@ const BACKENDS: Array<{ kind: BackendKind; label: string; detail: string }> = [
     kind: "local",
     label: "This computer",
     detail: "Agents and their memory are stored on this machine. No account needed.",
-  },
-  {
-    kind: "cloud",
-    label: "Letta Cloud",
-    detail: "Agents are stored in Letta Cloud. Tools still run on this machine.",
   },
   {
     kind: "remote",
@@ -57,7 +67,68 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
   const [serverUrl, setServerUrl] = useState(settings.serverUrl);
   const [serverToken, setServerToken] = useState("");
   const [saving, setSaving] = useState(false);
+  const [lite, setLite] = useState(settings.liteMode);
+  const [memoryOff, setMemoryOff] = useState(settings.memoryDisabled);
+  const [searxng, setSearxng] = useState(settings.searxngUrl);
+  const [braveKey, setBraveKey] = useState(settings.braveApiKey);
+  const [providers, setProviders] = useState<string[]>(
+    settings.searchProviders.length > 0
+      ? settings.searchProviders
+      : ["google", "bing", "ddg", "mojeek"],
+  );
+  const [preferred, setPreferred] = useState(settings.searchPreferred);
   const [error, setError] = useState<string | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [detecting, setDetecting] = useState(false);
+  const [searxngNote, setSearxngNote] = useState("");
+  const [probes, setProbes] = useState<
+    Array<{ id: string; ok: boolean; ms: number; results: number; detail: string }> | null
+  >(null);
+
+  // Checks the URL on screen, the usual Docker ports, and any searxng
+  // container's published port, then fills in the first one that answers.
+  const detectSearxng = async () => {
+    setDetecting(true);
+    setSearxngNote("");
+    try {
+      const found = await window.bridge.findSearxng(searxng.trim());
+      if (found.url) {
+        setSearxng(found.url);
+        setSearxngNote(`Found a working instance at ${found.url}. Save to use it.`);
+      } else {
+        const why = found.tried
+          .slice(0, 4)
+          .map((entry) => `${entry.url} (${entry.detail})`)
+          .join(", ");
+        setSearxngNote(`Nothing answered. Tried ${why}`);
+      }
+    } catch (failure) {
+      setSearxngNote(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setDetecting(false);
+    }
+  };
+
+  // Tests the providers as they are on screen, saving first so the chain runs
+  // with the URL, key and checkboxes the user is looking at.
+  const testSearch = async () => {
+    setProbing(true);
+    setError(null);
+    setProbes(null);
+    try {
+      await saveSettings({
+        searxngUrl: searxng.trim(),
+        braveApiKey: braveKey.trim(),
+        searchProviders: providers,
+        searchPreferred: preferred,
+      });
+      setProbes(await window.bridge.probeSearch("letta ai agent", providers));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setProbing(false);
+    }
+  };
 
   const save = async () => {
     setSaving(true);
@@ -72,6 +143,11 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
       update.serverUrl = serverUrl;
       if (serverToken.trim()) update.serverToken = serverToken;
     }
+    // Search providers are not backend specific, so they always save.
+    update.searxngUrl = searxng.trim();
+    update.braveApiKey = braveKey.trim();
+    update.searchProviders = providers;
+    update.searchPreferred = preferred;
     try {
       await saveSettings(update);
       setApiKey("");
@@ -114,6 +190,176 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
           </label>
         ))}
       </fieldset>
+
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border px-3.5 py-3 transition-colors hover:bg-surface-tertiary">
+        <input
+          type="checkbox"
+          className="mt-1 accent-[var(--color-accent)]"
+          checked={lite}
+          onChange={(event) => {
+            setLite(event.target.checked);
+            void saveSettings({ liteMode: event.target.checked });
+          }}
+        />
+        <span>
+          <span className="block text-sm font-medium text-ink-900">Fast mode</span>
+          <span className="block text-xs text-muted">
+            Drops the skills index from the prompt so a small local model carries less. Tools and
+            thinking are unchanged. Applies to the next message.
+          </span>
+        </span>
+      </label>
+
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border px-3.5 py-3 transition-colors hover:bg-surface-tertiary">
+        <input
+          type="checkbox"
+          className="mt-1 accent-[var(--color-accent)]"
+          checked={memoryOff}
+          onChange={(event) => {
+            setMemoryOff(event.target.checked);
+            void saveSettings({ memoryDisabled: event.target.checked });
+          }}
+        />
+        <span>
+          <span className="block text-sm font-medium text-ink-900">Disable memory</span>
+          <span className="block text-xs text-muted">
+            Runs each message like a plain local LLM: no memory files, skills, mods or reflection
+            are sent, and nothing is saved back. The model override is skipped too. Applies to the
+            next message.
+          </span>
+        </span>
+      </label>
+
+      <div className="grid gap-3">
+        <div>
+          <span className="block text-sm font-medium text-ink-900">Search providers</span>
+          <span className="block text-xs text-muted">
+            Tried top to bottom; the first one that returns results wins. Nothing here needs a key
+            except Brave, and nothing leaves this machine except the query itself.
+          </span>
+        </div>
+        <Field
+          label="Preferred search"
+          hint="Tried first, whatever order the boxes are in. DuckDuckGo and Google search through a real browser here, so they look like your own browsing rather than a script."
+        >
+          <select
+            value={preferred}
+            onChange={(event) => setPreferred(event.target.value)}
+            className="field"
+          >
+            <option value="">No preference, use the order above</option>
+            <option value="ddg">DuckDuckGo</option>
+            <option value="google">Google</option>
+            <option value="searxng">SearXNG</option>
+            <option value="brave">Brave</option>
+            <option value="bing">Bing</option>
+            <option value="mojeek">Mojeek</option>
+          </select>
+        </Field>
+        {[
+          { id: "google", label: "Google (web results)", note: "no key; searches in a hidden browser" },
+          {
+            id: "searxng",
+            label: "SearXNG instance",
+            note: "needs the URL below; enable json under search.formats",
+          },
+          {
+            id: "brave",
+            label: "Brave Search API",
+            note: "key from brave.com/search/api, card required, $5 credit is about 1,000 requests a month",
+          },
+          { id: "bing", label: "Bing (RSS)", note: "no key needed" },
+          { id: "ddg", label: "DuckDuckGo", note: "no key; searches in a hidden browser, falls back to a fetch" },
+          { id: "mojeek", label: "Mojeek", note: "no key needed" },
+        ].map((provider) => (
+          <label key={provider.id} className="flex items-start gap-3 text-xs">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[var(--color-accent)]"
+              checked={providers.includes(provider.id)}
+              onChange={(event) =>
+                setProviders((current) =>
+                  event.target.checked
+                    ? [...current, provider.id]
+                    : current.filter((id) => id !== provider.id),
+                )
+              }
+            />
+            <span>
+              <span className="block text-ink-900">{provider.label}</span>
+              <span className="block text-muted">{provider.note}</span>
+            </span>
+          </label>
+        ))}
+        <Field
+          label="SearXNG URL"
+          hint="A self-hosted instance, e.g. http://127.0.0.1:8080. Run one with `docker run -d -p 127.0.0.1:8080:8080 searxng/searxng` and set `search.formats` to include json."
+        >
+          <div className="flex gap-2">
+            <input
+              value={searxng}
+              onChange={(event) => setSearxng(event.target.value)}
+              placeholder="http://127.0.0.1:8080"
+              className="field min-w-0 flex-1 font-mono"
+            />
+            <button
+              type="button"
+              className="button-secondary shrink-0"
+              disabled={detecting}
+              onClick={detectSearxng}
+            >
+              {detecting ? "Looking..." : "Detect"}
+            </button>
+          </div>
+          {searxngNote && <span className="block text-xs text-muted">{searxngNote}</span>}
+        </Field>
+        <Field
+          label="Brave Search API key"
+          hint="Optional. Create one at brave.com/search/api. $5 of monthly credit covers about 1,000 searches; a card is required to activate a plan."
+        >
+          <input
+            type="password"
+            autoComplete="off"
+            value={braveKey}
+            onChange={(event) => setBraveKey(event.target.value)}
+            placeholder="BSA..."
+            className="field font-mono"
+          />
+        </Field>
+        <p className="text-xs text-muted">
+          Google, Bing, DuckDuckGo and Mojeek need no signup at all. Google can serve a consent wall
+          and DuckDuckGo a CAPTCHA, which is why several are enabled at once.
+        </p>
+        <div className="grid gap-2 rounded-lg border border-border p-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={probing || providers.length === 0}
+              onClick={testSearch}
+            >
+              {probing ? "Testing..." : "Test search"}
+            </button>
+            <span className="min-w-0 flex-1 text-xs text-muted">
+              Saves these search settings, then runs one query through each enabled provider.
+            </span>
+          </div>
+          {probes?.map((probe) => (
+            <div key={probe.id} className="flex items-baseline gap-2 text-xs">
+              <span className={probe.ok ? "text-success" : "text-error"}>
+                {probe.ok ? "ok" : "fail"}
+              </span>
+              <span className="w-20 shrink-0 font-medium text-ink-900">{probe.id}</span>
+              <span className="shrink-0 text-muted">
+                {probe.results} result{probe.results === 1 ? "" : "s"} in {probe.ms} ms
+              </span>
+              <span className="min-w-0 flex-1 truncate text-muted" title={probe.detail}>
+                {probe.detail}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
 
       {backend === "cloud" && (
         <div className="grid gap-3">
@@ -209,10 +455,196 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
   );
 }
 
+function PresetsPanel({ presets, onSave }: { presets: Preset[]; onSave: (p: Preset[]) => void }) {
+  const saveSettings = useAppStore((state) => state.saveSettings);
+  const [items, setItems] = useState(presets);
+  const [name, setName] = useState("");
+  const [temp, setTemp] = useState("");
+  const [max, setMax] = useState("");
+  const [sys, setSys] = useState("");
+
+  const save = async () => {
+    const update: SettingsUpdate = { presets: items };
+    try {
+      await saveSettings(update);
+    } catch {
+      // notice handled by saveSettings store
+    }
+    onSave(items);
+  };
+
+  return (
+    <form className="mt-4 grid gap-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <Field
+        label="Preset name"
+        hint="Short name shown in the composer's Presets chip."
+      >
+        <input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="e.g. Code reviewer"
+          className="field font-mono"
+        />
+      </Field>
+      <div className="flex gap-3 flex-wrap">
+        <Field label="Temperature">
+          <input
+            type="number"
+            step="0.1"
+            min="0"
+            max="2"
+            value={temp}
+            onChange={(event) => setTemp(event.target.value)}
+            placeholder="0.7"
+            className="field font-mono"
+          />
+        </Field>
+        <Field label="Max tokens">
+          <input
+            type="number"
+            step="1"
+            min="1"
+            value={max}
+            onChange={(event) => setMax(event.target.value)}
+            placeholder="4096"
+            className="field font-mono"
+          />
+        </Field>
+      </div>
+      <Field label="System prompt">
+        <textarea
+          value={sys}
+          onChange={(event) => setSys(event.target.value)}
+          placeholder="You are a careful editor..."
+          className="field font-mono resize-none"
+          rows={4}
+        />
+      </Field>
+      <div className="flex items-baseline justify-between gap-3 border-t border-border pt-3">
+        <button
+          type="button"
+          className="button-primary"
+          disabled={!name.trim()}
+          onClick={() => {
+            const next = items.filter((item) => item.name !== name.trim());
+            next.push({
+              name: name.trim(),
+              temperature: temp ? Number(temp) : undefined,
+              maxTokens: max ? Number(max) : undefined,
+              systemPrompt: sys || undefined,
+            });
+            setItems(next);
+            setName("");
+            setTemp("");
+            setMax("");
+            setSys("");
+          }}
+        >
+          Add preset
+        </button>
+        <button
+          type="submit"
+          className="button-secondary"
+        >
+          Save
+        </button>
+      </div>
+
+      {items.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          {items.map((item, index) => (
+            <div
+              key={index}
+              className="rounded-lg border border-border bg-surface-secondary p-2 flex items-start gap-2"
+            >
+              <div className="min-w-0 flex-1">
+                <span className="block text-xs font-medium text-ink-900">{item.name}</span>
+                <span className="block text-[10px] text-muted">
+                  {`temp ${item.temperature ?? "-"}, max ${item.maxTokens ?? "-"}${item.systemPrompt ? " · system prompt" : ""}`}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="rounded p-1 text-muted hover:bg-surface-tertiary hover:text-error"
+                title="Remove preset"
+                onClick={() => setItems(items.filter((_, i) => i !== index))}
+              >
+                <CloseIcon className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
+const POLICY_OPTIONS: Array<{ value: ToolPolicy; label: string }> = [
+  { value: "ask", label: "Ask" },
+  { value: "allow", label: "Allow" },
+  { value: "deny", label: "Block" },
+];
+
+function PermissionsPanel({ policies }: { policies: Record<string, ToolPolicy> }) {
+  const saveSettings = useAppStore((state) => state.saveSettings);
+  const tools = [...new Set([...KNOWN_TOOLS, ...Object.keys(policies)])].sort();
+
+  const setPolicy = (tool: string, value: ToolPolicy) => {
+    const next = { ...policies };
+    if (value === "ask") delete next[tool];
+    else next[tool] = value;
+    void saveSettings({ toolPolicies: next });
+  };
+
+  return (
+    <div className="mt-4 grid gap-2">
+      <p className="text-xs text-muted">
+        Write and run tools ask by default. Reading a file, searching, or sending a message does
+        not, because a prompt for those trains you to approve without reading. Any tool can be
+        overridden here, and a blocked tool is refused with a message the agent can act on.
+      </p>
+      {tools.map((tool) => {
+        const critical = isCriticalTool(tool);
+        const value = policies[tool] ?? (critical ? "ask" : "allow");
+        return (
+          <div
+            key={tool}
+            className="flex items-center gap-2 rounded-lg border border-border bg-surface-secondary px-3 py-2"
+          >
+            <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-800">
+              {tool}
+              {policies[tool] === undefined ? (
+                <span className="ml-1 text-[10px] text-muted">default</span>
+              ) : null}
+            </span>
+            <div className="flex gap-0.5 rounded-full bg-surface-tertiary p-0.5">
+              {POLICY_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setPolicy(tool, option.value)}
+                  className={`rounded-full px-2 py-0.5 text-[11px] ${
+                    value === option.value
+                      ? "bg-accent text-brand-content"
+                      : "text-muted hover:text-ink-800"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function SettingsDialog() {
   const open = useAppStore((state) => state.settingsOpen);
   const tab = useAppStore((state) => state.settingsTab);
   const settings = useAppStore((state) => state.settings);
+  const saveSettings = useAppStore((state) => state.saveSettings);
   const setSettingsOpen = useAppStore((state) => state.setSettingsOpen);
   const openSettings = useAppStore((state) => state.openSettings);
 
@@ -223,6 +655,8 @@ export function SettingsDialog() {
         <Dialog.Content
           aria-describedby={undefined}
           className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-elevated focus:outline-none"
+          // Clicking outside closes it exactly like the close button.
+          onPointerDownOutside={() => setSettingsOpen(false)}
         >
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-base font-semibold text-ink-900">Settings</Dialog.Title>
@@ -251,7 +685,12 @@ export function SettingsDialog() {
           {open && tab === "connection" && settings && (
             <SettingsForm settings={settings} onClose={() => setSettingsOpen(false)} />
           )}
-          {open && tab === "providers" && <ProvidersPanel />}
+          {open && tab === "presets" && settings && (
+            <PresetsPanel presets={settings.presets} onSave={(presets) => saveSettings({ presets })} />
+          )}
+          {open && tab === "permissions" && settings && (
+            <PermissionsPanel policies={settings.toolPolicies} />
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

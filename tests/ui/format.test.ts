@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   folderName,
+  formatDuration,
   modelLabel,
   relativeTime,
   relativeToFolder,
@@ -32,6 +33,22 @@ describe("relativeToFolder", () => {
     expect(relativeToFolder("/etc/hosts", "/work/app")).toBe("/etc/hosts");
     expect(relativeToFolder("/work/app-old/a.ts", "/work/app")).toBe("/work/app-old/a.ts");
     expect(relativeToFolder("/work/app/a.ts", "")).toBe("/work/app/a.ts");
+  });
+});
+
+describe("formatDuration", () => {
+  it("counts seconds, then minutes, then hours with the minutes kept", () => {
+    expect(formatDuration(0)).toBe("0s");
+    expect(formatDuration(59)).toBe("59s");
+    expect(formatDuration(60)).toBe("1m");
+    expect(formatDuration(1_620)).toBe("27m");
+    expect(formatDuration(3_600)).toBe("1h");
+    expect(formatDuration(7_500)).toBe("2h 05m");
+  });
+
+  it("rounds down and never goes negative", () => {
+    expect(formatDuration(119.9)).toBe("1m");
+    expect(formatDuration(-5)).toBe("0s");
   });
 });
 

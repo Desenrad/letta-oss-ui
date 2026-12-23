@@ -1,8 +1,12 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
-import type { AppEvent, AppRequests } from "./types.js";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { app } from "electron";import type { AppEvent, AppRequests } from "./types.js";
 import {
   applyPermissionMode,
   archiveConversation,
+  forkConversation,
   createAgent,
   deleteAgent,
   getAgent,
@@ -17,6 +21,8 @@ import {
   stopTurn,
   updateAgent,
 } from "./libs/runtime.js";
+import { noteLocalUserSend } from "./libs/portal-bridge.js";
+import { previewLocalFile } from "./libs/filePreview.js";
 import {
   deleteMemoryFile,
   listMemory,
@@ -26,7 +32,35 @@ import {
   writeMemoryFile,
 } from "./libs/memory.js";
 import { connectProvider, disconnectProvider, listModels, listProviders } from "./libs/providers.js";
-import { getSettings, updateSettings } from "./libs/settings.js";
+import { getAppearance, setZoomFactor } from "./libs/appearance.js";
+import {
+  benchmarkModel,
+  getFitReport,
+  getLoadedModels,
+  getModelCapabilities,
+  pullModel,
+  rebuildModelContext,
+  warmModel,
+  unloadModel,
+  loadModel,
+  plannedContextWindow,
+} from "./libs/fit.js";
+import { listMemoryLog } from "./libs/memoryLog.js";
+import { configureSearch, findSearxng, probeSearch, researchBrief, searchBrief, webSearch } from "./libs/search.js";
+import { researchRead, researchSessions, researchStart, researchSweep } from "./libs/research.js";
+import { getCookbook } from "./libs/cookbook.js";
+import { getDependencies } from "./libs/deps.js";
+import { hubRepoDetail, pullHubFile, searchHub } from "./libs/hub.js";
+import { getNotes, getNotesPins, setNotes, setNotesPinned } from "./libs/notes.js";
+import { setReasoningEffort } from "./libs/runtime.js";
+import {
+  addConversationMedia,
+  getConversationMedia,
+  getSearchConfig,
+  getSettings,
+  removeConversationMedia,
+  updateSettings,
+} from "./libs/settings.js";
 import { describeError } from "./libs/transcript.js";
 import { validateEventFrame } from "./util.js";
 
@@ -67,12 +101,30 @@ const handlers: Handlers = {
   writeMemoryFile,
   deleteMemoryFile,
   listMemoryHistory,
+  listMemoryLog,
   readMemoryFileAt,
   listConversations,
   loadHistory,
+  previewFile: (path) => previewLocalFile(path),
+  // The phone portal (LettaRemote) reads this file so a chat pinned here is
+  // pinned at the top of its conversation switcher too.
+  savePinnedChats: (pinned) => {
+    const clean = Array.isArray(pinned) ? pinned.filter((id): id is string => typeof id === "string") : [];
+    try {
+      writeFileSync(join(app.getPath("userData"), "pinned-chats.json"), JSON.stringify({ pinned: clean }, null, 1));
+    } catch {
+      // Mirroring is a convenience for the portal; never fail the renderer on it.
+    }
+  },
   renameConversation,
   archiveConversation,
-  sendMessage,
+  forkConversation,
+  sendMessage: async (input) => {
+    const summary = await sendMessage(input);
+    // Phone watchers get the desktop-sent message bubble right away.
+    noteLocalUserSend({ conversationId: summary.id, text: input.text, otid: input.otid });
+    return summary;
+  },
   stopTurn,
   respondApproval,
   selectDirectory: async () => {
@@ -81,6 +133,117 @@ const handlers: Handlers = {
       properties: ["openDirectory", "createDirectory"],
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
+  },
+  getAppearance,
+  setZoomFactor,
+  getFitReport,
+  getLoadedModels,
+  getModelCapabilities,
+  benchmarkModel,
+  rebuildModelContext,
+  warmModel,
+  unloadModel,
+  loadModel,
+  plannedContextWindow,
+  webSearch,
+  searchBrief,
+  // The probe reads the provider config at call time: without this it runs
+  // against the empty startup config and reports every provider as unconfigured
+  // (searxng "no SearXNG URL set") even when a URL is saved.
+  probeSearch: async (query?: string, ids?: string[]) => {
+    configureSearch(getSearchConfig());
+    return probeSearch(query, ids);
+  },
+  findSearxng,
+  researchBrief,
+  setReasoningEffort,
+  researchStart,
+  researchSweep,
+  researchRead,
+  researchSessions,
+  getCookbook,
+  getDependencies,
+  pullModel,
+  searchHub,
+  hubRepoDetail,
+  pullHubFile,
+  pickFiles: async (): Promise<string[]> => {
+    const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    if (!window) return [];
+    const result = await dialog.showOpenDialog(window, {
+      properties: ["openFile", "multiSelections"],
+      filters: [
+        { name: "Text and code", extensions: ["md", "txt", "json", "csv", "log", "jsonl", "yml", "yaml", "ps1", "ts", "tsx", "js", "py", "html", "css"] },
+        { name: "All files", extensions: ["*"] },
+      ],
+    });
+    return result.canceled ? [] : result.filePaths;
+  },
+  readTextFile: (path: string): { ok: boolean; text: string; error?: string } => {
+    try {
+      return { ok: true, text: readFileSync(path, "utf8") };
+    } catch (error) {
+      return { ok: false, text: "", error: describeError(error) };
+    }
+  },
+  writeTextFile: (path: string, text: string): { ok: boolean; error?: string } => {
+    try {
+      writeFileSync(path, text);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: describeError(error) };
+    }
+  },
+  // Media is copied into the app's data directory: a file on a network share or
+  // in a temp folder would leave a dead entry in the list once it moved.
+  importMedia: (path: string): { ok: boolean; path?: string; error?: string } => {
+    try {
+      const folder = join(app.getPath("userData"), "media");
+      mkdirSync(folder, { recursive: true });
+      const target = join(folder, `${Date.now()}-${basename(path)}`);
+      copyFileSync(path, target);
+      return { ok: true, path: target };
+    } catch (error) {
+      return { ok: false, error: describeError(error) };
+    }
+  },
+  getConversationMedia: (conversationId: string) => getConversationMedia(conversationId),
+  addConversationMedia: (conversationId: string, path: string) =>
+    addConversationMedia(conversationId, { path, name: basename(path), addedAt: Date.now() }),
+  removeConversationMedia: (conversationId: string, path: string) =>
+    removeConversationMedia(conversationId, path),
+  getNotes: (conversationId: string) => getNotes(conversationId),
+  setNotes: (conversationId: string, text: string) => setNotes(conversationId, text),
+  getNotesPins: () => getNotesPins(),
+  setNotesPinned: (conversationId: string, open: boolean) => setNotesPinned(conversationId, open),
+  // An image the model pasted from the web: fetch the bytes once, keep them in
+  // the media folder, and hand back the local path so it survives the URL.
+  saveImage: async (url: string): Promise<{ ok: boolean; path?: string; error?: string }> => {
+    if (!/^https?:\/\//i.test(url)) return { ok: false, error: "not a web URL" };
+    try {
+      const response = await fetch(url, {
+        headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) return { ok: false, error: `HTTP ${response.status}` };
+      const type = response.headers.get("content-type") ?? "";
+      const extension = type.includes("png")
+        ? ".png"
+        : type.includes("webp")
+          ? ".webp"
+          : type.includes("gif")
+            ? ".gif"
+            : type.includes("svg")
+              ? ".svg"
+              : ".jpg";
+      const folder = join(app.getPath("userData"), "media");
+      mkdirSync(folder, { recursive: true });
+      const target = join(folder, `${Date.now()}-image${extension}`);
+      writeFileSync(target, Buffer.from(await response.arrayBuffer()));
+      return { ok: true, path: target };
+    } catch (error) {
+      return { ok: false, error: describeError(error) };
+    }
   },
 };
 

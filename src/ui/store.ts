@@ -1,15 +1,20 @@
 import { create } from "zustand";
+import { addModelSpeed } from "./lib/format";
+import { DEFAULT_PRESETS, presetBlock } from "./lib/presets";
 import { mergeHistory, optimisticUserRow, rowIdentity, upsertRows } from "./lib/rows";
+import { withStyle } from "./lib/reply-style";
 import type {
   AgentSummary,
   AgentUpdate,
   AppEvent,
+  AppNotice,
   AppSettings,
   ApprovalDecision,
   ApprovalRequest,
   ChatRow,
   ChatTextRow,
   ConnectionState,
+  ConversationMedia,
   ConversationSummary,
   MemoryFile,
   ModelOption,
@@ -21,7 +26,7 @@ const api = window.bridge;
 
 /** Key for the chat that has not been sent yet. */
 export const NEW_CHAT = "new";
-const HISTORY_PAGE = 100;
+const HISTORY_PAGE = 2000;
 
 export type ChatState = {
   rows: ChatRow[];
@@ -30,6 +35,10 @@ export type ChatState = {
   hasMore: boolean;
   limit: number;
   running: boolean;
+  /** When the current turn started, for the job ledger's elapsed time. */
+  startedAt?: number;
+  /** Tokens, seconds and tool calls of the most recently finished turn. */
+  lastTurn?: { tokens: number; seconds: number; tools: number };
   activity: string | null;
   error: string | null;
   approvals: ApprovalRequest[];
@@ -43,7 +52,8 @@ export type MemoryState = {
   files: MemoryFile[];
 };
 
-export type SettingsTab = "connection" | "providers";
+export type SettingsTab = "connection" | "providers" | "presets" | "permissions";
+export type SearchMode = "auto" | "always" | "deep" | "research" | "off";
 
 const EMPTY_CHAT: ChatState = {
   rows: [],
@@ -55,6 +65,14 @@ const EMPTY_CHAT: ChatState = {
   activity: null,
   error: null,
   approvals: [],
+};
+
+/** A span of a file the user pointed at, quoted into the next message. */
+export type FileRef = {
+  path: string;
+  text: string;
+  fromLine: number;
+  toLine: number;
 };
 
 type AppState = {
@@ -76,32 +94,118 @@ type AppState = {
   chats: Record<string, ChatState>;
   /** Unsent composer text per chat. */
   drafts: Record<string, string>;
+  /** Messages typed while a turn was running, sent when it finishes. */
+  pendingSends: Record<string, string[]>;
+  /** The file showing in the right pane, if any. */
+  rightPane: { path: string; text: string } | null;
+  /** Width of the right pane, as a fraction of the window, dragged by the user. */
+  paneWidth: number;
+  setPaneWidth: (width: number) => void;
+  /**
+   * The per-chat notes panel: open per conversation (pinned across restarts),
+   * with the text kept locally so typing does not round-trip to disk per key.
+   */
+  notesOpen: Record<string, boolean>;
+  notes: Record<string, string>;
+  /** Width of the notes panel, as a fraction of the chat area, dragged by the user. */
+  notesWidth: number;
+  setNotesWidth: (width: number) => void;
+  /** Open or close the notes panel for a chat, remembering the choice. */
+  toggleNotes: (conversationId: string) => Promise<void>;
+  loadNotes: (conversationId: string) => Promise<void>;
+  /** Save the notepad's text for a chat (the panel calls this on a debounce). */
+  saveNotes: (conversationId: string, text: string) => Promise<void>;
+  /** Files dropped into each chat, persisted per conversation. */
+  media: Record<string, ConversationMedia[]>;
+  loadMedia: (conversationId: string) => Promise<void>;
+  addMedia: (conversationId: string, path: string) => Promise<void>;
+  removeMedia: (conversationId: string, path: string) => Promise<void>;
+  /** Selections the user pointed at, to be quoted in the next message. */
+  references: FileRef[];
+  /** Pick a file and open it in the right pane. */
+  attachFiles: () => Promise<void>;
+  /** Open a file dropped anywhere in the app, given its path. */
+  openDroppedFile: (path: string) => Promise<void>;
+  closePane: () => void;
+  savePane: (text: string) => Promise<void>;
+  /** Adopt text that changed on disk without writing it back. */
+  setPaneText: (text: string) => void;
+  addReference: (reference: FileRef) => void;
+  clearReferences: () => void;
   /** Working directory and model picked in the composer but not yet sent. */
   cwdOverrides: Record<string, string>;
   modelOverrides: Record<string, string>;
   /** The first message of a new chat, shown while its conversation is created. */
   pendingFirstMessage: ChatTextRow | null;
-  notice: string | null;
+  /**
+   * Transient toasts, newest last. A stack rather than one slot: a model load
+   * and a finished turn can overlap, and the older message used to vanish.
+   */
+  notices: AppNotice[];
   settingsOpen: boolean;
   settingsTab: SettingsTab;
   newAgentOpen: boolean;
   agentSettingsOpen: boolean;
+  /** Conversation ids pinned to the top of the sidebar. */
+  pinned: string[];
+  /**
+   * Tools the user allowed for the rest of this session. Held in memory only:
+   * a restart asks again, which is the safe default for a permission grant.
+   */
+  sessionGrants: string[];
 
   bootstrap: () => Promise<void>;
+  /**
+   * Fill an empty preset list with the built-in presets, once. An empty list is
+   * also what a user gets after deleting them all, so the seed is remembered in
+   * local storage: deleting every preset must not bring them back.
+   */
+  seedPresets: (settings: AppSettings) => Promise<AppSettings>;
   handleEvent: (event: AppEvent) => void;
   refreshAgents: () => Promise<void>;
   refreshModels: (force?: boolean) => Promise<void>;
-  selectAgent: (agentId: string) => Promise<void>;
+  selectAgent: (agentId: string, options?: { persist?: boolean }) => Promise<void>;
   createAgent: (input: { name: string; model?: string }) => Promise<void>;
   updateAgent: (update: AgentUpdate) => Promise<AgentSummary>;
   deleteAgent: () => Promise<void>;
   openChat: (conversationId: string | null) => void;
+  /** The attached local file shown in the in-app viewer, if any. */
+  fileViewer: { path: string; name: string; kind: string } | null;
+  openFileViewer: (file: { path: string; name: string; kind: string }) => void;
+  closeFileViewer: () => void;
+  togglePin: (conversationId: string) => void;
   loadHistory: (conversationId: string, limit?: number) => Promise<void>;
-  send: (text: string) => Promise<void>;
+  /** URLs the app handed the model for the most recent search, so the sources are visible. */
+  lastSources: string[];
+  setLastSources: (urls: string[]) => void;
+  /** The app-side web search for the message being sent, shown as a tool row. */
+  webSearch: { query: string; sources: string[]; done: boolean } | null;
+  setWebSearch: (search: { query: string; sources: string[]; done: boolean } | null) => void;
+  /** How web search is chosen: auto lets the agent decide, the others force it. */
+  searchMode: SearchMode;
+  setSearchMode: (mode: SearchMode) => void;
+  /**
+   * Presets picked in the composer, per conversation (NEW_CHAT for the unsent
+   * one). They shape how the agent works, so they belong to the chat, never to
+   * the app: a preset picked in one chat must not leak into another.
+   */
+  activePresets: Record<string, string[]>;
+  togglePreset: (conversationId: string, name: string) => void;
+  clearPresets: (conversationId: string) => void;
+  turnSpeeds: Record<string, { tokens: number; seconds: number }>;
+  recordTurnSpeed: (conversationId: string, tokens: number, seconds: number) => void;
+  send: (text: string, outbound?: string) => Promise<void>;
   stop: () => void;
   respondApproval: (requestId: string, decision: ApprovalDecision) => void;
+  /** Remember a tool for the rest of the session, and allow this call. */
+  grantTool: (requestId: string, toolName: string) => void;
+  revokeGrants: () => void;
   renameConversation: (conversationId: string, title: string) => Promise<void>;
   archiveConversation: (conversationId: string) => Promise<void>;
+  /** Copy a chat into a new one so it can be taken in another direction. */
+  branchChat: (conversationId: string) => Promise<void>;
+  /** Copy a chat up to and including one message, then open the copy. */
+  branchFrom: (conversationId: string, messageId: string) => Promise<void>;
   saveSettings: (update: SettingsUpdate) => Promise<void>;
   loadProviders: () => Promise<void>;
   connectProvider: (input: {
@@ -120,7 +224,18 @@ type AppState = {
   setCwd: (cwd: string) => void;
   setModel: (handle: string) => void;
   setDraft: (text: string) => void;
-  setNotice: (notice: string | null) => void;
+  setNotice: (message: string | null, kind?: AppNotice["kind"], detail?: string) => void;
+  /**
+   * Post a long-running job's toast and get back the handle to update it:
+   * `update(progress, message?)` while it runs, `finish(...)` to turn it into
+   * the outcome. Removes itself once finished, or after `dismissNotice`.
+   */
+  startNotice: (message: string, detail?: string) => {
+    id: number;
+    update: (progress: number, message?: string) => void;
+    finish: (message: string, kind: AppNotice["kind"], detail?: string) => void;
+  };
+  dismissNotice: (id: number) => void;
   setSettingsOpen: (open: boolean) => void;
   setNewAgentOpen: (open: boolean) => void;
   setAgentSettingsOpen: (open: boolean) => void;
@@ -128,6 +243,37 @@ type AppState = {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** How many toasts stay on screen; older ones fall off the top of the stack. */
+const MAX_NOTICES = 4;
+
+/**
+ * Ids only need to be unique within a session (they key the toast list), so a
+ * counter is enough and two notices in the same millisecond cannot collide the
+ * way Date.now() ids did.
+ */
+let noticeCounter = 0;
+function nextNoticeId(): number {
+  noticeCounter += 1;
+  return noticeCounter;
+}
+
+/**
+ * Append one toast to a list, collapsing a repeat of the same message and tone
+ * into a single entry: a retry loop should not stack five identical errors.
+ */
+function pushNotice(
+  list: AppNotice[],
+  message: string,
+  kind: AppNotice["kind"],
+  detail?: string,
+  progress?: number,
+): AppNotice[] {
+  return [
+    ...list.filter((item) => !(item.message === message && item.kind === kind)),
+    { id: nextNoticeId(), message, kind, detail, progress },
+  ].slice(-MAX_NOTICES);
 }
 
 function patchChat(
@@ -148,6 +294,18 @@ function upsertConversation(
   );
 }
 
+/**
+ * The tools that may change this machine or spend money. Everything else runs
+ * without a prompt: reading a file or sending a message is not a decision that
+ * needs a human, and asking about it trains the user to approve blindly.
+ */
+const CRITICAL_TOOL =
+  /^(Bash|Write|Edit|MultiEdit|NotebookEdit|KillShell|Agent|Task)$|mcp__.*(write|edit|delete|remove|exec|run|shell|kill|move|rename|upload|post|put|patch)/i;
+
+export function isCriticalTool(toolName: string): boolean {
+  return CRITICAL_TOOL.test(toolName);
+}
+
 const CLEARED = {
   agents: [],
   agentsLoaded: false,
@@ -161,25 +319,195 @@ const CLEARED = {
   activeId: null,
   chats: {},
   pendingFirstMessage: null,
+  sessionGrants: [],
 } satisfies Partial<AppState>;
+
+const PINS_KEY = "oss-ui.pins";
+const SPEED_KEY = "oss-ui.turnSpeed";
+
+/** Set once the built-in presets were seeded, so deleting them all sticks. */
+const PRESET_SEED_KEY = "oss-ui.presetsSeeded";
+/** The last model picked anywhere, so a new chat starts on it instead of the agent default. */
+const MODEL_KEY = "oss-ui.model";
+
+/** The last model the user picked, if any. */
+function readLastModel(): string | null {
+  try {
+    return globalThis.localStorage?.getItem(MODEL_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Totals per conversation, so a chat remembers how fast it actually ran. */
+function readTurnSpeeds(): Record<string, { tokens: number; seconds: number }> {  try {
+    const raw = window.localStorage.getItem(SPEED_KEY) ?? "{}";
+    return JSON.parse(raw) as Record<string, { tokens: number; seconds: number }>;
+  } catch {
+    return {};
+  }
+}
+
+/** Chats pinned to the top of the sidebar, newest pin first. */
+function readPinned(): string[] {
+  try {
+    const raw = globalThis.localStorage?.getItem(PINS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePinned(pinned: string[]): void {
+  try {
+    globalThis.localStorage?.setItem(PINS_KEY, JSON.stringify(pinned));
+  } catch {
+    // Nothing pinned is better than a broken store.
+  }
+  // The phone portal orders its conversation switcher from this mirror.
+  try {
+    void window.bridge?.savePinnedChats?.(pinned);
+  } catch {
+    // The portal mirror is optional; localStorage stays the source of truth here.
+  }
+}
+
+// Push the current pins to the main process on startup as well, so the mirror
+// exists before the first pin/unpin of the session.
+if (typeof window !== "undefined") {
+  queueMicrotask(() => writePinned(readPinned()));
+}
+
+const DRAFTS_KEY = "oss-ui.drafts";
+
+/** Unsent composer text per chat (NEW_CHAT included), restored after a restart. */
+function readDrafts(): Record<string, string> {
+  try {
+    const raw = globalThis.localStorage?.getItem(DRAFTS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value === "string" && value) out[key] = value;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeDrafts(drafts: Record<string, string>): void {
+  try {
+    // Empty drafts are dropped so the map does not grow with dead chats.
+    const kept = Object.fromEntries(Object.entries(drafts).filter(([, value]) => value.trim().length > 0));
+    globalThis.localStorage?.setItem(DRAFTS_KEY, JSON.stringify(kept));
+  } catch {
+    // A full or blocked storage just means the draft is not carried across restarts.
+  }
+}
+
+const lastChatKey = (agentId: string) => `oss-ui.lastChat.${agentId}`;
+
+/** How wide the right pane was last left, clamped to what the layout allows. */
+const PANE_WIDTH_KEY = "oss-ui.paneWidth";
+const DEFAULT_PANE_WIDTH = 0.44;
+const MIN_PANE_WIDTH = 0.2;
+const MAX_PANE_WIDTH = 0.75;
+
+const NOTES_WIDTH_KEY = "oss-ui.notesWidth";
+const DEFAULT_NOTES_WIDTH = 0.5;
+const MIN_NOTES_WIDTH = 0.2;
+const MAX_NOTES_WIDTH = 0.8;
+
+function readPaneWidth(): number {
+  try {
+    const raw = Number(globalThis.localStorage?.getItem(PANE_WIDTH_KEY));
+    if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_PANE_WIDTH;
+    return Math.min(MAX_PANE_WIDTH, Math.max(MIN_PANE_WIDTH, raw));
+  } catch {
+    return DEFAULT_PANE_WIDTH;
+  }
+}
+
+function readNotesWidth(): number {
+  try {
+    const raw = Number(globalThis.localStorage?.getItem(NOTES_WIDTH_KEY));
+    if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_NOTES_WIDTH;
+    return Math.min(MAX_NOTES_WIDTH, Math.max(MIN_NOTES_WIDTH, raw));
+  } catch {
+    return DEFAULT_NOTES_WIDTH;
+  }
+}
+
+/** Reopen the conversation that was on screen when the app last closed. */
+function readLastChat(agentId: string): string | null {
+  try {
+    return globalThis.localStorage?.getItem(lastChatKey(agentId)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastChat(agentId: string, conversationId: string): void {
+  try {
+    globalThis.localStorage?.setItem(lastChatKey(agentId), conversationId);
+  } catch {
+    // Private mode or a cleared store: remember nothing rather than fail.
+  }
+}
 
 export const useAppStore = create<AppState>((set, get) => ({
   settings: null,
+  pinned: readPinned(),
   connection: null,
   ...CLEARED,
-  drafts: {},
+  drafts: readDrafts(),
   cwdOverrides: {},
   modelOverrides: {},
-  notice: null,
+  pendingSends: {},
+  fileViewer: null,
+  rightPane: null,
+  paneWidth: readPaneWidth(),
+  notesOpen: {},
+  notes: {},
+  notesWidth: readNotesWidth(),
+  media: {},
+  lastSources: [],
+  turnSpeeds: readTurnSpeeds(),
+  references: [],
+  notices: [],
   settingsOpen: false,
   settingsTab: "connection",
   newAgentOpen: false,
   agentSettingsOpen: false,
 
   bootstrap: async () => {
-    const [settings, connection] = await Promise.all([api.getSettings(), api.getConnection()]);
-    set({ settings });
+    const [loaded, connection, pins] = await Promise.all([
+      api.getSettings(),
+      api.getConnection(),
+      api.getNotesPins(),
+    ]);
+    const settings = await get().seedPresets(loaded);
+    // Pinned notepads reopen with their chat, from the last session's choice.
+    set({ settings, notesOpen: pins.open });
     get().handleEvent({ type: "connection", state: connection });
+  },
+
+  seedPresets: async (settings) => {
+    if ((settings.presets?.length ?? 0) > 0) return settings;
+    try {
+      if (window.localStorage.getItem(PRESET_SEED_KEY)) return settings;
+      window.localStorage.setItem(PRESET_SEED_KEY, "1");
+    } catch {
+      // No storage: seeding still beats an empty menu, it may just repeat.
+    }
+    try {
+      return await api.updateSettings({ presets: DEFAULT_PRESETS });
+    } catch {
+      // A settings write that fails leaves the app usable with no presets.
+      return settings;
+    }
   },
 
   handleEvent: (event) => {
@@ -192,17 +520,25 @@ export const useAppStore = create<AppState>((set, get) => ({
         } else if (event.state.status !== "ready" && previous?.status === "ready") {
           // Agents and conversations belong to the backend that just went away.
           set(CLEARED);
+          // The UI keeps looking usable after the backend dies, so say it out loud.
+          if (event.state.status === "error") {
+            get().setNotice("Lost the connection to the backend", "error", event.state.error);
+          }
         }
         break;
       }
       case "turn.started":
-        set((state) =>
-          patchChat(state, event.conversationId, () => ({
+        set((state) => ({
+          // The search row belongs to the message that was just sent; once its
+          // turn is running the conversation's own rows are the record.
+          webSearch: null,
+          ...patchChat(state, event.conversationId, () => ({
             running: true,
+            startedAt: Date.now(),
             error: null,
             activity: "Starting",
           })),
-        );
+        }));
         break;
       case "turn.rows":
         set((state) =>
@@ -225,28 +561,109 @@ export const useAppStore = create<AppState>((set, get) => ({
           patchChat(state, event.conversationId, () => ({ activity: event.activity })),
         );
         break;
-      case "turn.finished":
+      case "turn.finished": {
+        // Measure the turn before startedAt is cleared: the average rate pinned in
+        // the chat is what tells him whether a model is worth using.
+        const chat = get().chats[event.conversationId];
+        let finishedTurn: ChatState["lastTurn"];
+        if (chat?.startedAt) {
+          const seconds = (Date.now() - chat.startedAt) / 1000;
+          let chars = 0;
+          let tools = 0;
+          for (let index = chat.rows.length - 1; index >= 0; index -= 1) {
+            const row = chat.rows[index];
+            if (!row) continue;
+            if (row.kind === "user") break;
+            if (row.kind === "tool_call") {
+              tools += 1;
+              chars += row.result?.content.length ?? 0;
+            } else if (row.kind !== "compaction") {
+              chars += row.text.length;
+            }
+          }
+          if (seconds > 1 && chars > 0) {
+            const tokens = Math.ceil(chars / 4);
+            finishedTurn = { tokens, seconds: Math.round(seconds), tools };
+            get().recordTurnSpeed(event.conversationId, tokens, seconds);
+          }
+        }
         set((state) =>
           patchChat(state, event.conversationId, () => ({
             running: false,
+            startedAt: undefined,
+            lastTurn: finishedTurn ?? chat?.lastTurn,
             activity: null,
             approvals: [],
+            // The search row belongs to the turn that is now over: leaving it
+            // behind made a search look like a message in the chat history.
+            webSearch: null,
             error: event.error ?? null,
           })),
         );
         // The agent may have rewritten its memory during the turn.
         if (get().view === "memory") void get().loadMemory();
+        // A turn that ends in another chat is otherwise invisible: the sidebar only
+        // shows a timestamp, so a background answer would sit unread.
+        if (get().activeId !== event.conversationId) {
+          const title = get().conversations.find((item) => item.id === event.conversationId)?.title;
+          get().setNotice(
+            event.error ? "A background turn failed" : "A background turn finished",
+            event.error ? "error" : "done",
+            [title, event.error].filter(Boolean).join(" · ") || "another chat",
+          );
+        } else if (event.error) {
+          // In the chat on screen the transcript shows the failure, but the
+          // toast still carries the reason after the inline row scrolls away.
+          get().setNotice("The turn failed", "error", event.error);
+        }
+        // A message typed while the turn was running goes out now.
+        {
+          const queued = get().pendingSends[event.conversationId] ?? [];
+          const [next, ...rest] = queued;
+          if (next) {
+            set((state) => ({
+              pendingSends: { ...state.pendingSends, [event.conversationId]: rest },
+            }));
+            if (get().activeId === event.conversationId) void get().send(next);
+          }
+        }
         break;
-      case "approval.requested":
+      }
+      case "approval.requested": {
+        const request = event.request;
+        const isQuestion = request.toolName === "AskUserQuestion";
+        // Resolution order: a saved answer, then the critical-tool default, then
+        // a session grant. Questions always surface; a permission is not an answer.
+        const saved = get().settings?.toolPolicies?.[request.toolName];
+        const policy = isQuestion
+          ? "ask"
+          : (saved ?? (isCriticalTool(request.toolName) ? "ask" : "allow"));
+        if (policy === "allow") {
+          void api.respondApproval(event.conversationId, request.requestId, { behavior: "allow" });
+          break;
+        }
+        if (policy === "deny") {
+          void api.respondApproval(event.conversationId, request.requestId, {
+            behavior: "deny",
+            message: `Blocked by your saved permission for ${request.toolName}.`,
+          });
+          break;
+        }
+        // A tool granted for this session also answers itself.
+        if (!isQuestion && get().sessionGrants.includes(request.toolName)) {
+          void api.respondApproval(event.conversationId, request.requestId, { behavior: "allow" });
+          break;
+        }
         set((state) =>
           patchChat(state, event.conversationId, (chat) => ({
             approvals: [
-              ...chat.approvals.filter((item) => item.requestId !== event.request.requestId),
-              event.request,
+              ...chat.approvals.filter((item) => item.requestId !== request.requestId),
+              request,
             ],
           })),
         );
         break;
+      }
       case "approval.resolved":
         set((state) =>
           patchChat(state, event.conversationId, (chat) => ({
@@ -256,13 +673,84 @@ export const useAppStore = create<AppState>((set, get) => ({
         break;
       case "conversation.updated":
         if (event.conversation.agentId !== get().agentId) break;
+        // Follow the conversation as it changes so a restart lands on the right one.
+        if (get().activeId === event.conversation.id) {
+          writeLastChat(event.conversation.agentId, event.conversation.id);
+        }
         set((state) => ({
           conversations: upsertConversation(state.conversations, event.conversation),
         }));
         break;
+      case "portal.sent": {
+        // The phone's message itself: a desktop send draws this bubble from the
+        // composer before sending, a phone send has to be added here or the
+        // latest message stays missing from the transcript until a reload.
+        const row = optimisticUserRow(event.text, event.otid);
+        set((state) =>
+          patchChat(state, event.conversationId, (chat) => ({
+            rows: upsertRows(chat.rows, [row]),
+          })),
+        );
+        break;
+      }
+      case "portal.open": {
+        // The phone portal started or finished a turn: refresh the sidebar, and
+        // either open that chat or, when it is already on screen, pull its
+        // transcript again so the phone's messages and tool work show up here.
+        const agentId = get().agentId;
+        const conversationId = event.conversationId;
+        if (!agentId || !conversationId) break;
+        const show = () => {
+          const current = get().activeId;
+          const drafting = (get().drafts[current ?? NEW_CHAT] ?? "").trim().length > 0;
+          if (current === conversationId) void get().loadHistory(conversationId);
+          // Never yank the user off a chat they are in the middle of writing in.
+          else if (!drafting) get().openChat(conversationId);
+        };
+        void api
+          .listConversations(agentId)
+          .then((conversations) => {
+            set({ conversations, conversationsLoaded: true });
+            show();
+          })
+          .catch(show);
+        break;
+      }
+      case "models.changed":
+        // A llama-server finished loading (or went away) after the harness had
+        // already discovered models, so its catalog is stale until rediscovered.
+        void get().refreshModels(true);
+        break;
+      case "notice": {
+        // Main-process jobs (the startup model load) reuse the same toast. The
+        // sender keeps one fixed id per job, so a repeated progress event has to
+        // update its toast in place while a changed message re-arms the timer.
+        const { notice } = event;
+        set((state) => {
+          const existing = state.notices.find((item) => item.id === notice.id);
+          // Same message: refresh the progress text, keep the id and its timer.
+          if (existing && existing.message === notice.message && existing.kind === notice.kind) {
+            return {
+              notices: state.notices.map((item) =>
+                item.id === notice.id
+                  ? { ...item, detail: notice.detail, progress: notice.progress }
+                  : item,
+              ),
+            };
+          }
+          // New message or outcome: a fresh id, so the timer and chime re-arm.
+          return {
+            notices: [
+              ...state.notices.filter((item) => item.id !== notice.id),
+              { ...notice, id: nextNoticeId() },
+            ].slice(-MAX_NOTICES),
+          };
+        });
+        break;
+      }
       case "menu":
         if (event.command === "new-chat") get().openChat(null);
-        else get().openSettings("connection");
+        else if (event.command === "settings") get().openSettings("connection");
         break;
     }
   },
@@ -275,9 +763,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       const connection = get().connection;
       if (connection?.status === "ready" && connection.providers) void get().loadProviders();
 
-      const agentId =
-        agents.find((agent) => agent.id === settings.agentId)?.id ?? agents[0]?.id ?? null;
-      if (agentId) await get().selectAgent(agentId);
+      const stored = agents.find((agent) => agent.id === settings.agentId)?.id;
+      const agentId = stored ?? agents[0]?.id ?? null;
+      if (agentId) await get().selectAgent(agentId, { persist: Boolean(stored) });
       else {
         set({
           agentId: null,
@@ -289,7 +777,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         });
       }
     } catch (error) {
-      set({ agentsLoaded: true, notice: errorMessage(error) });
+      set({ agentsLoaded: true, notices: pushNotice([], errorMessage(error), "error") });
     }
   },
 
@@ -309,7 +797,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  selectAgent: async (agentId) => {
+  selectAgent: async (agentId, options) => {
     set({
       agentId,
       conversations: [],
@@ -319,16 +807,29 @@ export const useAppStore = create<AppState>((set, get) => ({
       view: "chat",
       memory: null,
     });
-    void api
-      .updateSettings({ agentId })
-      .then((settings) => set({ settings }))
-      .catch(() => undefined);
+    // Only a real choice is remembered. An automatic fallback still shows the agent
+    // it picked, but must not overwrite the user's preference.
+    if (options?.persist !== false) {
+      void api
+        .updateSettings({ agentId })
+        .then((settings) => set({ settings }))
+        .catch(() => undefined);
+    }
     try {
       const conversations = await api.listConversations(agentId);
-      if (get().agentId === agentId) set({ conversations, conversationsLoaded: true });
+      if (get().agentId === agentId) {
+        set({ conversations, conversationsLoaded: true });
+        const last = readLastChat(agentId);
+        if (last && last !== NEW_CHAT && !get().activeId && conversations.some((item) => item.id === last)) {
+          get().openChat(last);
+        }
+      }
     } catch (error) {
       if (get().agentId === agentId) {
-        set({ conversationsLoaded: true, notice: errorMessage(error) });
+        set({
+          conversationsLoaded: true,
+          notices: pushNotice(get().notices, errorMessage(error), "error"),
+        });
       }
     }
   },
@@ -359,9 +860,27 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().refreshAgents();
   },
 
+  togglePin: (conversationId) => {
+    const current = get().pinned;
+    const next = current.includes(conversationId)
+      ? current.filter((id) => id !== conversationId)
+      : [conversationId, ...current];
+    set({ pinned: next });
+    writePinned(next);
+  },
+
+  openFileViewer: (file) => set({ fileViewer: file }),
+  closeFileViewer: () => set({ fileViewer: null }),
+
   openChat: (conversationId) => {
-    set({ activeId: conversationId, view: "chat" });
+    // The file pane belongs to the chat that was open, not to the next one.
+    set({ activeId: conversationId, view: "chat", rightPane: null, fileViewer: null });
+    const agentId = get().agentId;
+    // Remember the unsent new chat as its own destination too (NEW_CHAT), so a
+    // restart lands on it instead of jumping to an older conversation.
+    if (agentId) writeLastChat(agentId, conversationId ?? NEW_CHAT);
     if (!conversationId) return;
+    void get().loadMedia(conversationId);
     const chat = get().chats[conversationId];
     if (!chat?.loaded && !chat?.loading) void get().loadHistory(conversationId);
   },
@@ -393,20 +912,49 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  send: async (rawText) => {
+  send: async (rawText, outboundText) => {
     const text = rawText.trim();
     const state = get();
     const { agentId, activeId } = state;
     if (!text || !agentId) return;
     const key = activeId ?? NEW_CHAT;
-    if (activeId ? state.chats[activeId]?.running : state.pendingFirstMessage) return;
-
+    // Presets shape this turn and the ones after it, so they are appended here
+    // rather than pasted into the draft: the bubble keeps the user's words, and
+    // the transcript strips the block on reload. Applied after the search
+    // wrapper so a preset also governs a grounded answer.
+    const selected = (state.activePresets[key] ?? [])
+      .map((name) => state.settings?.presets?.find((preset) => preset.name === name))
+      .filter((preset) => preset !== undefined);
+    const block = presetBlock(selected);
+    // The bubble shows what was typed; the agent can be given a grounded version.
+    const styled = withStyle((outboundText ?? text).trim());
+    const payload = block ? `${styled}\n\n${block}` : styled;
+    const busy = activeId
+      ? (state.chats[activeId]?.running ?? false)
+      : state.pendingFirstMessage !== null;
+    if (busy) {
+      // Queue instead of dropping it: the turn keeps running, and the queued text
+      // goes out the moment it finishes.
+      set((current) => {
+        const drafts = { ...current.drafts };
+        delete drafts[key];
+        return {
+          drafts,
+          pendingSends: {
+            ...current.pendingSends,
+            [key]: [...(current.pendingSends[key] ?? []), text],
+          },
+        };
+      });
+      return;
+    }
     const otid = crypto.randomUUID();
     const userRow = optimisticUserRow(text, otid);
     const cwd = selectCwd(state, key);
+    // Read before the composer is cleared: the override is what this message
+    // carries, and clearing it would hide which model the user picked.
     const pickedModel = state.modelOverrides[key];
     const currentModel = state.conversations.find((item) => item.id === activeId)?.model;
-    const model = pickedModel && pickedModel !== currentModel ? pickedModel : undefined;
 
     const clearComposer = (id: string) => (current: AppState) => {
       const drafts = { ...current.drafts };
@@ -433,14 +981,43 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     try {
+      // A local server can come up after the app did (llama-server spends minutes
+      // loading weights before it listens), and the harness only learns its models
+      // at discovery time. Sending to a model that is missing from the list fails
+      // the turn with "Unknown model", so rediscover once before sending. This
+      // runs after the bubble is placed so the message never waits on a probe.
+      const chosen = selectModel(get(), key);
+      if (chosen && isLocalProvider(chosen) && !sameModelListed(chosen, get().models)) {
+        await get().refreshModels(true);
+      }
+      // The override can be spelled with a provider alias the harness does not
+      // use ("llama-cpp" vs "llama.cpp") or be a bare served id, so it goes out
+      // as a handle the harness can resolve.
+      const model =
+        pickedModel && pickedModel !== currentModel
+          ? catalogHandle(serverModelHandle(pickedModel, get().models), get().models)
+          : undefined;
+
+      // Selections the user pointed at ride along with the message, quoted and
+      // pinned to their file, so "change this" has a referent.
+      const references = get().references;
+      const quoted = references
+        .map(
+          (reference) =>
+            `Reference: ${reference.path} lines ${reference.fromLine}-${reference.toLine}\n"""\n${reference.text}\n"""`,
+        )
+        .join("\n\n");
+      const outbound = quoted ? `${quoted}\n\n${payload}` : payload;
+
       const conversation = await api.sendMessage({
         agentId,
         conversationId: activeId,
-        text,
+        text: outbound,
         otid,
         cwd,
         ...(model ? { model } : {}),
       });
+      if (quoted) set({ references: [] });
       set((current) => ({
         conversations: upsertConversation(current.conversations, {
           ...conversation,
@@ -460,13 +1037,25 @@ export const useAppStore = create<AppState>((set, get) => ({
                 current.pendingFirstMessage === userRow && current.activeId === null
                   ? conversation.id
                   : current.activeId,
+              // The presets picked before the chat existed follow it in, so the
+              // chips stay on screen and the next message keeps their effect.
+              activePresets: (() => {
+                const carried = current.activePresets[NEW_CHAT];
+                const activePresets = { ...current.activePresets };
+                delete activePresets[NEW_CHAT];
+                if (carried && carried.length > 0) activePresets[conversation.id] = carried;
+                return activePresets;
+              })(),
             }),
       }));
+      // A first message creates the conversation, so this is the first moment its
+      // id exists. Without recording it here, a restart could not reopen it.
+      if (!activeId && get().agentId === agentId) writeLastChat(agentId, conversation.id);
     } catch (error) {
       // Nothing was sent: put the message back in the composer.
       set((current) => ({
         drafts: { ...current.drafts, [key]: current.drafts[key] || text },
-        notice: errorMessage(error),
+        notices: pushNotice(current.notices, errorMessage(error), "error"),
         ...(activeId
           ? patchChat(current, activeId, (chat) => ({
               rows: chat.rows.filter((row) => rowIdentity(row) !== rowIdentity(userRow)),
@@ -494,6 +1083,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     void api.respondApproval(activeId, requestId, decision);
   },
 
+  grantTool: (requestId, toolName) => {
+    set((state) => ({
+      sessionGrants: state.sessionGrants.includes(toolName)
+        ? state.sessionGrants
+        : [...state.sessionGrants, toolName],
+    }));
+    get().respondApproval(requestId, { behavior: "allow" });
+  },
+
+  revokeGrants: () => set({ sessionGrants: [] }),
+
   renameConversation: async (conversationId, title) => {
     try {
       const conversation = await api.renameConversation(conversationId, title);
@@ -503,7 +1103,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ),
       }));
     } catch (error) {
-      set({ notice: errorMessage(error) });
+      set({ notices: pushNotice(get().notices, errorMessage(error), "error") });
     }
   },
 
@@ -520,8 +1120,203 @@ export const useAppStore = create<AppState>((set, get) => ({
         };
       });
     } catch (error) {
-      set({ notice: errorMessage(error) });
+      set({ notices: pushNotice(get().notices, errorMessage(error), "error") });
     }
+  },
+
+  branchChat: async (conversationId) => {
+    try {
+      const conversation = await api.forkConversation(conversationId);
+      set((state) => ({
+        conversations: upsertConversation(state.conversations, conversation),
+      }));
+      get().openChat(conversation.id);
+    } catch (error) {
+      set({ notices: pushNotice(get().notices, errorMessage(error), "error") });
+    }
+  },
+
+  branchFrom: async (conversationId, messageId) => {
+    try {
+      const conversation = await api.forkConversation(conversationId, messageId);
+      set((state) => ({
+        conversations: upsertConversation(state.conversations, conversation),
+      }));
+      get().openChat(conversation.id);
+    } catch (error) {
+      set({ notices: pushNotice(get().notices, errorMessage(error), "error") });
+    }
+  },
+
+  attachFiles: async () => {
+    const paths = await api.pickFiles();
+    const first = paths[0];
+    if (!first) return;
+    await get().openDroppedFile(first);
+    const { activeId } = get();
+    if (activeId) await get().addMedia(activeId, first);
+  },
+
+  openDroppedFile: async (path) => {
+    const read = await api.readTextFile(path);
+    if (!read.ok) {
+      set({
+        notices: pushNotice(get().notices, read.error ?? "could not read that file", "error"),
+      });
+      return;
+    }
+    set({ rightPane: { path, text: read.text } });
+  },
+
+  closePane: () => set({ rightPane: null }),
+
+  setPaneWidth: (width) => {
+    const clamped = Math.min(MAX_PANE_WIDTH, Math.max(MIN_PANE_WIDTH, width));
+    set({ paneWidth: clamped });
+    try {
+      globalThis.localStorage?.setItem(PANE_WIDTH_KEY, String(clamped));
+    } catch {
+      // The width still applies for this session.
+    }
+  },
+
+  setNotesWidth: (width) => {
+    const clamped = Math.min(MAX_NOTES_WIDTH, Math.max(MIN_NOTES_WIDTH, width));
+    set({ notesWidth: clamped });
+    try {
+      globalThis.localStorage?.setItem(NOTES_WIDTH_KEY, String(clamped));
+    } catch {
+      // The width still applies for this session.
+    }
+  },
+
+  toggleNotes: async (conversationId) => {
+    const open = !get().notesOpen[conversationId];
+    set((state) => ({ notesOpen: { ...state.notesOpen, [conversationId]: open } }));
+    // Opening reads the file the first time, so the panel is never blank over notes.
+    if (open) await get().loadNotes(conversationId);
+    // Persist the choice, but keep the panels other chats already have open:
+    // the stored pins only know what was saved, not this session's toggles.
+    const pins = await api.setNotesPinned(conversationId, open);
+    set((state) => ({ notesOpen: { ...pins.open, ...state.notesOpen, [conversationId]: open } }));
+  },
+
+  loadNotes: async (conversationId) => {
+    if (!conversationId || get().notes[conversationId] !== undefined) return;
+    const text = await api.getNotes(conversationId);
+    set((state) => ({ notes: { ...state.notes, [conversationId]: text } }));
+  },
+
+  saveNotes: async (conversationId, text) => {
+    set((state) => ({ notes: { ...state.notes, [conversationId]: text } }));
+    const result = await api.setNotes(conversationId, text);
+    if (!result.ok) {
+      set((state) => ({
+        notices: pushNotice(state.notices, result.error ?? "could not save notes", "error"),
+      }));
+    }
+  },
+
+  loadMedia: async (conversationId) => {
+    if (!conversationId || get().media[conversationId]) return;
+    const list = await api.getConversationMedia(conversationId);
+    set((state) => ({ media: { ...state.media, [conversationId]: list } }));
+  },
+
+  addMedia: async (conversationId, path) => {
+    const imported = await api.importMedia(path);
+    if (!imported.ok || !imported.path) {
+      set({
+        notices: pushNotice(
+          get().notices,
+          imported.error ?? "could not copy that file",
+          "error",
+        ),
+      });
+      return;
+    }
+    const list = await api.addConversationMedia(conversationId, imported.path);
+    set((state) => ({ media: { ...state.media, [conversationId]: list } }));
+  },
+
+  removeMedia: async (conversationId, path) => {
+    const list = await api.removeConversationMedia(conversationId, path);
+    set((state) => ({
+      media: { ...state.media, [conversationId]: list },
+      // The open pane shows the file that was just removed.
+      rightPane: state.rightPane?.path === path ? null : state.rightPane,
+    }));
+  },
+
+  setPaneText: (text) => {
+    const pane = get().rightPane;
+    if (!pane) return;
+    set({ rightPane: { path: pane.path, text } });
+  },
+
+  savePane: async (text) => {
+    const pane = get().rightPane;
+    if (!pane?.path) return;
+    const result = await api.writeTextFile(pane.path, text);
+    set({
+      rightPane: { path: pane.path, text },
+      notices: result.ok
+        ? pushNotice(get().notices, "Saved", "done", pane.path)
+        : pushNotice(get().notices, result.error ?? "could not save", "error"),
+    });
+  },
+
+  addReference: (reference) =>
+    set((state) => ({ references: [...state.references, reference] })),
+
+  clearReferences: () => set({ references: [] }),
+
+  setLastSources: (urls) => set({ lastSources: urls }),
+  webSearch: null,
+  setWebSearch: (search) => set({ webSearch: search }),
+  searchMode: "auto",
+  setSearchMode: (mode) => set({ searchMode: mode }),
+
+  activePresets: {},
+  togglePreset: (conversationId, name) =>
+    set((state) => {
+      const current = state.activePresets[conversationId] ?? [];
+      const next = current.includes(name)
+        ? current.filter((item) => item !== name)
+        : [...current, name];
+      const activePresets = { ...state.activePresets };
+      if (next.length === 0) delete activePresets[conversationId];
+      else activePresets[conversationId] = next;
+      return { activePresets };
+    }),
+  clearPresets: (conversationId) =>
+    set((state) => {
+      const activePresets = { ...state.activePresets };
+      delete activePresets[conversationId];
+      return { activePresets };
+    }),
+
+  recordTurnSpeed: (conversationId, tokens, seconds) => {
+    set((state) => {
+      // Also keyed by model, not just by chat: the cookbook lists models, and a
+      // speed measured in one conversation is the same model's speed everywhere.
+      const model = state.modelOverrides[conversationId ?? NEW_CHAT] ?? readLastModel();
+      if (model) addModelSpeed(model, tokens, seconds);
+      const previous = state.turnSpeeds[conversationId] ?? { tokens: 0, seconds: 0 };
+      const next = {
+        ...state.turnSpeeds,
+        [conversationId]: {
+          tokens: previous.tokens + tokens,
+          seconds: previous.seconds + seconds,
+        },
+      };
+      try {
+        window.localStorage.setItem(SPEED_KEY, JSON.stringify(next));
+      } catch {
+        // Storage is best effort; the live number still shows.
+      }
+      return { turnSpeeds: next };
+    });
   },
 
   saveSettings: async (update) => {
@@ -532,7 +1327,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       set({ providers: await api.listProviders() });
     } catch (error) {
-      set({ notice: errorMessage(error) });
+      set({ notices: pushNotice(get().notices, errorMessage(error), "error") });
     }
   },
 
@@ -604,15 +1399,77 @@ export const useAppStore = create<AppState>((set, get) => ({
       cwdOverrides: { ...state.cwdOverrides, [state.activeId ?? NEW_CHAT]: cwd },
     })),
 
-  setModel: (handle) =>
+  setModel: (handle) => {
+    try {
+      globalThis.localStorage?.setItem(MODEL_KEY, handle);
+    } catch {
+      // Storage is best effort; the in-memory override still applies.
+    }
     set((state) => ({
       modelOverrides: { ...state.modelOverrides, [state.activeId ?? NEW_CHAT]: handle },
-    })),
+    }));
+    // Remember it in settings too: the picker lists it while nothing serves it,
+    // and the app brings llama-server back up with it on the next launch.
+    void get().saveSettings({ lastModel: handle }).catch(() => undefined);
+  },
 
   setDraft: (text) =>
     set((state) => ({ drafts: { ...state.drafts, [state.activeId ?? NEW_CHAT]: text } })),
 
-  setNotice: (notice) => set({ notice }),
+  // A repeated message replaces its predecessor instead of stacking three
+  // identical "unloading..." toasts; the new id re-arms its timer and chime.
+  setNotice: (message, kind = "info", detail) =>
+    set((state) => ({
+      notices:
+        message === null ? [] : pushNotice(state.notices, message, kind, detail),
+    })),
+
+  startNotice: (message, detail) => {
+    const id = nextNoticeId();
+    const patch = (update: (notice: AppNotice) => AppNotice) =>
+      set((state) => ({
+        notices: state.notices.map((notice) => (notice.id === id ? update(notice) : notice)),
+      }));
+    set((state) => ({
+      notices: [
+        ...state.notices,
+        { id, message, kind: "progress" as const, detail, progress: 0 },
+      ].slice(-MAX_NOTICES),
+    }));
+    // A progress toast never expires on its own, so a caller that forgets to
+    // finish (or a promise that never settles) would pin it forever. The
+    // underlying operations already time out on their own; this is the backstop
+    // that keeps the toast from outliving them.
+    const deadline = window.setTimeout(() => {
+      dismiss(id);
+    }, 15 * 60_000);
+    const dismiss = (noticeId: number) => {
+      window.clearTimeout(deadline);
+      get().dismissNotice(noticeId);
+    };
+    return {
+      id,
+      update: (progress, nextMessage) =>
+        patch((notice) => ({
+          ...notice,
+          progress: Math.min(1, Math.max(0, progress)),
+          ...(nextMessage ? { message: nextMessage } : {}),
+        })),
+      finish: (finalMessage, kind, finalDetail) => {
+        window.clearTimeout(deadline);
+        patch((notice) => ({
+          ...notice,
+          message: finalMessage,
+          kind,
+          progress: undefined,
+          detail: finalDetail ?? notice.detail,
+        }));
+      },
+    };
+  },
+
+  dismissNotice: (id) =>
+    set((state) => ({ notices: state.notices.filter((notice) => notice.id !== id) })),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setNewAgentOpen: (newAgentOpen) => set({ newAgentOpen }),
   setAgentSettingsOpen: (agentSettingsOpen) => set({ agentSettingsOpen }),
@@ -622,7 +1479,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
 type Selectable = Pick<
   AppState,
-  "settings" | "conversations" | "cwdOverrides" | "modelOverrides" | "agents" | "agentId"
+  "settings" | "conversations" | "cwdOverrides" | "modelOverrides" | "agents" | "agentId" | "models"
 >;
 
 /** Working directory the next message in a chat will run in. */
@@ -638,12 +1495,96 @@ export function selectCwd(state: Selectable, key: string): string {
 
 /** Model the next message in a chat will use. */
 export function selectModel(state: Selectable, key: string): string | null {
-  return (
+  const chosen =
     state.modelOverrides[key] ??
     state.conversations.find((item) => item.id === key)?.model ??
+    // A brand-new chat has neither an override nor a conversation, so it falls
+    // back to the last model picked anywhere rather than the agent default.
+    (key === NEW_CHAT ? resolveRememberedModel(readLastModel(), state.models) : null) ??
     state.agents.find((agent) => agent.id === state.agentId)?.model ??
-    null
-  );
+    null;
+  if (!chosen) return null;
+  const addressable = serverModelHandle(chosen, state.models);
+  // A bare served id has no provider, so the catalog cannot respell it; it
+  // already carries the provider prefix at this point.
+  return addressable.includes("/") ? catalogHandle(addressable, state.models) : addressable;
 }
+
+/** Provider names that address the same local server under different spellings. */
+const PROVIDER_ALIASES: Record<string, string> = { "llama.cpp": "llama-cpp" };
+
+/** Providers whose served models can appear or vanish while the app runs. */
+const LOCAL_PROVIDERS = new Set(["llama-cpp", "ollama", "lmstudio"]);
+
+/**
+ * Handle for a model the local server serves under a bare id (llama-server
+ * reports its id with no provider). The harness resolves handles by provider,
+ * so a bare id fails the send with "Model not found"; the provider prefix is
+ * what makes it addressable, in the spelling the catalog uses when it knows it.
+ */
+export function serverModelHandle(name: string, models: ModelOption[] | undefined): string {
+  if (!name || name.includes("/")) return name;
+  const known = models?.find((option) => {
+    const [provider, model] = providerKey(option.handle);
+    return provider === "llama-cpp" && model === name;
+  });
+  return known?.handle ?? `llama.cpp/${name}`;
+}
+
+function providerKey(handle: string): [string, string] {
+  const slash = handle.indexOf("/");
+  if (slash < 0) return ["", handle];
+  const provider = handle.slice(0, slash);
+  return [PROVIDER_ALIASES[provider] ?? provider, handle.slice(slash + 1)];
+}
+
+/** Whether the handle addresses a model served by a local server. */
+function isLocalProvider(handle: string): boolean {
+  return LOCAL_PROVIDERS.has(providerKey(handle)[0]);
+}
+
+/** Whether the catalog already lists the handle under any provider spelling. */
+function sameModelListed(handle: string, models: ModelOption[]): boolean {
+  const [provider, name] = providerKey(handle);
+  return models.some((option) => {
+    const [otherProvider, otherName] = providerKey(option.handle);
+    return otherProvider === provider && otherName === name;
+  });
+}
+
+/**
+ * The spelling the harness catalog uses for a handle. The app's own model list
+ * calls the provider "llama-cpp" while the harness calls it "llama.cpp", and a
+ * handle the harness does not know fails the send with "Unknown model". Matching
+ * by provider and model name keeps whichever spelling the catalog chose.
+ */
+function catalogHandle(handle: string, models: ModelOption[] | undefined): string {
+  if (!models || models.some((option) => option.handle === handle)) return handle;
+  const [provider, name] = providerKey(handle);
+  return models.find((option) => {
+    const [otherProvider, otherName] = providerKey(option.handle);
+    return otherProvider === provider && otherName === name;
+  })?.handle ?? handle;
+}
+
+/**
+ * The last pick may have been stored as a bare file name while the server
+ * reports the GGUF's full path as its id (or the other way round). The harness
+ * only accepts the id, so a leftover short name is swapped for the installed
+ * entry that serves that file. Anything unmatched is kept as it was.
+ */
+function resolveRememberedModel(handle: string | null, models: ModelOption[] | undefined): string | null {
+  if (!handle || !models) return handle;
+  if (models.some((model) => model.handle === handle)) return handle;
+  const fileName = (name: string) => name.split(/[\\/]/).pop() ?? name;
+  const file = fileName(handle);
+  return models.find((model) => fileName(model.handle) === file)?.handle ?? handle;
+}
+
+// Unsent composer text is written on every change so a restart (or a crash)
+// puts the draft straight back into the box of the chat it was typed in.
+useAppStore.subscribe((state, previous) => {
+  if (state.drafts !== previous.drafts) writeDrafts(state.drafts);
+});
 
 export { EMPTY_CHAT };

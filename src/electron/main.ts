@@ -6,18 +6,308 @@ import {
   shell,
   type MenuItemConstructorOptions,
 } from "electron";
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { broadcast, registerIpc } from "./ipc.js";
-import { disconnect, initRuntime } from "./libs/runtime.js";
+import { getLoadedModels, listInstalledModels, loadModel, resolveGgufPath, unloadModel } from "./libs/fit.js";
+import { getSettings, updateSettings } from "./libs/settings.js";
+import { disconnect, initRuntime, sendMessage, stopTurn } from "./libs/runtime.js";
+import { registerLocalSendHandler, startPortalBridge, type PortalBridge } from "./libs/portal-bridge.js";
+import { duckduckgoBrowserSearch, googleBrowserSearch } from "./libs/browserSearch.js";
 import type { AppEvent } from "./types.js";
 import { DEV_URL, getIconPath, getPreloadPath, getUIPath, isAppUrl, isDev } from "./util.js";
 
 const isMac = process.platform === "darwin";
 const QUIT_TIMEOUT_MS = 3_000;
+// Unloading is part of quitting, so it gets its own budget: a llama-server needs
+// a shutdown request plus a few seconds to release the VRAM, and that must not
+// be cut off by the shorter timeout that stops turns.
+const UNLOAD_TIMEOUT_MS = 15_000;
+
+/**
+ * Free the model weights held by this app's runtime (Ollama and any served
+ * llama-server) before the process exits. Best effort: a model that is already
+ * gone, or a server that does not answer, must never block quitting.
+ */
+async function unloadLoadedModels(): Promise<void> {
+  try {
+    const report = await getLoadedModels();
+    await Promise.all(report.models.map((model) => unloadModel(model.name).catch(() => undefined)));
+  } catch {
+    // Nothing loaded, or the probe failed: quitting proceeds either way.
+  }
+}
+
+/**
+ * The id a llama-server on `port` serves the GGUF at `path` by. /props names
+ * the file it was started with, and /v1/models gives the id the harness can
+ * address; matching on the file guards against another server on the port.
+ */
+async function servedIdFor(path: string, port: number): Promise<string | null> {
+  try {
+    const props = (await fetch(`http://127.0.0.1:${port}/props`, {
+      signal: AbortSignal.timeout(2_000),
+    }).then((reply) => (reply.ok ? reply.json() : null))) as { model_path?: string } | null;
+    const served = props?.model_path?.split(/[\\/]/).pop();
+    if (!served || served !== path.split(/[\\/]/).pop()) return null;
+    const body = (await fetch(`http://127.0.0.1:${port}/v1/models`, {
+      signal: AbortSignal.timeout(2_000),
+    }).then((reply) => (reply.ok ? reply.json() : null))) as { data?: Array<{ id?: string }> } | null;
+    return body?.data?.[0]?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Bring back the model picked last, so opening the app means the model is
+ * there. A model already served anywhere (another app, an earlier instance)
+ * is left alone: loadModel checks that itself. Failures are not fatal, the
+ * picker can still load one by hand, but they are logged with the reason.
+ */
+async function restoreLastModel(): Promise<void> {
+  const settings = getSettings();
+  const remembered = settings.lastModel;
+  // Nothing picked yet: fall back to the largest GGUF on disk, so the first
+  // launch still comes up with something usable instead of an empty server.
+  const installed = await listInstalledModels();
+  const handle =
+    remembered ||
+    installed
+      .filter((model) => model.source === "server" && model.path)
+      .sort((a, b) => b.sizeGb - a.sizeGb)[0]?.path ||
+    "";
+  // A remembered handle can be a bare file name (what a served model is
+  // addressed by) while loadModel needs the path to start a server from. The
+  // installed list knows which file that name belongs to; when it does not,
+  // the disk scan does, tolerating a shard suffix or alias drift.
+  const path =
+    handle && !handle.startsWith("ollama/") && !existsSync(handle)
+      ? (installed.find((model) => model.source === "server" && model.name === handle)?.path ??
+        resolveGgufPath(handle) ??
+        handle)
+      : handle;
+  if (!path) return;
+  // The port restore loads into; LLAMA_SERVER_PORTS is the same list loadModel
+  // walks, and the first entry is where a new server starts.
+  const port = (process.env.OSS_UI_LLAMA_PORTS ?? "8099,8080").split(",").map(Number)[0] ?? 8099;
+  // A model already resident (the server outlived the app, or another app
+  // serves it) is not reloaded: reloading the same 14 GB is the 150-second
+  // wait. The served id is what the harness can address, so that is what gets
+  // remembered - the file name alone fails the first send with "Unknown model".
+  const resident = (await getLoadedModels()).models.find(
+    (model) => model.file === (path.split(/[\\/]/).pop() ?? path) && model.port,
+  );
+  if (resident?.port) {
+    // The id the port actually serves, not just the name it was listed under.
+    const id = (await servedIdFor(path, resident.port)) ?? resident.name;
+    if (settings.lastModel !== id) void updateSettings({ lastModel: id });
+    broadcast({ type: "models.changed" });
+    return;
+  }
+  // A served GGUF is addressed by the server's own model id, never by a made-up
+  // "llama.cpp/<path>" handle: the harness has no such provider and rejects it.
+  // The load can take minutes, and at launch nothing else is on screen yet, so
+  // it is announced as a progressing toast instead of happening silently.
+  const name = path.split(/[\\/]/).pop() ?? path;
+  const started = Date.now();
+  const elapsed = () => Math.round((Date.now() - started) / 1000);
+  const tick = setInterval(
+    () =>
+      broadcast({
+        type: "notice",
+        notice: {
+          id: 1,
+          message: `Loading ${name}...`,
+          kind: "progress",
+          detail: `${elapsed()}s`,
+          progress: 0,
+        },
+      }),
+    1_000,
+  );
+  // The port is taken by a server serving a different model: the remembered
+  // one is what the user picked last, so the stale server is stopped and the
+  // remembered model takes the port. Only a server that actually answered is
+  // touched; an unrelated process on the port is left to loadModel's error.
+  const portOwner = (await getLoadedModels()).models.find((model) => model.port === port);
+  let result = await loadModel(path, settings.contextWindowLimit);
+  if (!result.ok && portOwner) {
+    await unloadModel(portOwner.name).catch(() => undefined);
+    result = await loadModel(path, settings.contextWindowLimit);
+  }
+  clearInterval(tick);
+  // A launch that failed to bring the model back is the hardest failure to
+  // read afterwards, so the log says what was asked for and what was on offer.
+  console.log(
+    `restore: asked for ${path}; served now: ${JSON.stringify(
+      (await getLoadedModels()).models.map((model) => ({ name: model.name, file: model.file, port: model.port })),
+    )}; result: ${JSON.stringify(result)}`,
+  );
+  broadcast({
+    type: "notice",
+    notice: result.ok
+      ? {
+          id: 1,
+          message: `${result.model} loaded`,
+          kind: "done",
+          detail: `Ready in ${elapsed()}s`,
+        }
+      : {
+          id: 1,
+          message: `Could not load ${name}`,
+          kind: "error",
+          detail: result.detail ?? "unknown error",
+        },
+  });
+  if (!result.ok) console.error(`could not restore ${path}: ${result.detail ?? "unknown"}`);
+  // What is remembered is the served id, the only handle the harness can
+  // resolve; a path saved here is what produced "Unknown model ... llama-cpp".
+  else if (settings.lastModel !== result.model) void updateSettings({ lastModel: result.model });
+  // The harness discovered models before this server was listening, so its
+  // catalog is missing the one just loaded. The window rediscovering now means
+  // the picker and the first send both see it, instead of the send failing.
+  if (result.ok) broadcast({ type: "models.changed" });
+}
+
+/**
+ * Opt-in debugging port, so an agent can read and drive the rendered UI over the
+ * DevTools protocol instead of relying on screenshots. Off unless the launcher
+ * asks for it.
+ */
+if (process.env.OSS_UI_DEBUG_PORT) {
+  app.commandLine.appendSwitch("remote-debugging-port", process.env.OSS_UI_DEBUG_PORT);
+}
 
 let mainWindow: BrowserWindow | null = null;
 let quitting = false;
+// Loopback bridge the LettaRemote phone portal uses to run turns in this app's
+// own runtime (so the desktop is the live view and the phone mirrors it).
+let portalBridge: PortalBridge | null = null;
+
+// --- Remote pairing popup --------------------------------------------------
+// The phone portal (LettaRemote) asks the host to approve a new device. Rather
+// than opening a browser tab, this app watches the portal's loopback host
+// console and shows the approval screen in a small window of its own. The
+// polling also tells the portal a desktop is watching (it only falls back to
+// opening the system browser when nobody is).
+const PORTAL_URL = (process.env.OSS_UI_PORTAL_URL ?? "http://127.0.0.1:9880").replace(/\/+$/, "");
+const PAIR_POLL_MS = 2_000;
+let pairPopup: BrowserWindow | null = null;
+let pairPendingIds: string[] = [];
+const pairDismissed = new Set<string>();
+
+// A chat started on the phone portal writes portal-open.json here; the app
+// opens that conversation as soon as its turn creates it.
+const portalSignalPath = join(app.getPath("userData"), "portal-open.json");
+let lastPortalNonce = "";
+
+function readPortalNonce(): string {
+  try {
+    const raw = readFileSync(portalSignalPath, "utf8");
+    const data = JSON.parse(raw) as { nonce?: string };
+    return typeof data.nonce === "string" ? data.nonce : "";
+  } catch {
+    return "";
+  }
+}
+
+function pollPortalOpen(): void {
+  try {
+    const raw = readFileSync(portalSignalPath, "utf8");
+    const data = JSON.parse(raw) as { nonce?: string; conversationId?: string };
+    if (!data.nonce || !data.conversationId || data.nonce === lastPortalNonce) return;
+    lastPortalNonce = data.nonce;
+    broadcast({ type: "portal.open", conversationId: data.conversationId });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  } catch {
+    // No signal yet (or a partially written file): try again next tick.
+  }
+}
+
+async function portalPairingRequests(): Promise<Array<{ id: string }> | null> {
+  try {
+    const reply = await fetch(`${PORTAL_URL}/api/host/state`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(1_200),
+    });
+    if (!reply.ok) return null;
+    const body = (await reply.json()) as { requests?: Array<{ id?: string; decided?: string }> };
+    const rows = Array.isArray(body.requests) ? body.requests : [];
+    return rows
+      .filter((row) => typeof row.id === "string" && row.decided !== "denied" && row.decided !== "claimed")
+      .map((row) => ({ id: row.id as string }));
+  } catch {
+    return null; // Portal not running, or still starting.
+  }
+}
+
+function closePairPopup(): void {
+  const win = pairPopup;
+  pairPopup = null;
+  if (win && !win.isDestroyed()) win.close();
+}
+
+function openPairPopup(): void {
+  if (pairPopup && !pairPopup.isDestroyed()) {
+    pairPopup.show();
+    return;
+  }
+  pairPendingIds = pairPendingIds.length > 0 ? pairPendingIds : [];
+  // An in-app dialog, not an OS window: no frame or title bar, modal over the
+  // main window and centered on it. The page draws its own draggable header
+  // and close button, in the portal's FUI theme.
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const win = new BrowserWindow({
+    width: 520,
+    height: 700,
+    minWidth: 400,
+    minHeight: 460,
+    title: "Device pairing · Letta Remote",
+    frame: false,
+    parent,
+    modal: Boolean(parent),
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    autoHideMenuBar: true,
+    roundedCorners: true,
+    show: false,
+    backgroundColor: "#080b12",
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  pairPopup = win;
+  win.once("ready-to-show", () => win.show());
+  win.on("closed", () => {
+    if (pairPopup === win) pairPopup = null;
+    // Closing the popup is a "not now": do not pop it back up for the same
+    // request on the next poll. A new request still opens a new window.
+    for (const pendingId of pairPendingIds) pairDismissed.add(pendingId);
+  });
+  void win.loadURL(`${PORTAL_URL}/host?popup=1`);
+}
+
+async function pollPairing(): Promise<void> {
+  const pending = await portalPairingRequests();
+  if (pending === null) {
+    closePairPopup();
+    return;
+  }
+  pairPendingIds = pending.map((row) => row.id);
+  if (pairPendingIds.length === 0) {
+    pairDismissed.clear();
+    closePairPopup();
+    return;
+  }
+  if (pairPendingIds.some((pendingId) => !pairDismissed.has(pendingId))) openPairPopup();
+}
 
 /** In development, a `.env` in the project root provides connection defaults. */
 function loadDevEnv(): void {
@@ -99,7 +389,19 @@ function buildMenu(): Menu {
       ],
     },
     { role: "editMenu" },
-    { role: "viewMenu" },
+    {
+      label: "View",
+      submenu: [
+        { label: "Zoom In", accelerator: "CmdOrCtrl+Plus", click: () => sendMenuCommand("zoom-in") },
+        { label: "Zoom Out", accelerator: "CmdOrCtrl+-", click: () => sendMenuCommand("zoom-out") },
+        { label: "Reset Zoom", accelerator: "CmdOrCtrl+0", click: () => sendMenuCommand("zoom-reset") },
+        { type: "separator" },
+        { role: "reload" },
+        { role: "toggleDevTools" },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+      ],
+    },
     { role: "windowMenu" },
   ];
   return Menu.buildFromTemplate(template);
@@ -121,7 +423,33 @@ function createWindow(): void {
     webPreferences: { preload: getPreloadPath() },
   });
 
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  // Electron renders no menu for a misspelled word by itself; this is what gives
+  // right-click spelling suggestions and "add to dictionary" in the editor.
+  mainWindow.webContents.on("context-menu", (_event, params) => {
+    const win = mainWindow;
+    if (!win) return;
+    const items: MenuItemConstructorOptions[] = params.dictionarySuggestions.map((suggestion) => ({
+      label: suggestion,
+      click: () => win.webContents.replaceMisspelling(suggestion),
+    }));
+    if (params.misspelledWord) {
+      if (items.length === 0) items.push({ label: "No spelling suggestions", enabled: false });
+      items.push({ type: "separator" });
+      items.push({
+        label: `Add "${params.misspelledWord}" to dictionary`,
+        click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
+      });
+    }
+    if (items.length === 0) return;
+    Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
+  mainWindow.once("ready-to-show", () => {
+    // Open full size: this is a chat-and-tools app, and a 1200x800 box wastes the
+    // screen. Side-by-side panels and the artifact drawer need the room.
+    mainWindow?.maximize();
+    mainWindow?.show();
+  });
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
@@ -155,8 +483,59 @@ if (!app.requestSingleInstanceLock()) {
     inheritShellPath();
     Menu.setApplicationMenu(buildMenu());
     registerIpc();
-    initRuntime(broadcast);
+    portalBridge = startPortalBridge({
+      port: Number(process.env.OSS_UI_PORTAL_BRIDGE_PORT ?? 9881),
+      send: async (input) => {
+        const summary = await sendMessage({
+          agentId: input.agentId,
+          conversationId: input.conversationId,
+          text: input.text,
+          otid: input.otid || randomUUID(),
+          cwd: input.cwd,
+          ...(input.fast ? { fast: true } : {}),
+          ...(input.model ? { model: input.model } : {}),
+        });
+        return { conversationId: summary.id };
+      },
+      stop: (conversationId) => {
+        stopTurn(conversationId);
+      },
+      // The phone's voice chat gets real web results from the app's own browser search.
+      search: async (query) => {
+        for (const finder of [googleBrowserSearch, duckduckgoBrowserSearch]) {
+          try {
+            const hits = await finder(query, 5);
+            if (hits.length > 0) return hits;
+          } catch {
+            // try the next engine
+          }
+        }
+        return [];
+      },
+      activeAgent: () => null,
+      // The renderer shows the phone's own message as a bubble right away, then
+      // opens the chat and streams the turn live as its rows arrive.
+      onSent: (conversationId, text, otid) => {
+        broadcast({ type: "portal.sent", conversationId, text, otid });
+        broadcast({ type: "portal.open", conversationId });
+      },
+      log: (line) => console.log(line),
+    });
+    registerLocalSendHandler((input) => portalBridge?.noteUserMessage(input.conversationId, input.text, input.otid));
+    initRuntime((event) => {
+      broadcast(event);
+      portalBridge?.publish(event);
+    });
     createWindow();
+    // After the window exists, so a cold load (minutes) never delays startup.
+    void restoreLastModel();
+    // Device pairing for the phone portal: watch for requests and show the
+    // small approval window when one arrives.
+    setInterval(() => void pollPairing(), PAIR_POLL_MS);
+    void pollPairing();
+    // Baseline first, so a signal from an earlier run is not replayed.
+    lastPortalNonce = readPortalNonce();
+    setInterval(pollPortalOpen, 1_500);
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -167,14 +546,28 @@ if (!app.requestSingleInstanceLock()) {
     if (!isMac) app.quit();
   });
 
-  // Stop running turns and the Letta runtime, then exit. `app.exit` is used
-  // for the second step because the quit sequence was already interrupted once.
+  // Stop running turns and the Letta runtime, free the loaded model, then exit.
+  // `app.exit` is used for the last step because the quit sequence was already
+  // interrupted once.
   app.on("before-quit", (event) => {
     event.preventDefault();
     if (quitting) return;
     quitting = true;
-    const timeout = new Promise((resolve) => setTimeout(resolve, QUIT_TIMEOUT_MS));
-    void Promise.race([disconnect(), timeout]).finally(() => app.exit(0));
+    closePairPopup();
+    portalBridge?.close();
+    portalBridge = null;
+    // Quit from the menu or a signal arrives with the window still open. Hide
+    // it at once so the cleanup below never looks like a hung app; closing it
+    // by its X button has already taken the window away before this runs.
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
+    const stopTurns = new Promise((resolve) => setTimeout(resolve, QUIT_TIMEOUT_MS));
+    const unload = new Promise((resolve) => setTimeout(resolve, UNLOAD_TIMEOUT_MS));
+    void Promise.race([disconnect(), stopTurns])
+      // The model goes last: a running turn may still be using it. Unloading
+      // is the default so a detached llama-server never outlives the window
+      // holding the VRAM and its port.
+      .then(() => (getSettings().unloadOnQuit ? Promise.race([unloadLoadedModels(), unload]) : undefined))
+      .finally(() => app.exit(0));
   });
 
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {

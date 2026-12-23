@@ -13,6 +13,21 @@ export function folderName(path: string): string {
   return path.split(/[\\/]+/).filter(Boolean).pop() ?? path;
 }
 
+/**
+ * Elapsed time for counters: seconds under a minute, then minutes, then hours
+ * with the leftover minutes ("2h 05m"). Rounds down, so a counter never shows
+ * time that has not happened yet.
+ */
+export function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  if (total < 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours}h` : `${hours}h ${String(rest).padStart(2, "0")}m`;
+}
+
 export function relativeTime(timestamp: number, now = Date.now()): string {
   if (!timestamp) return "";
   const minutes = Math.floor((now - timestamp) / 60_000);
@@ -72,6 +87,207 @@ export function relativeToFolder(text: string, folder: string): string {
   );
 }
 
+/** Line counts for a write or edit, so a row can say how big the change is. */
+export function changeSize(input: Record<string, unknown>): { added: number; removed: number } | null {
+  const lines = (value: unknown) =>
+    typeof value === "string" && value.length > 0 ? value.split("\n").length : 0;
+  let added = 0;
+  let removed = 0;
+  let seen = false;
+  if (typeof input.content === "string") {
+    added += lines(input.content);
+    seen = true;
+  }
+  if (typeof input.new_string === "string") {
+    added += lines(input.new_string);
+    seen = true;
+  }
+  if (typeof input.old_string === "string") {
+    removed += lines(input.old_string);
+    seen = true;
+  }
+  if (Array.isArray(input.edits)) {
+    for (const edit of input.edits as Array<Record<string, unknown>>) {
+      added += lines(edit.new_string);
+      removed += lines(edit.old_string);
+      seen = true;
+    }
+  }
+  return seen ? { added, removed } : null;
+}
+
+/**
+ * The first sentence of a reasoning block, which reads as a plan. Later sentences
+ * are deliberation, and showing them makes the turn look like it is thinking out
+ * loud rather than doing something.
+ */
+export function firstSentence(text: string, max = 90): string {
+  const clean = text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^(okay|alright|hmm|well|so|now)[,.]?\s+/i, "");
+  const stop = clean.search(/[.!?]\s/);
+  const sentence = stop > 12 ? clean.slice(0, stop + 1) : clean;
+  return shortenPreview(sentence, max);
+}
+
+/** Cut at a word boundary: a preview that ends mid-word reads like a bug. */
+export function shortenPreview(text: string, max = 110): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.55 ? cut.slice(0, space) : cut).trim()}…`;
+}
+
+/** `powershell -Command "…"` hides the real command; unwrap it. */
+function unwrapShell(command: string): string {
+  const match = /-(?:command|c)\s+["']([\s\S]*)["']\s*$/i.exec(command);
+  return match?.[1]?.trim() || command;
+}
+
+/** The first -Path or -LiteralPath argument, which names what the command touches. */
+function targetPath(command: string): string | null {
+  const match = /-(?:Literal)?Path\s+['"]?([^'"`|;]+)['"]?/i.exec(command);
+  return match?.[1]?.trim() ?? null;
+}
+
+/**
+ * A human phrase for a tool call, in the shape the Letta CLI uses: the verb says
+ * what happened, then the detail that matters. `Edited x +5 -1`, `Read x, limit
+ * 30`, `Ran npm test`. The tool name alone tells the reader nothing.
+ */
+export function describeToolCall(name: string, input: Record<string, unknown>): string {
+  const path =
+    (typeof input.path === "string" && input.path) ||
+    (typeof input.file_path === "string" && input.file_path) ||
+    (typeof input.filePath === "string" && input.filePath) ||
+    "";
+  const size = changeSize(input);
+  const delta = size ? ` +${size.added} -${size.removed}` : "";
+  const short = name.toLowerCase();
+
+  if (short.includes("read") && path) {
+    const limit = input.limit ?? input.count;
+    return `Read ${path}${typeof limit === "number" ? `, limit ${limit}` : ""}`;
+  }
+  if ((short.includes("write") || short.includes("edit") || short.includes("patch") || short.includes("apply")) && path) {
+    return `Edited ${path}${delta}`;
+  }
+  if (short.includes("glob") || short.includes("search") || short.includes("grep")) {
+    const pattern = input.pattern ?? input.query;
+    return `Searched ${typeof pattern === "string" ? pattern : "files"}`;
+  }
+  if (short.includes("exec") || short.includes("bash") || short.includes("shell") || short.includes("command")) {
+    const raw =
+      (typeof input.command === "string" && input.command) ||
+      (typeof input.cmd === "string" && input.cmd) ||
+      (typeof input.script === "string" && input.script) ||
+      (Array.isArray(input.command) ? input.command.join(" ") : "") ||
+      toolSummary(input);
+    const command = unwrapShell(String(command_or_empty(raw)));
+    const target = targetPath(command);
+    const lower = command.toLowerCase();
+    if (target) {
+      if (/set-content|out-file|add-content/.test(lower)) return `Wrote ${target}`;
+      if (/get-content|^type\s/.test(lower)) return `Read ${target}`;
+      if (/remove-item/.test(lower)) return `Deleted ${target}`;
+      if (/new-item/.test(lower)) return `Created ${target}`;
+    }
+    const firstLine = command.split("\n")[0] ?? "";
+    return firstLine.trim() ? `Ran ${shortenPreview(firstLine, 70)}` : "Ran a command";
+  }
+  const summary = toolSummary(input);
+  const label = toolLabel(name);
+  return summary ? `${label} ${summary}` : label;
+}
+
+/** The one-line shape a tool row draws: label, target, and how much changed. */
+export type ToolCallParts = {
+  label: string;
+  target: string;
+  added: number;
+  removed: number;
+};
+
+function baseName(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+/** The row a tool call draws: verb, the thing it touched, and the size of a change. */
+export function describeToolCallParts(
+  name: string,
+  input: Record<string, unknown>,
+): ToolCallParts {
+  const path =
+    (typeof input.path === "string" && input.path) ||
+    (typeof input.file_path === "string" && input.file_path) ||
+    (typeof input.filePath === "string" && input.filePath) ||
+    "";
+  const size = changeSize(input);
+  const counts = { added: size?.added ?? 0, removed: size?.removed ?? 0 };
+  const short = name.toLowerCase();
+  const plain = { added: 0, removed: 0 };
+
+  if (
+    (short.includes("write") || short.includes("edit") || short.includes("patch") || short.includes("apply")) &&
+    path
+  ) {
+    return { label: short.includes("write") ? "Write" : "Edit", target: baseName(path), ...counts };
+  }
+  if (short.includes("read") && path) {
+    return { label: "Read", target: baseName(path), ...plain };
+  }
+  if (short.includes("web") || short.includes("fetch")) {
+    const query = input.query ?? input.url ?? input.prompt;
+    return { label: "Web", target: shortenPreview(String(query ?? ""), 70), ...plain };
+  }
+  if (short.includes("memory") || short.includes("memfs")) {
+    const query = input.query ?? input.pattern;
+    return { label: "Memory", target: shortenPreview(String(query ?? ""), 70), ...plain };
+  }
+  if (short.includes("glob")) {
+    const pattern = input.pattern ?? input.query;
+    return { label: "Glob", target: String(pattern ?? "files"), ...plain };
+  }
+  if (short.includes("grep")) {
+    const pattern = input.pattern ?? input.query;
+    return { label: "Grep", target: String(pattern ?? "files"), ...plain };
+  }
+  if (
+    short.includes("exec") ||
+    short.includes("bash") ||
+    short.includes("shell") ||
+    short.includes("command")
+  ) {
+    const raw =
+      (typeof input.command === "string" && input.command) ||
+      (typeof input.cmd === "string" && input.cmd) ||
+      (typeof input.script === "string" && input.script) ||
+      toolSummary(input);
+    const command = unwrapShell(String(raw));
+    const target = targetPath(command);
+    const lower = command.toLowerCase();
+    if (target) {
+      if (/set-content|out-file|add-content/.test(lower)) {
+        return { label: "Write", target: baseName(target), ...plain };
+      }
+      if (/get-content/.test(lower)) {
+        return { label: "Read", target: baseName(target), ...plain };
+      }
+      if (/remove-item/.test(lower)) {
+        return { label: "Delete", target: baseName(target), ...plain };
+      }
+    }
+    return { label: "Bash", target: shortenPreview(command.split("\n")[0] ?? "", 60), ...plain };
+  }
+  return { label: toolLabel(name), target: shortenPreview(toolSummary(input), 60), ...plain };
+}
+
+function command_or_empty(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 /** "exec_command" and "WebFetch" both become readable labels. */
 export function toolLabel(name: string): string {
   const spaced = name
@@ -80,4 +296,71 @@ export function toolLabel(name: string): string {
     .replace(/_/g, " ")
     .replace(/([a-z])([A-Z])/g, "$1 $2");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/** Measured tokens per second per model, so the cookbook shows real numbers. */
+const MODEL_SPEED_KEY = "oss-ui.modelSpeed";
+
+/** Measured speed per model handle, from turns that actually ran. */
+export function readModelSpeeds(): Record<string, { tokens: number; seconds: number }> {
+  try {
+    const raw = globalThis.localStorage?.getItem(MODEL_SPEED_KEY) ?? "{}";
+    return JSON.parse(raw) as Record<string, { tokens: number; seconds: number }>;
+  } catch {
+    return {};
+  }
+}
+
+/** Add one turn's token and second counts to a model's running total. */
+export function addModelSpeed(model: string, tokens: number, seconds: number): void {
+  const measured = readModelSpeeds();
+  const previous = measured[model] ?? { tokens: 0, seconds: 0 };
+  measured[model] = { tokens: previous.tokens + tokens, seconds: previous.seconds + seconds };
+  try {
+    globalThis.localStorage?.setItem(MODEL_SPEED_KEY, JSON.stringify(measured));
+  } catch {
+    // Storage is best effort; the live number still shows.
+  }
+}
+
+/**
+ * The active parameters a mixture-of-experts name declares, e.g. "35B-A3B"
+ * (35B total, 3B active) or "8x7B" (8 experts of 7B), or null for a dense one.
+ * The name is all a hub listing has before the file is downloaded.
+ */
+export function activeParamsB(name: string, paramsB: number | null): number | null {
+  const sparse = /-A([\d.]+)B/i.exec(name);
+  if (sparse?.[1]) return Number(sparse[1]);
+  const product = /(\d+)x(\d+(?:\.\d+)?)B/i.exec(name);
+  if (product?.[1] && product[2]) return Number(product[2]) * 2;
+  return paramsB;
+}
+
+/**
+ * Hardware verdict for a hub file, mirroring judgeFit in the main process.
+ * For a mixture of experts the sparse part is judged against VRAM and only the
+ * cold experts' share spills to RAM: a 34.7 GB MoE with 3B active runs on a
+ * 16 GB card, which a whole-size verdict would call too big.
+ */
+export function judgeHubSize(
+  sizeGb: number,
+  vramGb: number,
+  ramGb: number,
+  paramsB: number | null = null,
+  name = "",
+): "comfortable" | "fits" | "offload" | "too_big" | "unknown" {
+  if (vramGb <= 0 || sizeGb <= 0) return "unknown";
+  // Resident weights: the shared part plus the experts a token routes to.
+  // Without a parameter count the whole file is assumed resident.
+  const active = activeParamsB(name, paramsB);
+  const sparse = active !== null && paramsB !== null && active < paramsB;
+  const residentGb = sparse ? sizeGb * (0.2 + (0.8 * active) / (paramsB ?? active)) : sizeGb;
+  const usableVram = Math.max(0, vramGb - 1.5);
+  if (residentGb <= usableVram * 0.75) return "comfortable";
+  if (residentGb <= usableVram) return "fits";
+  // The experts not routed to still have to live somewhere, and they are the
+  // difference between the file and what stays resident.
+  const spilledGb = Math.max(0, sizeGb - residentGb);
+  if (spilledGb <= ramGb * 0.7) return "offload";
+  return "too_big";
 }

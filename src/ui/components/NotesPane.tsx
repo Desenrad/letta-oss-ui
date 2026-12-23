@@ -1,0 +1,68 @@
+// The per-chat notepad. Both sides write here: the user types, and the agent
+// reads it (it is sent with every turn) and can rewrite it with setNotes.
+// One panel per conversation: switching chats switches notes.
+import { useEffect, useState } from "react";
+import { useAppStore } from "../store";
+import { CloseIcon, PinIcon } from "./icons";
+import { SplitHandle } from "./SplitHandle";
+
+/** How long typing pauses before the notes are written to disk. */
+const SAVE_DELAY_MS = 600;
+
+export function NotesPane({ conversationId }: { conversationId: string }) {
+  const text = useAppStore((state) => state.notes[conversationId] ?? "");
+  const saveNotes = useAppStore((state) => state.saveNotes);
+  const toggleNotes = useAppStore((state) => state.toggleNotes);
+  const width = useAppStore((state) => state.notesWidth);
+  const setWidth = useAppStore((state) => state.setNotesWidth);
+  // Local while typing, so a keystroke never waits on the round trip. Keyed on
+  // the chat and the saved text, so a switch or an agent rewrite starts fresh:
+  // the component is remounted per conversation (key={activeId}), so a plain
+  // useState initializer adopts each new saved text without an effect.
+  const [draft, setDraft] = useState(text);
+  const [lastSaved, setLastSaved] = useState({ conversationId, text });
+  if (lastSaved.conversationId !== conversationId || lastSaved.text !== text) {
+    setLastSaved({ conversationId, text });
+    setDraft(text);
+  }
+
+  useEffect(() => {
+    if (draft === text) return;
+    const timer = window.setTimeout(() => void saveNotes(conversationId, draft), SAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [draft, text, conversationId, saveNotes]);
+
+  return (
+    <>
+      <SplitHandle value={width} onChange={setWidth} />
+      <section
+        className="flex h-full min-h-0 flex-col border-l border-border bg-surface"
+        style={{ width: `${Math.round(width * 100)}%` }}
+      >
+        <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
+          <PinIcon className="h-3.5 w-3.5 text-accent" />
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Notes</span>
+          <span className="min-w-0 flex-1 truncate text-[10px] text-muted-light" title="Sent with every turn in this chat">
+            sent with every turn
+          </span>
+          <button
+            type="button"
+            className="rounded p-0.5 text-muted hover:text-ink-800"
+            onClick={() => void toggleNotes(conversationId)}
+            aria-label="Close notes"
+            title="Close (unpins it; the notes stay saved)"
+          >
+            <CloseIcon className="h-3.5 w-3.5" />
+          </button>
+        </header>
+        <textarea
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder={"Scratch space for this chat.\nKept per conversation and sent to the agent every turn:\nfindings, decisions, todo items, anything worth not re-deriving."}
+          spellCheck={false}
+          className="min-h-0 flex-1 resize-none bg-transparent px-3 py-2 font-mono text-[12px] leading-5 text-ink-800 outline-none placeholder:text-muted-light"
+        />
+      </section>
+    </>
+  );
+}

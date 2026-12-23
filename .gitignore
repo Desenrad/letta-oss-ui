@@ -31,3 +31,7 @@ bun.lock
 
 # Letta
 .letta/
+.searxng/
+restart-if-idle.ps1
+_*.mjs
+_*.py

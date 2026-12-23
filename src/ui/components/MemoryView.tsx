@@ -5,7 +5,9 @@ import { directoryOf, fileName, isIndexFile, withHeader } from "../lib/memory";
 import MDContent from "../render/markdown";
 import { useAppStore } from "../store";
 import type { MemoryCommit, MemoryFile } from "../types";
-import { HistoryIcon, PlusIcon, RefreshIcon, Spinner } from "./icons";
+import { HistoryIcon, RefreshIcon, Spinner } from "./icons";
+import { MemoryTimeline } from "./MemoryTimeline";
+import { MemoryMapButton } from "./MemoryMap";
 
 const api = window.bridge;
 
@@ -292,17 +294,14 @@ export function MemoryView() {
       <div className="flex min-h-0 flex-1">
         <div className="flex w-60 shrink-0 flex-col border-r border-border">
           <div className="flex items-center gap-1 px-2.5 py-2.5">
-            <button
-              type="button"
-              className="button-secondary flex-1"
-              disabled={!memory?.enabled}
-              onClick={() =>
-                leave(() => setMode({ kind: "new", path: "", description: "", draft: "" }))
+            <MemoryMapButton
+              onOpen={(path) =>
+                leave(() => {
+                  setSelectedPath(path);
+                  setMode({ kind: "view" });
+                })
               }
-            >
-              <PlusIcon className="h-3.5 w-3.5" />
-              New file
-            </button>
+            />
             <button
               type="button"
               aria-label="Refresh"
@@ -539,6 +538,10 @@ export function MemoryView() {
             </div>
           )}
         </div>
+
+        {/* The timeline is a column on the right: memory changes are read while
+            the file they touch stays on screen, so no modal is needed. */}
+        {agentId ? <MemoryTimeline agentId={agentId} /> : null}
       </div>
 
       <Dialog.Root open={pendingLeave !== null} onOpenChange={(open) => !open && setPendingLeave(null)}>

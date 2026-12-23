@@ -1,97 +1,398 @@
 import { memo, useState } from "react";
-import { relativeToFolder, toolLabel, toolSummary } from "../lib/format";
+import { describeToolCallParts, firstSentence } from "../lib/format";
+import { parseAttachments } from "../lib/attachments";
 import MDContent from "../render/markdown";
-import type { ChatRow, ChatTextRow, ChatToolRow } from "../types";
-import { CheckIcon, ChevronRightIcon, CloseIcon, Spinner } from "./icons";
+import type { ChatCompactionRow, ChatRow, ChatTextRow, ChatToolRow } from "../types";
+import { ChevronRightIcon, Spinner } from "./icons";
+import { UserAttachments } from "./Attachments";
+import { useAppStore } from "../store";
 
-const UserMessage = ({ row }: { row: ChatTextRow }) => (
-  <div className="flex justify-end">
-    <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-surface-tertiary px-4 py-2.5 text-ink-900">
-      {row.text}
-    </div>
-  </div>
-);
+function formatStamp(at?: number): string {
+  if (!at) return "";
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return "";
+  const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
+  const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(date);
+  return `${day} ? ${time}`;
+}
 
-const AssistantMessage = ({ row }: { row: ChatTextRow }) => (
-  <div className="min-w-0 break-words">
-    <MDContent text={row.text} />
-  </div>
-);
-
-function Reasoning({ row, active }: { row: ChatTextRow; active: boolean }) {
-  const [open, setOpen] = useState(false);
+const UserMessage = ({ row }: { row: ChatTextRow }) => {
+  const setDraft = useAppStore((state) => state.setDraft);
+  // Files the phone portal attached arrive as a path block at the end of the
+  // text: show them as inline photos / openable cards instead of raw paths.
+  const { text, attachments } = parseAttachments(row.text);
+  const stamp = formatStamp(row.at);
   return (
-    <div className="text-sm">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className="flex items-center gap-1.5 text-muted hover:text-ink-700 transition-colors"
-      >
-        <ChevronRightIcon className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
-        <span className={active ? "animate-pulse" : ""}>{active ? "Thinking" : "Thought"}</span>
-      </button>
-      {open && (
-        <div className="mt-2 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-ink-600">
-          {row.text}
+    <div className="flex w-full flex-col items-end gap-1">
+      <div className="flex w-fit max-w-[68%] flex-col items-end gap-1">
+        <UserAttachments attachments={attachments} />
+        {text || attachments.length === 0 ? (
+          <div className="max-w-full break-words rounded-2xl bg-surface-tertiary px-4 py-2.5 text-ink-900">
+            {stamp ? (
+              <div className="mb-1 text-right font-mono text-[9px] tracking-wide text-muted-light">{stamp}</div>
+            ) : null}
+            <div className="whitespace-pre-wrap break-words">{text}</div>
+          </div>
+        ) : null}
+        <div className="flex w-full items-center justify-between gap-2 px-1 text-[10px] text-muted-light">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="hover:text-ink-800"
+              title="Copy the text exactly as written"
+              onClick={() => void navigator.clipboard.writeText(text)}
+            >
+              copy
+            </button>
+            <button
+              type="button"
+              className="hover:text-ink-800"
+              title="Put this message back in the box so you can change it and send again"
+              onClick={() => setDraft(text)}
+            >
+              resend
+            </button>
+          </div>
+          <span className="tabular-nums" title="Rough estimate: 4 characters per token">
+            ~{estimateTokens(text).toLocaleString()} tokens
+          </span>
         </div>
-      )}
+      </div>
     </div>
   );
+};
+
+/** No tokeniser here, so this is the usual 4-characters-per-token approximation. */
+function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
 }
 
-function ToolStatus({ row, running }: { row: ChatToolRow; running: boolean }) {
-  if (row.result) {
-    return row.result.isError ? (
-      <CloseIcon className="h-3.5 w-3.5 shrink-0 text-error" />
-    ) : (
-      <CheckIcon className="h-3.5 w-3.5 shrink-0 text-success" />
-    );
-  }
-  // A call with no result is only in flight while its turn is.
-  return running ? (
-    <Spinner className="h-3.5 w-3.5 shrink-0 text-muted" />
-  ) : (
-    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-muted-light" title="No result" />
+const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
+  const leaked = parseLeakedCall(row.text);
+  const agentName = useAppStore(
+    (state) => state.agents.find((agent) => agent.id === state.agentId)?.name ?? "Agent",
   );
-}
+  if (leaked) return <LeakedToolCall call={leaked} />;
+  const stamp = formatStamp(row.at);
+  return (
+    <div className="w-full max-w-[74%]">
+      <div className="mb-1 flex items-center gap-2 pl-1 text-[11px] font-medium text-muted">
+        <span>{agentName}</span>
+        {stamp ? <span className="font-normal text-[10px] text-muted-light">{stamp}</span> : null}
+      </div>
+      <div className="min-w-0 break-words rounded-2xl border border-border bg-surface-secondary px-4 py-2.5">
+        <MDContent text={row.text} />
+      </div>
+      <div className="mt-1 flex w-full items-center justify-between gap-2 pl-1 text-[10px] text-muted-light">
+        <span className="tabular-nums" title="Rough estimate: 4 characters per token">
+          ~{estimateTokens(row.text).toLocaleString()} tokens
+        </span>
+        <button
+          type="button"
+          className="hover:text-ink-800"
+          title="Copy this answer"
+          onClick={() => void navigator.clipboard.writeText(row.text)}
+        >
+          copy
+        </button>
+      </div>
+    </div>
+  );
+};
 
-function ToolCall({ row, running, cwd }: { row: ChatToolRow; running: boolean; cwd: string }) {
+type Leaked = { name: string; parameters: Record<string, unknown> };
+
+/**
+ * A compaction is context housekeeping, not conversation, so it is one
+ * collapsed line by default: what happened, and how much context it saved.
+ * Opening it shows the full summary that replaced the earlier messages.
+ */
+function Compaction({ row }: { row: ChatCompactionRow }) {
   const [open, setOpen] = useState(false);
-  const summary = relativeToFolder(toolSummary(row.toolInput), cwd);
-  const hasInput = Object.keys(row.toolInput).length > 0;
-
+  const stats = row.stats;
+  const before = stats?.contextTokensBefore;
+  const after = stats?.contextTokensAfter;
+  const detail =
+    before !== undefined && after !== undefined
+      ? `${before.toLocaleString()} → ${after.toLocaleString()} tokens`
+      : null;
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-surface-secondary text-sm">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-surface-tertiary transition-colors"
+        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-surface-tertiary"
       >
-        <ToolStatus row={row} running={running} />
-        <span className="shrink-0 font-medium text-ink-800">{toolLabel(row.toolName)}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{summary}</span>
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+        <span className="shrink-0 font-medium text-ink-800">Context compacted</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted">
+          {detail ?? "earlier messages were summarized"}
+        </span>
         <ChevronRightIcon
           className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`}
         />
       </button>
       {open && (
-        <div className="grid gap-2 border-t border-border px-3 py-2.5">
-          {hasInput && (
-            <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-ink-700">
-              {JSON.stringify(row.toolInput, null, 2)}
-            </pre>
-          )}
-          {row.result && (
-            <pre
-              className={`max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-surface-tertiary p-2.5 font-mono text-xs ${row.result.isError ? "text-error" : "text-ink-700"}`}
-            >
-              {row.result.content || "(no output)"}
-            </pre>
-          )}
+        <div className="max-h-80 overflow-auto border-t border-border px-3 py-2">
+          <MDContent text={row.summary} />
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Weak models sometimes write a tool call as text instead of calling the tool.
+ * Printing the blob is useless, so it is shown as what it is: a call that never
+ * ran. Any prose around the JSON still renders normally.
+ */
+function parseLeakedCall(text: string): Leaked | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+  try {
+    const value = JSON.parse(trimmed) as { name?: unknown; parameters?: unknown };
+    if (typeof value.name !== "string") return null;
+    if (typeof value.parameters !== "object" || value.parameters === null) return null;
+    return { name: value.name, parameters: value.parameters as Record<string, unknown> };
+  } catch {
+    return null;
+  }
+}
+
+function LeakedToolCall({ call }: { call: Leaked }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="overflow-hidden rounded-xl border border-warning/40 bg-surface-secondary text-sm">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-surface-tertiary"
+      >
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />
+        <span className="shrink-0 font-medium text-ink-800">{call.name}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-warning">
+          written as text, never called
+        </span>
+        <ChevronRightIcon
+          className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`}
+        />
+      </button>
+      {open && (
+        <div className="border-t border-border px-3 py-2">
+          <p className="mb-2 text-xs text-muted">
+            The model wrote this call as text, so nothing ran. Models with working tool support
+            emit calls instead of describing them; if this keeps happening, switch to a cloud
+            model or a larger local one.
+          </p>
+          <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-ink-700">
+            {JSON.stringify(call.parameters, null, 2)}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Reasoning({ row, active }: { row: ChatTextRow; active: boolean }) {
+  const [open, setOpen] = useState(false);
+  const preview = firstSentence(row.text, 90);
+  // Short reasoning is not worth a disclosure control; one line says it all.
+  const sentences = (row.text.match(/[.!?](\s|$)/g) ?? []).length;
+  if (sentences < 3) {
+    return (
+      <p className="py-0.5 text-xs text-muted">
+        <span className={active ? "animate-pulse" : ""}>{active ? "Thinking" : "Thought"}</span>
+        <span className="text-muted-light"> · {preview}</span>
+      </p>
+    );
+  }
+  return (
+    <div className="text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full items-start gap-1.5 text-left text-muted transition-colors hover:text-ink-700"
+      >
+        <ChevronRightIcon
+          className={`mt-0.5 h-3 w-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+        />
+        <span className="min-w-0">
+          <span className={active ? "animate-pulse" : ""}>{active ? "Thinking" : "Thought"}</span>
+          {!open ? <span className="text-muted-light"> · {preview}</span> : null}
+        </span>
+      </button>
+      {open ? (
+        <div className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-ink-600">
+          {row.text}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Removed then added lines, tinted, the way an edit reads in a terminal diff. */
+function DiffLines({ removed, added }: { removed: string[]; added: string[] }) {
+  const row = (kind: "del" | "add", line: string, number: number, key: string) => (
+    <div
+      key={key}
+      className={`flex gap-2 ${kind === "del" ? "bg-error/15 text-error" : "bg-success/15 text-success"}`}
+    >
+      <span className="w-8 shrink-0 select-none text-right text-muted-light">{number}</span>
+      <span className="shrink-0 select-none">{kind === "del" ? "-" : "+"}</span>
+      {/* Wrapping, not horizontal overflow: a long line must not push the row off screen. */}
+      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{line}</span>
+    </div>
+  );
+
+  return (
+    <div className="mt-1 max-h-64 w-full overflow-y-auto overflow-x-hidden rounded-lg bg-surface-tertiary p-2 font-mono text-[11px] leading-5">
+      {removed.map((line, index) => row("del", line, index + 1, `r${index}`))}
+      {added.map((line, index) => row("add", line, index + 1, `a${index}`))}
+    </div>
+  );
+}
+
+const TOOL_ICON_FILES: Record<string, string> = {
+  bash: "bash",
+  exec_command: "bash",
+  exec: "bash",
+  shell: "bash",
+  edit: "edit",
+  glob: "glob",
+  grep: "grep",
+  multiedit: "multiedit",
+  "multi edit": "multiedit",
+  multi_edit: "multiedit",
+  read: "read",
+  read_file: "read",
+  skill: "skill",
+  web: "web",
+  read_webpage: "web",
+  fetch_webpage: "web",
+  websearch: "websearch",
+  web_search: "websearch",
+  free_web_search: "websearch",
+  write: "write",
+  applypatch: "write",
+  agent: "agent",
+  wire_send: "agent",
+  wire_reply: "agent",
+  wire_inbox: "agent",
+  wire_read: "agent",
+  agent_bug_report: "agent",
+};
+
+function toolIconSrc(name: string): string | null {
+  const lowered = name.trim().toLowerCase();
+  const direct = TOOL_ICON_FILES[lowered];
+  if (direct) return `/tool-icons/${direct}.png`;
+  const tail = lowered.split(/__|\/|\./).pop() ?? lowered;
+  const matched = TOOL_ICON_FILES[tail];
+  return matched ? `/tool-icons/${matched}.png` : null;
+}
+
+function ToolCall({ row, running }: { row: ChatToolRow; running: boolean }) {
+  const [open, setOpen] = useState(false);
+  const failed = row.result?.isError === true;
+  const parts = describeToolCallParts(row.toolName, row.toolInput);
+
+  // Only writes and edits have text worth opening; everything else stays one line.
+  const removedText = typeof row.toolInput.old_string === "string" ? row.toolInput.old_string : "";
+  const addedText =
+    typeof row.toolInput.new_string === "string"
+      ? row.toolInput.new_string
+      : typeof row.toolInput.content === "string"
+        ? row.toolInput.content
+        : "";
+  const isEdit = (parts.label === "Edit" || parts.label === "Write") && Boolean(removedText || addedText);
+  const split = (text: string) => (text ? text.replace(/\n$/, "").split("\n") : []);
+
+  // What the call actually asked for, so a row can always be checked: this is how
+  // "it searched the web" gets verified or disproved.
+  const asked =
+    (typeof row.toolInput.command === "string" && row.toolInput.command) ||
+    (typeof row.toolInput.query === "string" && row.toolInput.query) ||
+    (typeof row.toolInput.pattern === "string" && row.toolInput.pattern) ||
+    (typeof row.toolInput.path === "string" && row.toolInput.path) ||
+    (typeof row.toolInput.url === "string" && row.toolInput.url) ||
+    (Object.keys(row.toolInput).length > 0 ? JSON.stringify(row.toolInput) : "");
+
+  const line = (
+    <>
+      {row.result ? (
+        <span className={`shrink-0 ${failed ? "text-error" : "text-success"}`}>
+          {failed ? "✗" : "✓"}
+        </span>
+      ) : running ? (
+        <Spinner className="h-3 w-3 shrink-0 text-muted" />
+      ) : (
+        <span className="shrink-0 text-muted-light">·</span>
+      )}
+      <span className="shrink-0 text-ink-800">{parts.label}</span>
+      <span className="min-w-0 truncate text-muted">{parts.target}</span>
+      {parts.added > 0 ? (
+        <span className="shrink-0 tabular-nums text-success">+{parts.added}</span>
+      ) : null}
+      {parts.removed > 0 ? (
+        <span className="shrink-0 tabular-nums text-error">-{parts.removed}</span>
+      ) : null}
+      <ChevronRightIcon
+        className={`ml-auto h-3 w-3 shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`}
+      />
+    </>
+  );
+
+  return (
+    <div className="relative ml-1 border-l border-border py-0.5 pl-3 text-xs">
+      {/* The icon on the rail marks the tool call as a step between messages. */}
+      {toolIconSrc(row.toolName) ? (
+        <img
+          src={toolIconSrc(row.toolName) ?? undefined}
+          alt=""
+          aria-hidden="true"
+          className={`absolute -left-[13px] top-0 h-[24px] w-[24px] rounded-md object-contain drop-shadow ${
+            failed ? "opacity-60 grayscale" : running ? "opacity-100" : "opacity-90"
+          }`}
+        />
+      ) : (
+        <span
+          className={`absolute -left-[3px] top-2 h-1.5 w-1.5 rounded-full ${
+            failed ? "bg-error" : row.result ? "bg-success" : "bg-muted-light"
+          }`}
+        />
+      )}
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-1.5 text-left"
+      >
+        {line}
+      </button>
+      {open ? (
+        isEdit ? (
+          <DiffLines removed={split(removedText)} added={split(addedText)} />
+        ) : (
+          <div className="mt-1 max-h-64 w-full overflow-y-auto overflow-x-hidden rounded-lg bg-surface-tertiary p-2 font-mono text-[11px] leading-5">
+            {asked ? (
+              <div className="whitespace-pre-wrap break-words text-ink-700">{asked}</div>
+            ) : null}
+            {row.result?.content ? (
+              <div className="mt-1 whitespace-pre-wrap break-words text-muted">
+                {row.result.content.slice(0, 2_000)}
+              </div>
+            ) : null}
+          </div>
+        )
+      ) : null}
+      {failed && row.result?.content ? (
+        <div className="ml-4 line-clamp-2 whitespace-pre-wrap break-words text-[11px] text-error/80">
+          {row.result.content.slice(0, 240)}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -104,13 +405,10 @@ export const TranscriptRow = memo(function TranscriptRow({
   row,
   active,
   running,
-  cwd,
 }: {
   row: ChatRow;
   active: boolean;
   running: boolean;
-  /** The chat's working folder, used to shorten the paths tools report. */
-  cwd: string;
 }) {
   switch (row.kind) {
     case "user":
@@ -120,6 +418,8 @@ export const TranscriptRow = memo(function TranscriptRow({
     case "reasoning":
       return <Reasoning row={row} active={active} />;
     case "tool_call":
-      return <ToolCall row={row} running={running} cwd={cwd} />;
+      return <ToolCall row={row} running={running} />;
+    case "compaction":
+      return <Compaction row={row} />;
   }
 });

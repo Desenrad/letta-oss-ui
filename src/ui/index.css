@@ -227,3 +227,425 @@ input:focus-visible {
     --color-sidebar: #1c1c1c;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Optional themes. Each block redefines the same @theme tokens, so every
+   component follows with no React change. `default` removes data-theme.
+   --------------------------------------------------------------------------- */
+
+:root[data-theme="cyberpunk"] {
+  --color-surface: #0b0b14;
+  --color-surface-secondary: #10101c;
+  --color-surface-tertiary: #171728;
+  --color-surface-hover: #1d1d33;
+  --color-ink-900: #e8f6ff;
+  --color-ink-800: #c9d9ee;
+  --color-ink-700: #a7b6cc;
+  --color-ink-600: #8b9bb3;
+  --color-ink-500: #6e7d94;
+  --color-ink-400: #3a4258;
+  --color-muted: #7c8aa0;
+  --color-muted-light: #5a6478;
+  --color-accent: #ff2e88;
+  --color-accent-hover: #ff5ba3;
+  --color-accent-light: #2a1030;
+  --color-accent-subtle: #35143d;
+  --color-brand: #00e5ff;
+  --color-brand-content: #04121a;
+  --color-brand-hover: #6ff2ff;
+  --color-brand-light: #0a2230;
+  --color-brand-light-content: #00e5ff;
+  --color-border: #23233a;
+  --color-border-hover: #ff2e88;
+  --color-sidebar: #08080f;
+  --color-bg-000: #0b0b14;
+  --color-bg-100: #10101c;
+  --color-bg-200: #171728;
+  --color-bg-300: #23233a;
+  --color-bg-400: #33334f;
+  --color-error: #ff5f6d;
+  --color-error-light: #33121b;
+  --color-success: #39ff88;
+  --color-success-light: #0d2417;
+  --color-info: #00e5ff;
+  --color-info-light: #08222b;
+  --color-warning: #ffd166;
+  --color-warning-light: #2c2410;
+  --shadow-soft: 0 0 0 1px rgba(255, 46, 136, 0.08), 0 1px 2px rgba(0, 0, 0, 0.6);
+  --shadow-card: 0 0 24px rgba(255, 46, 136, 0.1), 0 8px 32px rgba(0, 0, 0, 0.55);
+  --shadow-elevated: 0 0 40px rgba(0, 229, 255, 0.12), 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+
+:root[data-theme="terminal"] {
+  --color-surface: #050805;
+  --color-surface-secondary: #070d07;
+  --color-surface-tertiary: #0c150c;
+  --color-surface-hover: #101c10;
+  --color-ink-900: #c8ffc8;
+  --color-ink-800: #a6e8a6;
+  --color-ink-700: #86c986;
+  --color-ink-600: #6aa86a;
+  --color-ink-500: #4f8a4f;
+  --color-ink-400: #274027;
+  --color-muted: #5f9a5f;
+  --color-muted-light: #457045;
+  --color-accent: #00ff66;
+  --color-accent-hover: #6bffa3;
+  --color-accent-light: #0a2013;
+  --color-accent-subtle: #102c1a;
+  --color-brand: #00ff66;
+  --color-brand-content: #03140a;
+  --color-brand-hover: #6bffa3;
+  --color-brand-light: #0a2013;
+  --color-brand-light-content: #00ff66;
+  --color-border: #17361f;
+  --color-border-hover: #00ff66;
+  --color-sidebar: #030603;
+  --color-bg-000: #050805;
+  --color-bg-100: #070d07;
+  --color-bg-200: #0c150c;
+  --color-bg-300: #17361f;
+  --color-bg-400: #215029;
+  --color-error: #ff6b6b;
+  --color-error-light: #2a0f0f;
+  --color-success: #00ff66;
+  --color-success-light: #0a2013;
+  --color-info: #66ffcc;
+  --color-info-light: #08251d;
+  --color-warning: #ffe066;
+  --color-warning-light: #2a2408;
+  --shadow-soft: 0 0 0 1px rgba(0, 255, 102, 0.07), 0 1px 2px rgba(0, 0, 0, 0.7);
+  --shadow-card: 0 0 24px rgba(0, 255, 102, 0.08), 0 8px 32px rgba(0, 0, 0, 0.6);
+  --shadow-elevated: 0 0 40px rgba(0, 255, 102, 0.12), 0 20px 60px rgba(0, 0, 0, 0.75);
+}
+:root[data-theme="amber"] {
+  --color-surface: #0d0a05;
+  --color-surface-secondary: #120d06;
+  --color-surface-tertiary: #1a1309;
+  --color-surface-hover: #221a0d;
+  --color-ink-900: #ffe8c2;
+  --color-ink-800: #f0d3a4;
+  --color-ink-700: #d4b483;
+  --color-ink-600: #b89766;
+  --color-ink-500: #94794f;
+  --color-ink-400: #4a3a22;
+  --color-muted: #a68a5c;
+  --color-muted-light: #7a6340;
+  --color-accent: #ffb000;
+  --color-accent-hover: #ffc633;
+  --color-accent-light: #2a1d05;
+  --color-accent-subtle: #35250a;
+  --color-brand: #ff7a00;
+  --color-brand-content: #150a00;
+  --color-brand-hover: #ffa04d;
+  --color-brand-light: #2a1505;
+  --color-brand-light-content: #ffb000;
+  --color-border: #33260f;
+  --color-border-hover: #ffb000;
+  --color-sidebar: #090701;
+  --color-bg-000: #0d0a05;
+  --color-bg-100: #120d06;
+  --color-bg-200: #1a1309;
+  --color-bg-300: #33260f;
+  --color-bg-400: #4a3a1a;
+  --color-error: #ff6b52;
+  --color-error-light: #2a1008;
+  --color-success: #b6e05a;
+  --color-success-light: #1e260a;
+  --color-info: #ffcf70;
+  --color-info-light: #2a2208;
+  --color-warning: #ffd166;
+  --color-warning-light: #2a2208;
+  --shadow-soft: 0 0 0 1px rgba(255, 176, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.7);
+  --shadow-card: 0 0 24px rgba(255, 176, 0, 0.1), 0 8px 32px rgba(0, 0, 0, 0.6);
+  --shadow-elevated: 0 0 44px rgba(255, 122, 0, 0.14), 0 20px 60px rgba(0, 0, 0, 0.75);
+}
+
+/* Breve: a coffee-shop dark. Near-black warm surfaces, amber and gold accents,
+   cream ink, and a frosted sidebar so the glow behind it reads through. */
+:root[data-theme="breve"] {
+  --color-surface: #12100d;
+  --color-surface-secondary: #18150f;
+  --color-surface-tertiary: #221d15;
+  --color-surface-hover: #2b2418;
+  --color-ink-900: #f5ecd9;
+  --color-ink-800: #e6d9bd;
+  --color-ink-700: #cfc0a0;
+  --color-ink-600: #b0a084;
+  --color-ink-500: #8c7d64;
+  --color-ink-400: #4a4033;
+  --color-muted: #9a8a6f;
+  --color-muted-light: #6e6150;
+  --color-accent: #d9a441;
+  --color-accent-hover: #e8bc63;
+  --color-accent-light: #2a2113;
+  --color-accent-subtle: #332a17;
+  --color-brand: #c98a2e;
+  --color-brand-content: #1a1206;
+  --color-brand-hover: #e0a94e;
+  --color-brand-light: #2a1d0b;
+  --color-brand-light-content: #d9a441;
+  --color-border: #332b1e;
+  --color-border-hover: #d9a441;
+  --color-sidebar: #0e0c09;
+  --color-bg-000: #12100d;
+  --color-bg-100: #18150f;
+  --color-bg-200: #221d15;
+  --color-bg-300: #332b1e;
+  --color-bg-400: #4a3f2c;
+  --color-error: #e0604f;
+  --color-error-light: #2b1310;
+  --color-success: #a8b84a;
+  --color-success-light: #1c2110;
+  --color-info: #d9b266;
+  --color-info-light: #2a2213;
+  --color-warning: #e8a94b;
+  --color-warning-light: #2a200f;
+  --shadow-soft: 0 0 0 1px rgba(217, 164, 65, 0.07), 0 1px 2px rgba(0, 0, 0, 0.6);
+  --shadow-card: 0 0 22px rgba(217, 164, 65, 0.08), 0 8px 30px rgba(0, 0, 0, 0.55);
+  --shadow-elevated: 0 0 40px rgba(201, 138, 46, 0.12), 0 20px 58px rgba(0, 0, 0, 0.7);
+}
+
+/* Frosted glass: the sidebar becomes translucent so the themed glow behind the
+   window shows through, blurred. Only where backdrop-filter exists; otherwise
+   the opaque bg-sidebar stays readable. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root[data-theme="breve"] .sidebar-pane {
+    background-color: color-mix(in srgb, var(--color-sidebar) 72%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
+  }
+}
+
+/* FUI: the retro-futuristic industrial theme from the Letta Remote mobile
+   portal. Deep navy-black with a faint dot grid, thin cyan/mint outlines, a
+   mint primary action with dark ink on it, and yellow kept for caution. */
+:root[data-theme="fui"] {
+  --color-surface: #0d121c;
+  --color-surface-secondary: #0a0f18;
+  --color-surface-tertiary: #111a25;
+  --color-surface-hover: #16232e;
+  --color-ink-900: #e4f1ee;
+  --color-ink-800: #d5e4e1;
+  --color-ink-700: #b9cbc9;
+  --color-ink-600: #93a6a6;
+  --color-ink-500: #81949a;
+  --color-ink-400: #465960;
+  --color-muted: #81949a;
+  --color-muted-light: #66797f;
+  --color-accent: #9af5dc;
+  --color-accent-hover: #c0ffec;
+  --color-accent-light: #11262a;
+  --color-accent-subtle: #163037;
+  --color-brand: #9af5dc;
+  --color-brand-content: #07120f;
+  --color-brand-hover: #c0ffec;
+  --color-brand-light: #11262a;
+  --color-brand-light-content: #9af5dc;
+  --color-border: #263640;
+  --color-border-hover: #6f9b9b;
+  --color-sidebar: #070a11;
+  --color-bg-000: #080b12;
+  --color-bg-100: #0a0f18;
+  --color-bg-200: #111a25;
+  --color-bg-300: #1a2833;
+  --color-bg-400: #263640;
+  --color-error: #ff737d;
+  --color-error-light: #2d161b;
+  --color-success: #9af5dc;
+  --color-success-light: #10262a;
+  --color-info: #83d9d5;
+  --color-info-light: #10262a;
+  --color-warning: #e3ed35;
+  --color-warning-light: #2a2b10;
+  --shadow-soft: 0 0 0 1px rgba(154, 245, 220, 0.06), 0 1px 2px rgba(0, 0, 0, 0.6);
+  --shadow-card: 0 0 24px rgba(154, 245, 220, 0.08), 0 8px 32px rgba(0, 0, 0, 0.55);
+  --shadow-elevated: 0 0 40px rgba(131, 217, 213, 0.1), 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+
+:root[data-theme="fui"] body {
+  background-color: #080b12;
+  background-image:
+    radial-gradient(circle, rgba(118, 179, 176, 0.10) 1px, transparent 1.4px),
+    radial-gradient(1100px 560px at 12% -12%, rgba(154, 245, 220, 0.05), transparent 68%),
+    radial-gradient(900px 520px at 102% 0%, rgba(131, 217, 213, 0.05), transparent 70%);
+  background-size: 24px 24px, auto, auto;
+  background-attachment: fixed;
+}
+
+/* Square-cornered controls with a clipped corner, mono labels, thin bright
+   outlines: the parts of the mobile look that are shape, not colour. */
+:root[data-theme="fui"] .button-primary,
+:root[data-theme="fui"] .button-secondary {
+  border-radius: 3px;
+}
+:root[data-theme="fui"] .button-primary {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+}
+:root[data-theme="fui"] .button-secondary {
+  border-color: #6f9b9b;
+}
+:root[data-theme="fui"] .field {
+  border-radius: 3px;
+  border-color: #6f9b9b;
+  background-color: #0a0f18;
+}
+:root[data-theme="fui"] .sidebar-pane {
+  border-right: 1px solid #263640;
+}
+
+/* ---------------------------------------------------------------------------
+   Glow layer. Only fires once a theme sets `data-theme`, so the default look
+   stays flat and neutral. Everything is derived from the theme's own accent.
+   --------------------------------------------------------------------------- */
+
+:root[data-theme] body {
+  background-image:
+    radial-gradient(1100px 560px at 12% -12%, color-mix(in srgb, var(--color-accent) 13%, transparent), transparent 68%),
+    radial-gradient(900px 520px at 102% 0%, color-mix(in srgb, var(--color-brand) 11%, transparent), transparent 70%);
+  background-attachment: fixed;
+}
+
+:root[data-theme] ::selection {
+  background: color-mix(in srgb, var(--color-accent) 42%, transparent);
+}
+
+:root[data-theme] .button-primary {
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--color-accent) 42%, transparent),
+    0 0 2px color-mix(in srgb, var(--color-accent) 75%, transparent);
+}
+
+:root[data-theme] .button-primary:hover:not(:disabled) {
+  box-shadow: 0 0 26px color-mix(in srgb, var(--color-accent) 60%, transparent);
+}
+
+:root[data-theme] .button-secondary:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--color-accent) 26%, transparent);
+}
+
+:root[data-theme] .chip:hover:not(:disabled),
+:root[data-theme] .chip[data-state="open"] {
+  box-shadow: 0 0 12px color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
+
+/* Inputs in dialogs get the glow. Textareas are left to the app's own focus
+   styling: the composer draws its own ring on a rounded parent, and a second
+   square glow on the inner textarea clips the corners. */
+:root[data-theme] .field:focus {
+  border-color: var(--color-accent);
+  box-shadow:
+    0 0 0 1px var(--color-accent),
+    0 0 16px color-mix(in srgb, var(--color-accent) 32%, transparent);
+}
+
+:root[data-theme] ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--color-accent) 32%, transparent);
+}
+
+:root[data-theme] ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
+
+:root[data-theme] :focus-visible {
+  outline-color: color-mix(in srgb, var(--color-accent) 75%, transparent);
+  outline-offset: 2px;
+}
+
+@keyframes oss-ui-breathe {
+  0%, 100% { box-shadow: 0 0 10px color-mix(in srgb, var(--color-accent) 18%, transparent); }
+  50%      { box-shadow: 0 0 22px color-mix(in srgb, var(--color-accent) 34%, transparent); }
+}
+
+/*
+ * An active preset chip: accent border and text, with the same breathing glow
+ * as the primary button so "this is shaping the chat" reads at a glance. The
+ * animation sits in the reduced-motion guard below with the others.
+ */
+.preset-chip {
+  border-color: color-mix(in srgb, var(--color-accent) 65%, transparent);
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+
+.preset-chip:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
+/*
+ * The model chip's loading bar. Ollama reports no progress, so this is an
+ * indeterminate sweep rather than a percentage: honest motion, not fake data.
+ */
+@keyframes loadingbar {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(400%); }
+}
+
+/* A toast rises into place instead of appearing, so it reads as arriving. */
+@keyframes toast {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme] .button-primary { animation: oss-ui-breathe 7s ease-in-out infinite; }
+  /* Offset so a cluster of preset chips does not pulse in lockstep. */
+  .preset-chip { animation: oss-ui-breathe 5s ease-in-out infinite; }
+  .preset-chip:nth-child(even) { animation-delay: -2.5s; }
+}
+/*
+ * Chat content must never run off the edge. Long URLs, hashes, code and tables
+ * are the usual culprits, so every block that can hold an unbreakable string is
+ * forced to wrap inside the column instead of widening it.
+ */
+.md-body {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.md-body a,
+.md-body code,
+.md-body strong {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.md-body pre,
+.md-body pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.md-body img {
+  max-width: 100%;
+  height: auto;
+}
+.md-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* Composer dock floats over the transcript: content scrolls behind it and is
+   heavily blurred + dimmed in this band, starting a little above the composer. */
+.composer-blur {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 200px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(6, 10, 14, 0) 0%,
+    rgba(6, 10, 14, 0.42) 26%,
+    rgba(6, 10, 14, 0.78) 62%,
+    rgba(6, 10, 14, 0.92) 100%
+  );
+  -webkit-backdrop-filter: blur(22px) saturate(125%);
+  backdrop-filter: blur(22px) saturate(125%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.55) 18%, black 34%);
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.55) 18%, black 34%);
+}

@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { withStyle } from "../../src/ui/lib/reply-style";
 import type {
   AgentSummary,
   AppBridge,
   AppSettings,
   ChatRow,
+  ConversationMedia,
   ConversationSummary,
   ModelOption,
+  NotesPins,
+  SettingsUpdate,
 } from "../../src/ui/types";
 
 type Store = typeof import("../../src/ui/store");
@@ -20,6 +24,18 @@ const settings: AppSettings = {
   agentId: "agent-2",
   recentCwds: ["/recent"],
   defaultCwd: "/home",
+  contextWindowLimit: null,
+  presets: [],
+  toolPolicies: {},
+  liteMode: false,
+  memoryDisabled: false,
+  searxngUrl: "",
+  braveApiKey: "",
+  searchProviders: [],
+  searchPreferred: "",
+  lastModel: "",
+  reasoningLevel: "",
+  unloadOnQuit: false,
 };
 
 const agents: AgentSummary[] = [
@@ -45,7 +61,7 @@ function createBridge() {
     platform: "darwin",
     onEvent: vi.fn(() => () => undefined),
     getSettings: vi.fn(async () => settings),
-    updateSettings: vi.fn(async () => settings),
+    updateSettings: vi.fn(async (update: SettingsUpdate) => ({ ...settings, ...update })),
     getConnection: vi.fn(),
     reconnect: vi.fn(),
     listAgents: vi.fn(async () => agents),
@@ -62,15 +78,117 @@ function createBridge() {
     writeMemoryFile: vi.fn(),
     deleteMemoryFile: vi.fn(),
     listMemoryHistory: vi.fn(),
+    listMemoryLog: vi.fn(async () => []),
     readMemoryFileAt: vi.fn(),
     listConversations: vi.fn(async () => [conversation("conv-1")]),
     loadHistory: vi.fn(),
     renameConversation: vi.fn(),
     archiveConversation: vi.fn(),
+    forkConversation: vi.fn(),
     sendMessage: vi.fn(),
     stopTurn: vi.fn(),
     respondApproval: vi.fn(),
     selectDirectory: vi.fn(),
+    getAppearance: vi.fn(async () => ({ zoomFactor: 1 })),
+    setZoomFactor: vi.fn(async () => ({ zoomFactor: 1 })),
+    getFitReport: vi.fn(async () => ({
+      gpuName: null,
+      vramGb: 0,
+      vramUsedGb: 0,
+      ramGb: 0,
+      ollamaRunning: false,
+      models: [],
+    })),
+    getLoadedModels: vi.fn(async () => ({ ollamaRunning: false, ready: [], models: [] })),
+    warmModel: vi.fn(async () => ({ ok: true, model: "test" })),
+    getModelCapabilities: vi.fn(async () => ({})),
+    benchmarkModel: vi.fn(async () => ({
+      ok: false,
+      model: "test",
+      loadMs: 0,
+      prefillTokPerSec: 0,
+      decodeTokPerSec: 0,
+      promptTokens: 0,
+      outTokens: 0,
+    })),
+    rebuildModelContext: vi.fn(async () => ({
+      ok: false,
+      model: "test",
+      window: 0,
+      sizeGb: 0,
+      vramGb: 0,
+      decodeTokPerSec: 0,
+    })),
+    webSearch: vi.fn(async () => []),
+    searchBrief: vi.fn(async () => ""),
+    researchBrief: vi.fn(async () => ""),
+    setReasoningEffort: vi.fn(() => ({ ok: true })),
+    researchStart: vi.fn(() => ({ path: "", notepad: "" })),
+    researchSweep: vi.fn(async () => ({
+      ok: false,
+      queries: [],
+      uniqueSources: 0,
+      claims: 0,
+    })),
+    researchRead: vi.fn(() => ({ path: "", notepad: "" })),
+    researchSessions: vi.fn(() => []),
+    getCookbook: vi.fn(async () => ({
+      gpu: null,
+      vramGb: 0,
+      vramUsedGb: 0,
+      ramGb: 0,
+      cores: 0,
+      ollamaRunning: false,
+      rows: [],
+    })),
+    pullModel: vi.fn(async () => ({ ok: false })),
+    unloadModel: vi.fn(async () => ({ ok: false, model: "test" })),
+    loadModel: vi.fn(async () => ({ ok: false, model: "test" })),
+  plannedContextWindow: vi.fn(async () => null),
+    getDependencies: vi.fn(async () => ({ items: [] })),
+    searchHub: vi.fn(async () => ({ query: "", vramGb: 0, ramGb: 0, rows: [] })),
+    hubRepoDetail: vi.fn(async () => ({
+      id: "test/model",
+      downloads: 0,
+      likes: 0,
+      paramsB: null,
+      bestFile: null,
+      bestSizeGb: 0,
+      verdict: "unknown" as const,
+      vramGb: 0,
+      ramGb: 0,
+    })),
+    pullHubFile: vi.fn(async () => ({ ok: false })),
+    probeSearch: vi.fn(async () => []),
+    findSearxng: vi.fn(async () => ({ url: null, tried: [] })),
+    pickFiles: vi.fn(async () => []),
+    readTextFile: vi.fn(() => ({ ok: true, text: "" })),
+    writeTextFile: vi.fn(() => ({ ok: true })),
+    importMedia: vi.fn((path: string): { ok: boolean; path?: string; error?: string } => ({
+      ok: true,
+      path: `C:/data/media/1-${path.split("/").pop()}`,
+    })),
+    getConversationMedia: vi.fn((): ConversationMedia[] => []),
+    addConversationMedia: vi.fn((): ConversationMedia[] => []),
+    removeConversationMedia: vi.fn((): ConversationMedia[] => []),
+    saveImage: vi.fn(async (): Promise<{ ok: boolean; path?: string }> => ({
+      ok: true,
+      path: "C:/data/media/1-image.png",
+    })),
+    savePinnedChats: vi.fn(),
+    previewFile: vi.fn(() => ({ ok: false, kind: "other" as const, name: "", error: "no preview" })),
+    getNotes: vi.fn<AppBridge["getNotes"]>(async () => ""),
+    setNotes: vi.fn<AppBridge["setNotes"]>(async () => ({ ok: true })),
+    getNotesPins: vi.fn((): NotesPins => ({ open: {} })),
+    // Like the real one: pins persist across calls, per conversation.
+    setNotesPinned: vi.fn((() => {
+      const open: Record<string, boolean> = {};
+      return (conversationId: string, pinned: boolean): NotesPins => {
+        if (pinned) open[conversationId] = true;
+        else delete open[conversationId];
+        return { open: { ...open } };
+      };
+    })()),
   } satisfies Record<keyof AppBridge, unknown>;
 }
 
@@ -91,13 +209,77 @@ async function connect() {
   await flush();
 }
 
+let storage: Map<string, string>;
+
 beforeEach(async () => {
   bridge = createBridge();
-  vi.stubGlobal("window", { bridge });
+  // A real window has local storage; several store actions remember things there.
+  storage = new Map<string, string>();
+  vi.stubGlobal("window", {
+    bridge,
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+  });
+  // Store helpers read globalThis.localStorage (the renderer's window.localStorage).
+  vi.stubGlobal("localStorage", (window as unknown as { localStorage: unknown }).localStorage);
   vi.stubGlobal("crypto", { randomUUID: () => "otid-1" });
   // The store reads the bridge when its module loads, so load it fresh.
   vi.resetModules();
   ({ useAppStore, selectCwd, selectModel } = await import("../../src/ui/store"));
+});
+
+describe("draft and last-chat persistence across a restart", () => {
+  it("writes the drafts to localStorage and restores them after a fresh load", async () => {
+    await connect();
+    state().openChat("conv-1");
+    state().setDraft("half typed request");
+    expect(JSON.parse(storage.get("oss-ui.drafts") ?? "{}")).toEqual({ "conv-1": "half typed request" });
+
+    state().openChat(null);
+    state().setDraft("new chat draft");
+    expect(JSON.parse(storage.get("oss-ui.drafts") ?? "{}")).toEqual({
+      "conv-1": "half typed request",
+      new: "new chat draft",
+    });
+
+    // A reload: new module instance reading the same storage.
+    vi.resetModules();
+    ({ useAppStore } = await import("../../src/ui/store"));
+    expect(state().drafts).toEqual({ "conv-1": "half typed request", new: "new chat draft" });
+  });
+
+  it("remembers the unsent new chat as a destination and restores the last conversation", async () => {
+    await connect();
+    state().openChat("conv-1");
+    expect(storage.get("oss-ui.lastChat.agent-2")).toBe("conv-1");
+    state().openChat(null);
+    expect(storage.get("oss-ui.lastChat.agent-2")).toBe("new");
+
+    // Restart while on the unsent new chat: stays there instead of jumping back.
+    vi.resetModules();
+    ({ useAppStore } = await import("../../src/ui/store"));
+    await connect();
+    expect(state().activeId).toBeNull();
+
+    state().openChat("conv-1");
+    vi.resetModules();
+    ({ useAppStore } = await import("../../src/ui/store"));
+    await connect();
+    expect(state().activeId).toBe("conv-1");
+  });
+
+  it("does not open a phone chat while the user is drafting in another chat", async () => {
+    await connect();
+    state().openChat(null);
+    state().setDraft("still writing this");
+    state().handleEvent({ type: "portal.open", conversationId: "conv-1" });
+    await flush();
+    await flush();
+    expect(state().activeId).toBeNull();
+  });
 });
 
 describe("connection", () => {
@@ -123,6 +305,7 @@ describe("connection", () => {
     expect(state().agents).toEqual([]);
     expect(state().agentId).toBeNull();
     expect(state().conversations).toEqual([]);
+    expect(state().notices.at(-1)).toMatchObject({ message: expect.stringContaining("connection"), kind: "error" });
   });
 
   it("loads providers only when the server keeps its own keys", async () => {
@@ -151,6 +334,40 @@ describe("models", () => {
     bridge.listModels.mockRejectedValue(new Error("provider down"));
     await state().refreshModels();
     expect(state().models).toEqual([model]);
+  });
+
+  it("sends a local model under the provider spelling the catalog uses", async () => {
+    bridge.sendMessage.mockResolvedValue(conversation("conv-1"));
+    // The app's own model list spells the provider "llama-cpp"; the harness
+    // catalog spells it "llama.cpp", and a handle it does not know fails the
+    // send with "Unknown model". The send rediscovers first (a local model can
+    // appear while the app runs), so the bridge is what supplies the catalog.
+    bridge.listModels.mockResolvedValue([{ id: "Qwen4", handle: "llama.cpp/Qwen4", label: "Qwen4" }]);
+    useAppStore.setState({
+      activeId: "conv-1",
+      conversations: [conversation("conv-1", { model: "llama-cpp" })],
+      models: [{ id: "Qwen4", handle: "llama.cpp/Qwen4", label: "Qwen4" }],
+    });
+
+    state().setModel("llama-cpp/Qwen4");
+    await state().send("hi");
+
+    expect(bridge.sendMessage.mock.lastCall?.[0]).toMatchObject({ model: "llama.cpp/Qwen4" });
+  });
+
+  it("sends a served model under a provider prefix instead of its bare id", async () => {
+    bridge.sendMessage.mockResolvedValue(conversation("conv-1"));
+    useAppStore.setState({
+      activeId: "conv-1",
+      conversations: [conversation("conv-1")],
+      // llama-server serves under a bare id; the harness cannot resolve that.
+      models: [],
+    });
+
+    state().setModel("Qwen4-35B-A3B-IQ2_XXS");
+    await state().send("hi");
+
+    expect(bridge.sendMessage.mock.lastCall?.[0]).toMatchObject({ model: "llama.cpp/Qwen4-35B-A3B-IQ2_XXS" });
   });
 
   it("passes the force flag through to the backend", async () => {
@@ -183,6 +400,21 @@ describe("turn events", () => {
     expect(state().chats.c?.rows).toEqual([assistant("a1", "x")]);
   });
 
+  it("shows a compaction as its own row and keeps it after the turn", () => {
+    const { handleEvent } = state();
+    const compacted = {
+      kind: "compaction" as const,
+      key: "c1",
+      summary: "Earlier messages, summarized.",
+      stats: { contextTokensBefore: 117_294, contextTokensAfter: 76_924, contextWindow: 128_000 },
+    };
+    handleEvent({ type: "turn.started", conversationId: "c" });
+    handleEvent({ type: "turn.rows", conversationId: "c", rows: [assistant("a1", "x"), compacted] });
+    handleEvent({ type: "turn.finished", conversationId: "c" });
+
+    expect(state().chats.c?.rows).toEqual([assistant("a1", "x"), compacted]);
+  });
+
   it("settles the chat when the turn finishes, keeping any error", () => {
     const { handleEvent } = state();
     handleEvent({ type: "turn.started", conversationId: "c" });
@@ -199,6 +431,25 @@ describe("turn events", () => {
       approvals: [],
       error: "No credit",
     });
+  });
+
+  it("announces a turn that finishes in another chat, since nothing else shows it", () => {
+    useAppStore.setState({
+      activeId: "conv-1",
+      conversations: [conversation("conv-1"), conversation("conv-2", { title: "Trailer quote" })],
+    });
+    const { handleEvent } = state();
+    handleEvent({ type: "turn.finished", conversationId: "conv-2" });
+
+    expect(state().notices.at(-1)).toMatchObject({ message: "A background turn finished", detail: "Trailer quote" });
+  });
+
+  it("stays quiet when the turn that finished is the one on screen", () => {
+    useAppStore.setState({ activeId: "conv-1" });
+    const { handleEvent } = state();
+    handleEvent({ type: "turn.finished", conversationId: "conv-1" });
+
+    expect(state().notices).toHaveLength(0);
   });
 
   it("tracks approval requests without duplicating a repeated one", () => {
@@ -236,7 +487,9 @@ describe("sending", () => {
     expect(bridge.sendMessage).toHaveBeenCalledWith({
       agentId: "agent-2",
       conversationId: null,
-      text: "build it",
+      // The agent gets the message plus the reply-style guidance; the bubble
+      // keeps the user's own words (checked above).
+      text: withStyle("build it"),
       otid: "otid-1",
       cwd: "/recent",
     });
@@ -261,7 +514,7 @@ describe("sending", () => {
     await state().send("  next step  ");
     expect(state().chats["conv-1"]).toMatchObject({ running: true, error: null });
     expect(state().chats["conv-1"]?.rows).toEqual([
-      { kind: "user", key: "user:otid:otid-1", text: "next step", otid: "otid-1" },
+      { kind: "user", key: "user:otid:otid-1", text: "next step", otid: "otid-1", at: expect.any(Number) },
     ]);
   });
 
@@ -271,7 +524,7 @@ describe("sending", () => {
 
     await state().send("try this");
     expect(state().drafts["conv-1"]).toBe("try this");
-    expect(state().notice).toBe("Runtime stopped");
+    expect(state().notices.at(-1)).toMatchObject({ message: "Runtime stopped", kind: "error" });
     expect(state().chats["conv-1"]).toMatchObject({ running: false, rows: [] });
   });
 
@@ -281,6 +534,36 @@ describe("sending", () => {
     await state().send("again");
     await state().send("   ");
     expect(bridge.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("keeps dropped media per chat, copied into the app's data first", async () => {
+    const media = { path: "C:/data/media/1-notes.txt", name: "notes.txt", addedAt: 1 };
+    bridge.addConversationMedia.mockReturnValue([media]);
+
+    await state().addMedia("conv-1", "C:/Users/PC/notes.txt");
+    expect(bridge.importMedia).toHaveBeenCalledWith("C:/Users/PC/notes.txt");
+    expect(bridge.addConversationMedia).toHaveBeenCalledWith("conv-1", media.path);
+    expect(state().media["conv-1"]).toEqual([media]);
+    // Nothing leaks into another chat.
+    expect(state().media["conv-2"]).toBeUndefined();
+  });
+
+  it("does not list a file it could not copy", async () => {
+    bridge.importMedia.mockReturnValue({ ok: false, error: "gone" });
+
+    await state().addMedia("conv-1", "C:/missing.txt");
+    expect(bridge.addConversationMedia).not.toHaveBeenCalled();
+    expect(state().media["conv-1"]).toBeUndefined();
+    expect(state().notices.at(-1)).toMatchObject({ message: "gone", kind: "error" });
+  });
+
+  it("closes the pane when the file it shows is removed", async () => {
+    const media = { path: "C:/data/media/a.txt", name: "a.txt", addedAt: 1 };
+    useAppStore.setState({ rightPane: { path: media.path, text: "hi" } });
+    bridge.removeConversationMedia.mockReturnValue([]);
+
+    await state().removeMedia("conv-1", media.path);
+    expect(state().rightPane).toBeNull();
   });
 
   it("sends a model only when the user picked a different one for the chat", async () => {
@@ -299,6 +582,60 @@ describe("sending", () => {
     await state().send("new model");
     expect(bridge.sendMessage.mock.lastCall?.[0]).toMatchObject({ model: "provider/other" });
     expect(state().modelOverrides["conv-1"]).toBeUndefined();
+  });
+
+  it("sends a picked preset as a harness block, keeping it out of the bubble", async () => {
+    bridge.sendMessage.mockResolvedValue(conversation("conv-1"));
+    useAppStore.setState({
+      activeId: "conv-1",
+      settings: {
+        ...settings,
+        presets: [{ name: "Critic", systemPrompt: "Argue against it." }],
+      },
+    });
+
+    state().togglePreset("conv-1", "Critic");
+    await state().send("rate this");
+
+    // The bubble is the user's words only...
+    expect(state().chats["conv-1"]?.rows[0]).toMatchObject({ kind: "user", text: "rate this" });
+    // ...while the agent gets the preset inside a marked block, after the style.
+    const sent = bridge.sendMessage.mock.lastCall?.[0] as { text: string };
+    expect(sent.text.startsWith(withStyle("rate this"))).toBe(true);
+    expect(sent.text).toContain("<harness-preset>");
+    expect(sent.text).toContain("## Critic\nArgue against it.");
+    expect(sent.text).toContain("</harness-preset>");
+  });
+
+  it("keeps presets per chat, and carries the unsent chat's into its conversation", async () => {
+    bridge.sendMessage.mockResolvedValue(conversation("new-conv"));
+
+    state().togglePreset("new", "Critic");
+    expect(state().activePresets.new).toEqual(["Critic"]);
+    // Nothing leaks into another chat.
+    expect(state().activePresets["conv-1"]).toBeUndefined();
+
+    await state().send("build it");
+    // Once the conversation exists the chips follow it in, so they stay visible.
+    expect(state().activePresets.new).toBeUndefined();
+    expect(state().activePresets["new-conv"]).toEqual(["Critic"]);
+
+    // Toggling the same name again turns it off, and an empty set is dropped.
+    state().togglePreset("new-conv", "Critic");
+    expect(state().activePresets["new-conv"]).toBeUndefined();
+  });
+
+  it("does not repeat the built-in presets after they were deleted", async () => {
+    // Like the real bridge: a settings write returns the settings as saved.
+    bridge.updateSettings.mockImplementation(async (update: SettingsUpdate) => ({ ...settings, ...update }));
+    const seeded = await state().seedPresets(settings);
+    expect(seeded.presets?.length).toBeGreaterThan(0);
+    expect(bridge.updateSettings).toHaveBeenCalledWith({ presets: seeded.presets });
+
+    // The seed is remembered, so an empty list is a choice, not a fresh install.
+    bridge.updateSettings.mockClear();
+    await state().seedPresets(settings);
+    expect(bridge.updateSettings).not.toHaveBeenCalled();
   });
 });
 
@@ -352,5 +689,45 @@ describe("agents", () => {
     await state().updateAgent({ name: "Renamed" });
     expect(bridge.updateAgent).toHaveBeenCalledWith("agent-2", { name: "Renamed" });
     expect(state().agents.find((agent) => agent.id === "agent-2")?.name).toBe("Renamed");
+  });
+});
+
+describe("notes", () => {
+  it("toggles the panel per chat and remembers the pin", async () => {
+    await state().toggleNotes("conv-1");
+    expect(state().notesOpen["conv-1"]).toBe(true);
+    expect(bridge.setNotesPinned).toHaveBeenCalledWith("conv-1", true);
+
+    await state().toggleNotes("conv-1");
+    expect(state().notesOpen["conv-1"]).toBe(false);
+    expect(bridge.setNotesPinned).toHaveBeenLastCalledWith("conv-1", false);
+  });
+
+  it("reads a chat's notes once, on first open", async () => {
+    bridge.getNotes.mockResolvedValue("trailer: 2 inch tube, $40/hr");
+    await state().toggleNotes("conv-1");
+    await state().toggleNotes("conv-1");
+    await state().toggleNotes("conv-1");
+    expect(bridge.getNotes).toHaveBeenCalledTimes(1);
+    expect(state().notes["conv-1"]).toBe("trailer: 2 inch tube, $40/hr");
+  });
+
+  it("keeps notes separate between chats", async () => {
+    bridge.getNotes.mockImplementation(async (conversationId) =>
+      conversationId === "conv-1" ? "first chat" : "second chat",
+    );
+    await state().loadNotes("conv-1");
+    await state().loadNotes("conv-2");
+    expect(state().notes).toMatchObject({ "conv-1": "first chat", "conv-2": "second chat" });
+  });
+
+  it("saves notes to disk and reports a write failure", async () => {
+    await state().saveNotes("conv-1", "decision: keep the weld cap");
+    expect(bridge.setNotes).toHaveBeenCalledWith("conv-1", "decision: keep the weld cap");
+    expect(state().notes["conv-1"]).toBe("decision: keep the weld cap");
+
+    bridge.setNotes.mockResolvedValue({ ok: false, error: "disk full" });
+    await state().saveNotes("conv-1", "more");
+    expect(state().notices.at(-1)).toMatchObject({ kind: "error" });
   });
 });

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { relativeToFolder, toolLabel, toolSummary } from "../lib/format";
+import { useAppStore } from "../store";
 import type { ApprovalDecision, ApprovalRequest } from "../types";
 
 type Question = {
@@ -116,6 +117,52 @@ function proposedText(input: Record<string, unknown>): string | null {
   return null;
 }
 
+/**
+ * The exact change, not just the text. `old_string` lines are shown as removed
+ * and `new_string` lines as added, which is what makes a write reviewable.
+ */
+function DiffView({ input }: { input: Record<string, unknown> }) {
+  const oldText = typeof input.old_string === "string" ? input.old_string : null;
+  const newText = typeof input.new_string === "string" ? input.new_string : null;
+  const writeText = typeof input.content === "string" ? input.content : null;
+  const edits = Array.isArray(input.edits) ? (input.edits as Array<Record<string, unknown>>) : null;
+
+  const block = (text: string | null, tone: "removed" | "added") => {
+    if (!text) return null;
+    return text.split("\n").map((line, index) => (
+      <div
+        key={`${tone}-${index}`}
+        className={
+          tone === "removed"
+            ? "bg-error-light px-2 text-error"
+            : "bg-success-light px-2 text-success"
+        }
+      >
+        {tone === "removed" ? "-" : "+"} {line || " "}
+      </div>
+    ));
+  };
+
+  const pairs: Array<{ oldText: string | null; newText: string | null }> = edits
+    ? edits.map((edit) => ({
+        oldText: typeof edit.old_string === "string" ? edit.old_string : null,
+        newText: typeof edit.new_string === "string" ? edit.new_string : null,
+      }))
+    : [{ oldText, newText }];
+
+  return (
+    <div className="mt-2 max-h-60 overflow-auto rounded-xl border border-border py-1 font-mono text-[11px] leading-relaxed">
+      {pairs.map((pair, index) => (
+        <div key={index}>
+          {block(pair.oldText, "removed")}
+          {block(pair.newText, "added")}
+        </div>
+      ))}
+      {writeText ? <div>{block(writeText, "added")}</div> : null}
+    </div>
+  );
+}
+
 export function ApprovalPanel({
   request,
   queued,
@@ -132,7 +179,8 @@ export function ApprovalPanel({
   const questions = (request.input as { questions?: Question[] }).questions;
   const isQuestion = request.toolName === "AskUserQuestion" && Array.isArray(questions);
   const summary = relativeToFolder(toolSummary(request.input), cwd);
-  const proposed = proposedText(request.input);
+  const grantTool = useAppStore((state) => state.grantTool);
+  const sessionGrants = useAppStore((state) => state.sessionGrants);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-6 pb-3">
@@ -151,11 +199,14 @@ export function ApprovalPanel({
             <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-surface-tertiary p-3 font-mono text-xs text-ink-800">
               {summary || JSON.stringify(request.input, null, 2)}
             </pre>
-            {proposed && (
-              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-border p-3 font-mono text-xs text-ink-700">
-                {proposed}
-              </pre>
-            )}
+            {proposedText(request.input) || typeof request.input.old_string === "string" ? (
+              <DiffView input={request.input} />
+            ) : null}
+            {sessionGrants.length > 0 ? (
+              <p className="mt-2 text-[11px] text-muted">
+                Allowed for this session: {sessionGrants.join(", ")}
+              </p>
+            ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -164,6 +215,14 @@ export function ApprovalPanel({
                 onClick={() => onDecide({ behavior: "allow" })}
               >
                 Allow
+              </button>
+              <button
+                type="button"
+                className={secondaryButton}
+                title={`Stop asking about ${toolLabel(request.toolName)} until the app restarts`}
+                onClick={() => grantTool(request.requestId, request.toolName)}
+              >
+                Always allow {toolLabel(request.toolName)}
               </button>
               {request.suggestions.map((suggestion) => (
                 <button

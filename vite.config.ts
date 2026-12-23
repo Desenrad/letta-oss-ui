@@ -12,7 +12,9 @@ export default defineConfig({
 		chunkSizeWarningLimit: 1500,
 	},
 	server: {
+		// The port is a starting point, not a requirement: a stale dev server must
+		// not kill the launch. strictPort stays off so vite moves to the next free
+		// port, and launch.bat frees this app's own leftover vite first.
 		port: 5173,
-		strictPort: true,
 	},
 });

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { AppBridge, AppEvent, AppRequests } from "./types.js" with { "resolution-mode": "import" };
 
 const METHODS = [
@@ -20,15 +20,58 @@ const METHODS = [
   "writeMemoryFile",
   "deleteMemoryFile",
   "listMemoryHistory",
+  "listMemoryLog",
   "readMemoryFileAt",
   "listConversations",
   "loadHistory",
   "renameConversation",
   "archiveConversation",
+  "forkConversation",
   "sendMessage",
   "stopTurn",
   "respondApproval",
   "selectDirectory",
+  "getAppearance",
+  "setZoomFactor",
+  "getFitReport",
+  "getLoadedModels",
+  "warmModel",
+  "unloadModel",
+  "loadModel",
+  "plannedContextWindow",
+  "getModelCapabilities",
+  "benchmarkModel",
+  "rebuildModelContext",
+  "webSearch",
+  "searchBrief",
+  "probeSearch",
+  "findSearxng",
+  "researchBrief",
+  "setReasoningEffort",
+  "researchStart",
+  "researchSweep",
+  "researchRead",
+  "researchSessions",
+  "getCookbook",
+  "getDependencies",
+  "pullModel",
+  "searchHub",
+  "hubRepoDetail",
+  "pullHubFile",
+  "pickFiles",
+  "readTextFile",
+  "writeTextFile",
+  "importMedia",
+  "getConversationMedia",
+  "addConversationMedia",
+  "removeConversationMedia",
+  "saveImage",
+  "savePinnedChats",
+  "previewFile",
+  "getNotes",
+  "setNotes",
+  "getNotesPins",
+  "setNotesPinned",
 ] as const satisfies readonly (keyof AppRequests)[];
 
 // Fails to compile if a request is added to AppRequests but not listed above.
@@ -62,3 +105,15 @@ const bridge = {
 } as AppBridge;
 
 contextBridge.exposeInMainWorld("bridge", bridge);
+
+// Electron removed File.path in v32; a dropped file still has a real path, and the
+// renderer needs it to open and save the file rather than a copy of its text.
+contextBridge.exposeInMainWorld("electronFiles", {
+  pathFor: (file: File): string => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return "";
+    }
+  },
+});

@@ -4,6 +4,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { modelLabel, relativeTime } from "../lib/format";
 import { useAppStore } from "../store";
 import type { ConnectionState, ConversationSummary } from "../types";
+import { ChatMedia } from "./ChatMedia";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -99,6 +100,9 @@ function ConversationItem({
   const waiting = useAppStore((state) => (state.chats[conversation.id]?.approvals.length ?? 0) > 0);
   const openChat = useAppStore((state) => state.openChat);
   const archiveConversation = useAppStore((state) => state.archiveConversation);
+  const pinned = useAppStore((state) => state.pinned.includes(conversation.id));
+  const togglePin = useAppStore((state) => state.togglePin);
+  const branchChat = useAppStore((state) => state.branchChat);
 
   return (
     <div
@@ -112,6 +116,9 @@ function ConversationItem({
         <span className={`min-w-0 flex-1 truncate text-sm ${active ? "text-ink-900" : "text-ink-800"}`}>
           {conversation.title || "New chat"}
         </span>
+        {pinned ? (
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title="Pinned" />
+        ) : null}
         {running ? (
           waiting ? (
             <span className="h-2 w-2 shrink-0 rounded-full bg-warning" title="Waiting for you" />
@@ -136,8 +143,17 @@ function ConversationItem({
             <DropdownMenu.Item className={menuItem} onSelect={() => onRename(conversation)}>
               Rename
             </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className={menuItem}
+              onSelect={() => void branchChat(conversation.id)}
+            >
+              Branch chat
+            </DropdownMenu.Item>
             <DropdownMenu.Item className={menuItem} onSelect={() => onResume(conversation)}>
               Resume in Letta Code
+            </DropdownMenu.Item>
+            <DropdownMenu.Item className={menuItem} onSelect={() => togglePin(conversation.id)}>
+              {pinned ? "Unpin" : "Pin to top"}
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="my-1 h-px bg-border" />
             <DropdownMenu.Item
@@ -265,6 +281,10 @@ function ResumeDialog({
 export function Sidebar() {
   const conversations = useAppStore((state) => state.conversations);
   const conversationsLoaded = useAppStore((state) => state.conversationsLoaded);
+  const pinnedIds = useAppStore((state) => state.pinned);
+  const pinnedSet = new Set(pinnedIds);
+  const pinnedConversations = conversations.filter((conversation) => pinnedSet.has(conversation.id));
+  const otherConversations = conversations.filter((conversation) => !pinnedSet.has(conversation.id));
   const agentId = useAppStore((state) => state.agentId);
   const connection = useAppStore((state) => state.connection);
   const openChat = useAppStore((state) => state.openChat);
@@ -281,8 +301,22 @@ export function Sidebar() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // The job ledger: which chats are working right now, and for how long.
+  const chats = useAppStore((state) => state.chats);
+  const runningConversations = conversations.filter(
+    (conversation) => chats[conversation.id]?.running === true,
+  );
+  const runningCount = runningConversations.length;
+  const [clock, setClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (runningCount === 0) return;
+    const timer = window.setInterval(() => setClock(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [runningCount]);
+
   return (
-    <aside className="flex w-[272px] shrink-0 flex-col border-r border-border bg-sidebar">
+    <aside className="sidebar-pane flex w-[272px] shrink-0 flex-col border-r border-border bg-sidebar">
       <div className={`app-drag shrink-0 ${isMac ? "h-12" : "h-3"}`} />
       <div className="px-2.5">
         <AgentSwitcher />
@@ -312,8 +346,55 @@ export function Sidebar() {
         {agentId && conversationsLoaded && conversations.length === 0 && (
           <p className="px-2.5 py-3 text-xs text-muted">No chats yet.</p>
         )}
+        {runningCount > 0 ? (
+          <div className="mb-2 rounded-lg border border-border bg-surface-secondary px-2.5 py-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Working</p>
+            {runningConversations.map((conversation) => {
+              const chat = chats[conversation.id];
+              const waiting = (chat?.approvals.length ?? 0) > 0;
+              const elapsed = chat?.startedAt ? Math.max(0, clock - chat.startedAt) : 0;
+              const clockText = `${String(Math.floor(elapsed / 60_000)).padStart(2, "0")}:${String(
+                Math.floor((elapsed % 60_000) / 1_000),
+              ).padStart(2, "0")}`;
+              return (
+                <div key={conversation.id} className="mt-1 flex items-baseline gap-2 text-[11px]">
+                  <span className="shrink-0 tabular-nums text-muted">{clockText}</span>
+                  <span
+                    className={`min-w-0 flex-1 truncate ${waiting ? "text-warning" : "text-ink-800"}`}
+                  >
+                    {conversation.title || "New chat"}
+                  </span>
+                  {chat?.activity ? (
+                    <span className="max-w-[45%] truncate text-muted">{chat.activity}</span>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+        {pinnedConversations.length > 0 ? (
+          <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
+            Pinned
+          </p>
+        ) : null}
         <div className="flex flex-col gap-0.5">
-          {conversations.map((conversation) => (
+          {pinnedConversations.map((conversation) => (
+            <ConversationItem
+              key={conversation.id}
+              conversation={conversation}
+              now={now}
+              onRename={setRenaming}
+              onResume={setResuming}
+            />
+          ))}
+        </div>
+        {pinnedConversations.length > 0 && otherConversations.length > 0 ? (
+          <p className="px-2.5 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wide text-muted">
+            Recent
+          </p>
+        ) : null}
+        <div className="flex flex-col gap-0.5">
+          {otherConversations.map((conversation) => (
             <ConversationItem
               key={conversation.id}
               conversation={conversation}
@@ -324,6 +405,8 @@ export function Sidebar() {
           ))}
         </div>
       </nav>
+
+      <ChatMedia />
 
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3.5 py-2.5">
         <ConnectionBadge connection={connection} />

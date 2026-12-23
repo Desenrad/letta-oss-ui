@@ -27,6 +27,237 @@ export type AppSettings = {
   agentId: string | null;
   recentCwds: string[];
   defaultCwd: string;
+  contextWindowLimit: number | null;
+  presets: Preset[];
+  /** Saved answer per tool. Missing means "ask". */
+  toolPolicies: Record<string, ToolPolicy>;
+  /** Trim the tool surface so a small local model can hold the prompt. */
+  liteMode: boolean;
+  /** Run sessions without the agent's memory, like a plain local chat. */
+  memoryDisabled: boolean;
+  /** Base URL of a SearXNG instance, e.g. http://127.0.0.1:8080 */
+  searxngUrl: string;
+  /** Brave Search API key; $5 of credit covers about 1,000 requests a month. */
+  braveApiKey: string;
+  /** Search providers to try, in order. Empty means the sensible keyless default. */
+  searchProviders: string[];
+  /** Tried first whatever the order, when set. */
+  searchPreferred: string;
+  /** The model picked last; empty when none was ever chosen. */
+  lastModel: string;
+  /** Reasoning level for local models, or empty for the model's own default. */
+  reasoningLevel: string;
+  /** Stop llama-server and Ollama models when the app quits. On unless turned off. */
+  unloadOnQuit: boolean;
+};
+
+/**
+ * One file the user dropped into a chat. Kept per conversation and persisted,
+ * so the list survives a restart; the file itself stays where it was dropped.
+ */
+export type ConversationMedia = {
+  path: string;
+  name: string;
+  /** When it was added, for ordering and for showing the newest last. */
+  addedAt: number;
+};
+
+/**
+ * One transient message shown as a toast. `kind` picks the tone: a plain note,
+ * a long-running job, a success, or a failure. `progress` draws a bar under the
+ * message: 0 to 1 for real progress, 0 for an indeterminate sweep, undefined
+ * for no bar.
+ */
+export type AppNotice = {
+  id: number;
+  message: string;
+  kind: "info" | "progress" | "done" | "error";
+  /** What the message was about, shown under it when a chat is not on screen. */
+  detail?: string;
+  /** Fraction complete, 0 to 1. 0 renders an indeterminate bar. */
+  progress?: number;
+};
+
+export type AppearanceState = {
+  /** Page zoom factor applied to every window. 1 means 100%. */
+  zoomFactor: number;
+};
+
+/** One local model measured against this machine's memory. */
+export type LocalModelFit = {
+  name: string;
+  sizeGb: number;
+  verdict: "fits" | "offload" | "too-big";
+  message: string;
+  /** GB that would leave VRAM for system RAM. Zero when it fits. */
+  spillGb: number;
+  /** Measured resident size when the runtime is holding it right now. */
+  loadedGb?: number;
+  /** How much of that resident size is on the GPU, when known. */
+  loadedVramGb?: number;
+  /** Which runtime serves it: Ollama's registry or a llama-server process. */
+  source?: "ollama" | "server";
+};
+
+/** One row of the model cookbook. */
+export type CookbookRow = {
+  name: string;
+  paramsB: number | null;
+  quant: string | null;
+  /** Weight file size on disk. */
+  diskGb: number;
+  /** Estimated VRAM requirement, weights plus context. */
+  requiredGb: number;
+  /** Tokens per second: an estimate unless tpsMeasured says otherwise. */
+  tps: number | null;
+  /** True when tps came from turns this model actually ran. */
+  tpsMeasured?: boolean;
+  /** Heuristic quality score from parameter count, the same shape Odysseus uses. */
+  score: number | null;
+  context: number | null;
+  /** True when the window comes from the model file rather than its architecture max. */
+  quantisedContext: boolean;
+  fit: "perfect" | "good" | "marginal" | "too_tight" | "no_fit" | "unknown";
+  tools: boolean;
+  /** Raw capability list from Ollama: tools, vision, thinking, embedding. */
+  capabilities: string[];
+  mode: "gpu" | "cpu only";
+  loaded: boolean;
+  servedVramGb: number;
+  /** Which runtime serves it: Ollama's registry or a llama-server process. */
+  source: "ollama" | "server";
+};
+
+/** Hardware and rows for the cookbook view. */
+export type CookbookReport = {
+  gpu: string | null;
+  vramGb: number;
+  vramUsedGb: number;
+  ramGb: number;
+  cores: number;
+  ollamaRunning: boolean;
+  rows: CookbookRow[];
+  /** Web-search digest for a model the scan did not find, when one was asked for. */
+  searchBrief?: string | null;
+};
+
+/** One checked runtime or hardware helper for the Dependencies tab. */
+export type DependencyItem = {
+  name: string;
+  ok: boolean;
+  required: boolean;
+  detail: string;
+};
+
+export type DepReport = { items: DependencyItem[] };
+
+export type FitReport = {
+  gpuName: string | null;
+  vramGb: number;
+  /** VRAM in use right now, from nvidia-smi. */
+  vramUsedGb: number;
+  ramGb: number;
+  ollamaRunning: boolean;
+  models: LocalModelFit[];
+};
+
+/** A model the local runtime is currently holding in memory. */
+export type LoadedModel = {
+  /** What the harness addresses it by: Ollama's tag, or a served GGUF's full id. */
+  name: string;
+  /** For a llama-server model: the GGUF's file name, what a pick is matched against. */
+  file?: string;
+  sizeGb: number;
+  /** How much of that resident size sits in GPU memory. */
+  vramGb: number;
+  expiresAt: string | null;
+  /** For a llama-server model: the port it is served on, so it can be stopped. */
+  port?: number;
+};
+
+/** What Ollama declares about a model, beyond its weight file. */
+export type ModelInfo = {
+  /** "tools", "thinking", "vision", "completion", "embedding". */
+  capabilities: string[];
+  /** The context window this model is actually served with (num_ctx). */
+  window: number | null;
+  /** The largest window the architecture supports. */
+  nativeWindow: number | null;
+  /** The tag this variant was built from, e.g. "qwen3:8b". */
+  parent: string | null;
+  /** Declared parameter count in billions, e.g. 20.9 for gpt-oss:20b. */
+  params: number | null;
+  /** Quantisation level Ollama reports, e.g. Q4_K_M. */
+  quant: string | null;
+  /** Transformer layers, from model_info; null when the model does not say. */
+  layers: number | null;
+  /** Experts per layer for a mixture-of-experts model; null for a dense one. */
+  experts: number | null;
+};
+
+/** One web result. */
+export type SearchHit = {
+  title: string;
+  url: string;
+  snippet: string;
+};
+
+/** A research notepad on disk. */
+export type ResearchView = {
+  path: string;
+  notepad: string;
+};
+
+/** What one sweep of a research session did. */
+export type ResearchSweep = {
+  ok: boolean;
+  queries: string[];
+  uniqueSources: number;
+  claims: number;
+  /** How many of those sources rate high quality. Zero means secondary only. */
+  authoritative?: number;
+  /** True when a sweep added nothing, which is the skill's stop condition. */
+  converged?: boolean;
+  error?: string;
+};
+
+/** What an indexing run did. */
+export type DocIndexReport = {
+  ok: boolean;
+  root: string;
+  files: number;
+  chunks: number;
+  skipped: number;
+  error?: string;
+};
+
+/** Outcome of rebuilding a model at a different context window. */
+export type RebuildResult = {
+  ok: boolean;
+  /** Handle to select afterwards, e.g. "ollama/qwen3:8b-40k". */
+  model: string;
+  window: number;
+  sizeGb: number;
+  vramGb: number;
+  decodeTokPerSec: number;
+  error?: string;
+};
+
+export type LoadedModelsReport = {
+  ollamaRunning: boolean;
+  ready: string[];
+  models: LoadedModel[];
+};
+
+/** A timed generation, so speed is a measurement rather than a feeling. */
+export type BenchmarkResult = {
+  ok: boolean;
+  model: string;
+  loadMs: number;
+  prefillTokPerSec: number;
+  decodeTokPerSec: number;
+  promptTokens: number;
+  outTokens: number;
 };
 
 export type SettingsUpdate = {
@@ -38,7 +269,28 @@ export type SettingsUpdate = {
   serverToken?: string | null;
   permissionMode?: PermissionMode;
   agentId?: string | null;
+  contextWindowLimit?: number | null;
+  presets?: Preset[];
+  toolPolicies?: Record<string, ToolPolicy>;
+  liteMode?: boolean;
+  memoryDisabled?: boolean;
+  searxngUrl?: string;
+  braveApiKey?: string;
+  searchProviders?: string[];
+  searchPreferred?: string;
+  lastModel?: string;
+  reasoningLevel?: string;
 };
+
+export type Preset = {
+  name: string;
+  temperature?: number;
+  maxTokens?: number;
+  systemPrompt?: string;
+};
+
+/** What happens when a given tool asks for permission. */
+export type ToolPolicy = "ask" | "allow" | "deny";
 
 export type ConnectionState =
   | { status: "connecting"; backend: BackendKind }
@@ -128,6 +380,8 @@ export type MemoryCommit = {
   message: string;
   timestamp: number;
   author: string | null;
+  /** Files the commit touched. Present in the whole-memory timeline. */
+  files?: string[];
 };
 
 export type ConversationSummary = {
@@ -145,6 +399,10 @@ export type ChatTextRow = {
   text: string;
   /** Correlates an optimistic user row with the message Letta persists. */
   otid?: string;
+  /** When the message was sent or produced (epoch ms), for the timestamp under it. */
+  at?: number;
+  /** Original stored text with harness wrappers, for the right-click Inspect view. */
+  raw?: string;
 };
 
 export type ChatToolRow = {
@@ -157,7 +415,20 @@ export type ChatToolRow = {
   result?: { content: string; isError: boolean };
 };
 
-export type ChatRow = ChatTextRow | ChatToolRow;
+/** A context compaction: the summary that replaced earlier messages, plus its stats. */
+export type ChatCompactionRow = {
+  kind: "compaction";
+  key: string;
+  summary: string;
+  stats?: {
+    trigger?: string;
+    contextTokensBefore?: number;
+    contextTokensAfter?: number;
+    contextWindow?: number;
+  };
+};
+
+export type ChatRow = ChatTextRow | ChatToolRow | ChatCompactionRow;
 
 export type ApprovalRequest = {
   requestId: string;
@@ -187,7 +458,23 @@ export type SendMessageInput = {
   text: string;
   otid: string;
   cwd: string;
+  /** Voice-mode turn: skip the model's thinking for a quick spoken reply. */
+  fast?: boolean;
   model?: string;
+};
+
+/** What the in-app viewer gets for one attached local file. */
+export type FilePreviewResult = {
+  ok: boolean;
+  kind: "image" | "pdf" | "text" | "docx" | "doc" | "other";
+  name: string;
+  size?: number;
+  mime?: string;
+  /** image and pdf: the bytes as a data URL the renderer can show. */
+  dataUrl?: string;
+  /** text, docx and doc: plain text content. */
+  text?: string;
+  error?: string;
 };
 
 /** Main -> renderer push events. */
@@ -201,7 +488,14 @@ export type AppEvent =
   | { type: "approval.requested"; conversationId: string; request: ApprovalRequest }
   | { type: "approval.resolved"; conversationId: string; requestId: string }
   | { type: "conversation.updated"; conversation: ConversationSummary }
-  | { type: "menu"; command: "new-chat" | "settings" };
+  | { type: "models.changed" }
+  | { type: "notice"; notice: AppNotice }
+  | { type: "portal.open"; conversationId: string }
+  | { type: "portal.sent"; conversationId: string; text: string; otid: string }
+  | { type: "menu"; command: "new-chat" | "settings" | "zoom-in" | "zoom-out" | "zoom-reset" };
+
+/** Which chats keep their notes panel open across restarts. */
+export type NotesPins = { open: Record<string, boolean> };
 
 /** Renderer -> main requests. Every method is an `ipcRenderer.invoke` round trip. */
 export type AppRequests = {
@@ -227,15 +521,137 @@ export type AppRequests = {
   writeMemoryFile(agentId: string, path: string, content: string): void;
   deleteMemoryFile(agentId: string, path: string): void;
   listMemoryHistory(agentId: string, path: string): MemoryCommit[];
+  listMemoryLog(agentId: string, limit: number): MemoryCommit[];
   readMemoryFileAt(agentId: string, path: string, sha: string): string;
   listConversations(agentId: string): ConversationSummary[];
   loadHistory(conversationId: string, limit: number): HistoryResult;
   renameConversation(conversationId: string, title: string): ConversationSummary;
   archiveConversation(conversationId: string): void;
+  /** Copy a conversation up to a message (or the tip) into a new one. */
+  forkConversation(conversationId: string, messageId?: string | null): ConversationSummary;
   sendMessage(input: SendMessageInput): ConversationSummary;
   stopTurn(conversationId: string): void;
   respondApproval(conversationId: string, requestId: string, decision: ApprovalDecision): void;
   selectDirectory(): string | null;
+  getAppearance(): AppearanceState;
+  setZoomFactor(factor: number): AppearanceState;
+  getFitReport(): FitReport;
+  getLoadedModels(): LoadedModelsReport;
+  /** Pull a local model into memory now instead of on the first message. */
+  warmModel(handle: string): { ok: boolean; model: string };
+  unloadModel(handle: string): { ok: boolean; model: string };
+  /** Start a llama-server for a served GGUF; the process keeps running until unloaded. */
+  loadModel(handle: string, contextWindow?: number | null): {
+    ok: boolean;
+    model: string;
+    detail?: string;
+  };
+  /** The context window the automatic fit would serve this GGUF with, or null when it is not a servable file. */
+  plannedContextWindow(handle: string): number | null;
+  /** Ollama's declared capabilities per model: tools, thinking, vision, completion. */
+  getModelCapabilities(): Record<string, ModelInfo>;
+  /** Time a fixed generation on a model and report the rates. */
+  benchmarkModel(handle: string): BenchmarkResult;
+  /** Rebuild a local model at a different context window and measure the result. */
+  rebuildModelContext(handle: string, numCtx: number): RebuildResult;
+  /** Search the web from the app, so no model has to decide or write the query. */
+  webSearch(query: string, limit?: number): SearchHit[];
+  /** Each enabled search provider run separately, for the Settings test button. */
+  probeSearch(query?: string, ids?: string[]): Array<{
+    id: string;
+    ok: boolean;
+    ms: number;
+    results: number;
+    detail: string;
+  }>;
+  /** Locate a running SearXNG (configured URL, Docker ports) and report which URL answers. */
+  findSearxng(configured?: string): {
+    url: string | null;
+    tried: Array<{ url: string; ok: boolean; detail: string }>;
+  };
+  /** Search plus page text, formatted for pasting in front of a question. */
+  searchBrief(query: string, read?: number, history?: string[]): string;
+  /** Several queries merged into one packet of sources and page text. */
+  researchBrief(question: string, history?: string[]): string;
+  /** Set the agent's reasoning effort: none, minimal, low, medium or high. */
+  setReasoningEffort(agentId: string, level: string): { ok: boolean; error?: string };
+  /** Pick files from disk and return their paths. */
+  pickFiles(): string[];
+  /** Read a UTF-8 text file. */
+  readTextFile(path: string): { ok: boolean; text: string; error?: string };
+  /** Write a UTF-8 text file back to disk. */
+  writeTextFile(path: string, text: string): { ok: boolean; error?: string };
+  /** Copy a dropped file next to the app's data so media survives a move or delete. */
+  importMedia(path: string): { ok: boolean; path?: string; error?: string };
+  /** Media attached to a conversation, persisted per chat. */
+  getConversationMedia(conversationId: string): ConversationMedia[];
+  addConversationMedia(conversationId: string, path: string): ConversationMedia[];
+  removeConversationMedia(conversationId: string, path: string): ConversationMedia[];
+  /** Download a web image into the media folder and return its local path. */
+  saveImage(url: string): Promise<{ ok: boolean; path?: string; error?: string }>;
+  /** This chat's notes, as markdown. Empty when nothing was written yet. */
+  /** Mirror the pinned chat ids to userData/pinned-chats.json for the phone portal. */
+  savePinnedChats(pinned: string[]): void;
+  /** Preview data for an attached file (image data URL, PDF, or extracted text). */
+  previewFile(path: string): FilePreviewResult;
+  getNotes(conversationId: string): string;
+  setNotes(conversationId: string, text: string): { ok: boolean; error?: string };
+  /** Which chats keep the notes panel open across restarts. */
+  getNotesPins(): NotesPins;
+  setNotesPinned(conversationId: string, open: boolean): NotesPins;
+  /** Create a research notepad before any searching happens. */
+  researchStart(question: string): ResearchView;
+  /** Run one sweep of queries and write the results to the notepad. */
+  researchSweep(path: string, queries: string[]): ResearchSweep;
+  /** Read the notepad from disk, which informs the next plan. */
+  researchRead(path: string): ResearchView;
+  /** Notepads already on disk. */
+  researchSessions(): string[];
+  /** Hardware plus one row per installed model, for the cookbook view. */
+  getCookbook(search?: string): CookbookReport;
+  /** Presence and version of the local runtimes and hardware helpers. */
+  getDependencies(): DepReport;
+  /** Pull a model from the Ollama registry by name; resolves when it finishes. */
+  pullModel(name: string): { ok: boolean; error?: string };
+  /** Search Hugging Face for GGUF models, judged against this machine. */
+  searchHub(query: string, limit?: number): HubSearchReport;
+  /** Full file list and metadata for one hub repo. */
+  hubRepoDetail(repo: string): HubModelRepo;
+  /** Download one hub file into Ollama under a local tag. */
+  pullHubFile(repo: string, file: string): { ok: boolean; error?: string };
+};
+
+/** One downloadable file inside a hub repo. */
+export type HubModelFile = {
+  name: string;
+  sizeGb: number;
+};
+
+/** A hub repo, summarised for the list or expanded for the detail pane. */
+export type HubModelRepo = {
+  id: string;
+  downloads: number;
+  likes: number;
+  /** Rough parameter count inferred from the weight file size. */
+  paramsB: number | null;
+  /** The file that would actually be pulled, e.g. Qwen4-35B-A3B-IQ2_XXS.gguf. */
+  bestFile: string | null;
+  bestSizeGb: number;
+  verdict: "comfortable" | "fits" | "offload" | "too_big" | "unknown";
+  vramGb: number;
+  ramGb: number;
+  tags?: string[];
+  license?: string | null;
+  files?: HubModelFile[];
+  /** Already pulled locally, so there is nothing left to download. */
+  installed?: boolean;
+};
+
+export type HubSearchReport = {
+  query: string;
+  vramGb: number;
+  ramGb: number;
+  rows: HubModelRepo[];
 };
 
 export type AppBridge = {

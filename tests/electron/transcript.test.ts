@@ -54,7 +54,79 @@ describe("toChatRow", () => {
       otid: "o1",
       text: "<system-reminder>\nDevice info\n</system-reminder>\n\nFix the bug",
     });
-    expect(row).toEqual({ kind: "user", key: "user:otid:o1", otid: "o1", text: "Fix the bug" });
+    expect(row).toEqual({
+      kind: "user",
+      key: "user:otid:o1",
+      otid: "o1",
+      text: "Fix the bug",
+      raw: "<system-reminder>\nDevice info\n</system-reminder>\n\nFix the bug",
+    });
+  });
+
+  it("does not repeat the chat's notes that were sent with the message", () => {
+    const row = toChatRow({
+      kind: "user",
+      key: "user:otid:o3",
+      otid: "o3",
+      text: "What is left on the trailer?\n\n<chat-notes>\nNotes kept for this chat.\n\naxle: tacked, not welded\n</chat-notes>",
+    });
+    expect(row).toEqual({
+      kind: "user",
+      key: "user:otid:o3",
+      otid: "o3",
+      text: "What is left on the trailer?",
+      raw: "What is left on the trailer?\n\n<chat-notes>\nNotes kept for this chat.\n\naxle: tacked, not welded\n</chat-notes>",
+    });
+  });
+
+  it("does not repeat the chat's attached media paths in the bubble", () => {
+    const row = toChatRow({
+      kind: "user",
+      key: "user:otid:o4",
+      otid: "o4",
+      text: "Summarize this\n\n<chat-media>\nFiles attached to this chat:\n- C:\\Users\\example\\media\\weld-log.txt\n</chat-media>",
+    });
+    expect(row).toEqual({
+      kind: "user",
+      key: "user:otid:o4",
+      otid: "o4",
+      text: "Summarize this",
+      raw: "Summarize this\n\n<chat-media>\nFiles attached to this chat:\n- C:\\Users\\example\\media\\weld-log.txt\n</chat-media>",
+    });
+  });
+
+  it("keeps a stored compaction alert's summary instead of hiding it", () => {
+    const row = toChatRow({
+      kind: "user",
+      key: "user:otid:o2",
+      otid: "o2",
+      text: JSON.stringify({
+        type: "system_alert",
+        message:
+          "Note: prior messages have been hidden.\nThe following is a summary of the previous messages: 1. **High level goals**: ship the fix",
+      }),
+    });
+    expect(row).toEqual({
+      kind: "compaction",
+      key: "user:otid:o2",
+      summary: "1. **High level goals**: ship the fix",
+    });
+  });
+
+  it("does not show the reply-style guidance that was sent with the message", () => {
+    const row = toChatRow({
+      kind: "user",
+      key: "user:otid:o3",
+      otid: "o3",
+      text: "Fix the bug\n\nReply style:\n- Answer the question in the first line, then explain.",
+    });
+    expect(row).toEqual({
+      kind: "user",
+      key: "user:otid:o3",
+      otid: "o3",
+      text: "Fix the bug",
+      raw: "Fix the bug\n\nReply style:\n- Answer the question in the first line, then explain.",
+    });
   });
 
   it("clips very long tool output", () => {

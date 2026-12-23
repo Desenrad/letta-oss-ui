@@ -1,67 +1,77 @@
 import { useEffect } from "react";
 import { AgentSettingsDialog } from "./components/AgentSettingsDialog";
+import { AppearanceBar } from "./components/AppearanceBar";
+import { CommandPalette } from "./components/CommandPalette";
 import { ChatView } from "./components/ChatView";
+import { FilePane } from "./components/FilePane";
+import { FileViewer } from "./components/FileViewer";
 import { MemoryView } from "./components/MemoryView";
 import { NewAgentDialog } from "./components/NewAgentDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
-import { CloseIcon } from "./components/icons";
+import { NoticeStack } from "./components/NoticeStack";
 import { useAppStore } from "./store";
+import { droppedFilePath } from "./lib/droppedFile";
+import { playChime } from "./lib/chime";
 
-const NOTICE_TIMEOUT_MS = 8_000;
-
-function Notice() {
-  const notice = useAppStore((state) => state.notice);
-  const setNotice = useAppStore((state) => state.setNotice);
-
+/** Plays a chime for each new toast, once per id: the error clip for failures, the load clip otherwise. */
+function useNoticeChime(): void {
+  // The newest toast is always the last entry: a stack keeps arrival order.
+  const latest = useAppStore((state) => state.notices[state.notices.length - 1]);
+  const id = latest?.id;
+  const kind = latest?.kind;
   useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), NOTICE_TIMEOUT_MS);
-    return () => window.clearTimeout(timer);
-  }, [notice, setNotice]);
-
-  if (!notice) return null;
-  return (
-    <div
-      role="alert"
-      className="fixed left-1/2 top-4 z-[60] flex max-w-lg -translate-x-1/2 items-start gap-3 rounded-xl border border-error/20 bg-error-light px-4 py-3 shadow-elevated"
-    >
-      <span className="min-w-0 break-words text-sm text-error">{notice}</span>
-      <button
-        type="button"
-        aria-label="Dismiss"
-        className="shrink-0 text-error hover:opacity-70"
-        onClick={() => setNotice(null)}
-      >
-        <CloseIcon className="h-4 w-4" />
-      </button>
-    </div>
-  );
+    if (id === undefined) return;
+    void playChime(kind === "error" ? "error" : "load");
+  }, [id, kind]);
 }
-
 export default function App() {
   const view = useAppStore((state) => state.view);
   // Keyed by agent so switching agents starts the memory view fresh.
   const agentId = useAppStore((state) => state.agentId);
+  useNoticeChime();
 
   useEffect(() => {
     const { handleEvent, bootstrap, setNotice } = useAppStore.getState();
     // Subscribe before the first fetch so no state change is missed.
     const unsubscribe = window.bridge.onEvent(handleEvent);
     bootstrap().catch((error: unknown) => {
-      setNotice(error instanceof Error ? error.message : String(error));
+      setNotice(error instanceof Error ? error.message : String(error), "error");
     });
     return unsubscribe;
   }, []);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-surface text-ink-900">
+    <div
+      className="flex h-screen overflow-hidden bg-surface text-ink-900"
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        const file = event.dataTransfer.files[0];
+        if (!file) return;
+        event.preventDefault();
+        // The composer stops propagation, so anything reaching here means
+        // "just show me the file". It also joins this chat's media list.
+        const path = droppedFilePath(file);
+        if (!path) return;
+        const { openDroppedFile, addMedia, activeId } = useAppStore.getState();
+        void openDroppedFile(path);
+        if (activeId) void addMedia(activeId, path);
+      }}
+    >
       <Sidebar />
-      {view === "memory" ? <MemoryView key={agentId} /> : <ChatView />}
+      <div className="flex min-w-0 flex-1">
+        {view === "memory" ? <MemoryView key={agentId} /> : <ChatView />}
+        <FilePane />
+      </div>
       <SettingsDialog />
       <NewAgentDialog />
       <AgentSettingsDialog />
-      <Notice />
+      <AppearanceBar />
+      <CommandPalette />
+      <FileViewer />
+      <NoticeStack />
     </div>
   );
 }
