@@ -11,6 +11,7 @@ export function ChatMedia() {
   const media = useAppStore((state) => (state.activeId ? state.media[state.activeId] : undefined));
   const openDroppedFile = useAppStore((state) => state.openDroppedFile);
   const removeMedia = useAppStore((state) => state.removeMedia);
+  const openAudioToast = useAppStore((state) => state.openAudioToast);
 
   if (!activeId || !media || media.length === 0) return null;
 
@@ -20,8 +21,24 @@ export function ChatMedia() {
         Chat Media
       </p>
       <ul className="max-h-48 overflow-y-auto px-2 pb-2">
-        {media.map((item) => (
+        {media.map((item) => {
+          const isAudio = /\.(m4a|mp3|wav|ogg|opus|aac|flac)$/i.test(item.name);
+          return (
           <li key={item.path} className="group flex items-center gap-1.5 rounded-md hover:bg-ink-900/6">
+            {isAudio ? (
+              <button
+                type="button"
+                title={`Play ${item.name}`}
+                aria-label={`Play ${item.name}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  openAudioToast(item.path, item.name);
+                }}
+                className="shrink-0 rounded p-1 text-accent hover:bg-accent/15"
+              >
+                {"\u25b6"}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void openDroppedFile(item.path)}
@@ -41,7 +58,8 @@ export function ChatMedia() {
               <CloseIcon className="h-3 w-3" />
             </button>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );

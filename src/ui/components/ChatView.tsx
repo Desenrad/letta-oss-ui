@@ -210,6 +210,28 @@ export function ChatView() {
       ),
     [rows],
   );
+  // Group each agent turn (all rows after a user message until the next one)
+  // so one continuous spline rail, origin diamond, and terminal stats line up.
+  const turnGroups = useMemo(() => {
+    const groups: Array<{ key: string; user?: ChatRow; agents?: ChatRow[] }> = [];
+    let agents: ChatRow[] = [];
+    const flush = () => {
+      if (agents.length > 0) {
+        groups.push({ key: `turn:${agents[0]?.key ?? groups.length}`, agents });
+        agents = [];
+      }
+    };
+    for (const row of visibleRows) {
+      if (row.kind === "user") {
+        flush();
+        groups.push({ key: row.key, user: row });
+      } else {
+        agents.push(row);
+      }
+    }
+    flush();
+    return groups;
+  }, [visibleRows]);
   const running = activeId ? chat.running : pendingFirstMessage !== null;
   // Tasks the agent made this conversation: TaskCreate opens one, TaskUpdate
   // moves it. Read off the transcript so it needs no backend call and works
@@ -509,28 +531,40 @@ export function ChatView() {
                 Load earlier messages
               </button>
             )}
-            {visibleRows.map((row, index) => {
-              const previous = visibleRows[index - 1];
-              const turnStart = row.kind !== "user" && (!previous || previous.kind === "user");
+            {turnGroups.map((group) => {
+              if (group.user) {
+                const row = group.user;
+                return (
+                  <div
+                    key={group.key}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      setInspectMenu({ row, x: event.clientX, y: event.clientY });
+                    }}
+                  >
+                    <TranscriptRow row={row} running={running} active={false} />
+                  </div>
+                );
+              }
+              const agents = group.agents ?? [];
               return (
-                <div
-                  key={row.key}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    setInspectMenu({ row, x: event.clientX, y: event.clientY });
-                  }}
-                >
-                  {turnStart ? (
-                    <div className="flex items-center gap-2 py-0.5 pl-1" aria-hidden="true">
-                      <span className="inline-block h-2 w-2 rotate-45 bg-accent" />
-                      <span className="h-px w-6 bg-border" />
+                <div key={group.key} className="turn-spline relative pl-7">
+                  <span className="turn-origin" aria-hidden="true" />
+                  {agents.map((row) => (
+                    <div
+                      key={row.key}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        setInspectMenu({ row, x: event.clientX, y: event.clientY });
+                      }}
+                    >
+                      <TranscriptRow
+                        row={row}
+                        running={running}
+                        active={running && row.key === visibleRows[visibleRows.length - 1]?.key}
+                      />
                     </div>
-                  ) : null}
-                  <TranscriptRow
-                    row={row}
-                    running={running}
-                    active={running && index === visibleRows.length - 1}
-                  />
+                  ))}
                 </div>
               );
             })}

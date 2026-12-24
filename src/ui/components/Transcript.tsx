@@ -369,7 +369,7 @@ function ToolCall({ row, running }: { row: ChatToolRow; running: boolean }) {
   );
 
   return (
-    <div className="relative ml-1 border-l border-border py-0.5 pl-3 text-xs">
+    <div className="spline-row relative ml-1 border-l border-border py-0.5 pl-3 text-xs">
       {/* The icon on the rail marks the tool call as a step between messages. */}
       {toolIconSrc(row.toolName) ? (
         <img

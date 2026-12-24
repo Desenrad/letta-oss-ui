@@ -189,6 +189,10 @@ type AppState = {
   fileViewer: { path: string; name: string; kind: string } | null;
   openFileViewer: (file: { path: string; name: string; kind: string }) => void;
   closeFileViewer: () => void;
+  /** Middle-right toast audio player opened from Chat Media's Play button. */
+  audioToast: { path: string; name: string } | null;
+  openAudioToast: (path: string, name: string) => void;
+  closeAudioToast: () => void;
   togglePin: (conversationId: string) => void;
   loadHistory: (conversationId: string, limit?: number) => Promise<void>;
   /** URLs the app handed the model for the most recent search, so the sources are visible. */
@@ -508,6 +512,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   modelOverrides: {},
   pendingSends: {},
   fileViewer: null,
+  audioToast: null,
   rightPane: null,
   paneWidth: readPaneWidth(),
   notesOpen: {},
@@ -947,6 +952,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   openFileViewer: (file) => set({ fileViewer: file }),
   closeFileViewer: () => set({ fileViewer: null }),
+  openAudioToast: (path, name) => set({ audioToast: { path, name } }),
+  closeAudioToast: () => set({ audioToast: null }),
 
   openChat: (conversationId) => {
     // The file pane belongs to the chat that was open, not to the next one.

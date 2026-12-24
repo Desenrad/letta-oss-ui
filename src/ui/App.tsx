@@ -5,6 +5,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { ChatView } from "./components/ChatView";
 import { FilePane } from "./components/FilePane";
 import { FileViewer } from "./components/FileViewer";
+import { AudioToast } from "./components/AudioToast";
 import { MemoryView } from "./components/MemoryView";
 import { NewAgentDialog } from "./components/NewAgentDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -71,6 +72,7 @@ export default function App() {
       <AppearanceBar />
       <CommandPalette />
       <FileViewer />
+      <AudioToast />
       <NoticeStack />
     </div>
   );

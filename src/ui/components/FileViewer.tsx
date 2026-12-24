@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { useFilePreview } from "./Attachments";
 import { mediaFileUrl } from "../lib/attachments";
+import { AudioWaveform } from "./AudioWaveform";
 
 /**
  * In-app viewer for an attached file: photos, PDF (pdf.js bundled under
@@ -271,15 +272,7 @@ function MediaView({ path, name, kind }: { path: string; name: string; kind: "au
       ) : (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-surface-secondary px-6 py-12">
           <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-accent">AUDIO</div>
-          <div className="flex items-end gap-1.5 py-3" aria-hidden="true">
-            {[10, 22, 34, 18, 42, 28, 14, 36, 24, 12, 30, 20, 38, 16, 26, 12].map((height, index) => (
-              <span
-                key={index}
-                className="w-1 rounded-sm bg-accent/50"
-                style={{ height: `${playing ? Math.max(6, height * 0.7) : 6}px`, transition: "height .25s ease" }}
-              />
-            ))}
-          </div>
+          <AudioWaveform playing={playing} bars={40} className="w-full max-w-md py-3" />
           <div className="max-w-full truncate text-sm text-ink-800">{name}</div>
           <audio {...commonProps} className="hidden" />
         </div>
