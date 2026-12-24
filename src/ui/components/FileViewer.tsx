@@ -271,6 +271,7 @@ function MediaView({
   const commonProps = {
     ref: mediaRef,
     src,
+    crossOrigin: "anonymous" as const,
     playsInline: true,
     onLoadedMetadata,
     onTimeUpdate,

@@ -30,7 +30,7 @@ const isMac = process.platform === "darwin";
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "letta-media",
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true },
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true },
   },
 ]);
 
@@ -49,10 +49,14 @@ function handleMediaRequest(request: Request): Response {
     if (!info.isFile()) return new Response("not a file", { status: 404 });
     const ext = extname(filePath).toLowerCase().replace(/^\./, "");
     const type = MEDIA_MIME[ext] ?? "application/octet-stream";
+    const origin = request.headers.get("origin") || "*";
     const baseHeaders: Record<string, string> = {
       "Content-Type": type,
       "Accept-Ranges": "bytes",
       "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Headers": "Range",
+      "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length",
     };
     const range = request.headers.get("range");
     if (range) {

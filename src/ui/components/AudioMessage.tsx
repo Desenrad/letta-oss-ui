@@ -128,6 +128,7 @@ export function AudioMessage({ path, name }: { path: string; name: string }) {
       <audio
         ref={audioRef}
         src={mediaFileUrl(path)}
+        crossOrigin="anonymous"
         preload="metadata"
         muted={muted}
         onLoadedMetadata={(event) => {

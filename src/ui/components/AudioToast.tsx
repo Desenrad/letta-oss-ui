@@ -105,6 +105,7 @@ export function AudioToast() {
       <audio
         ref={audioRef}
         src={mediaFileUrl(toast.path)}
+        crossOrigin="anonymous"
         preload="metadata"
         muted={muted}
         onLoadedMetadata={(event) => {
