@@ -1265,12 +1265,14 @@ async function serverModelInfo(name: string): Promise<ModelInfo> {
       info.window = body.default_generation_settings?.n_ctx ?? null;
       if (body.model_path) {
         const meta = cachedGgufMeta(body.model_path);
+        const stats = ggufStats(body.model_path);
         info.nativeWindow = meta.contextLength;
         info.layers = meta.blocks;
         info.experts = meta.experts !== null && meta.experts > 1 ? meta.experts : null;
+        info.params = stats.paramsB;
         // The server names its quant as "IQ2_XXS - 2.0625 bpw"; the header may
         // be missing it, so the server's answer is the fallback.
-        info.quant = quantFromFileType(meta.fileType) ?? body.model_ftype?.split(" ")[0] ?? null;
+        info.quant = stats.quant ?? body.model_ftype?.split(" ")[0] ?? null;
       }
       // llama-server exposes the OpenAI tools API and renders tool calls
       // through the model's chat template, so a served model is tools-capable
