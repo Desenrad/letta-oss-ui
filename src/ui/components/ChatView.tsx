@@ -624,7 +624,7 @@ export function ChatView() {
           <div className="mx-auto w-full max-w-[1400px] rounded-xl border border-border bg-surface-secondary/90 px-3 py-2 backdrop-blur">
             <div className="mb-1.5 flex items-center justify-between gap-3 text-[10px] uppercase tracking-wide text-muted">
               <span className="truncate text-accent">
-                Waiting for {String(turnProgress.label || "work").toLowerCase()} ? {Math.round(turnProgress.percent)}%
+                Waiting for {String(turnProgress.label || "work").toLowerCase()}  {Math.round(turnProgress.percent)}%
               </span>
               <span className="truncate text-muted-light">{turnProgress.message || ""}</span>
             </div>
