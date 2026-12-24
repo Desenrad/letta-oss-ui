@@ -1100,9 +1100,7 @@ function ggufStats(path: string, sizeOverride?: number): {
   const nameQuant = /(IQ\d+_[A-Z0-9]+|Q\d+_K_[MS]|Q\d+_K|Q\d+_\d+|BF16|F16|Q8_0)/i.exec(fileBase)?.[1]?.toUpperCase() ?? null;
   const nameParams = /[-_](\d+(?:\.\d+)?)B(?:[-_A-Za-z]|$)/i.exec(fileBase)?.[1] ?? null;
   let paramsB = sizeGb > 0 && bits ? (sizeGb * GIB * 8) / bits / 1e9 : null;
-  if (nameParams && (!paramsB || Math.abs(paramsB - Number(nameParams)) > Number(nameParams) * 0.6)) {
-    paramsB = Number(nameParams);
-  }
+  if (nameParams) paramsB = Number(nameParams);
   // Resident share: with E experts routing k of them per token, a token touches
   // the shared weights plus k/E of the expert weights. The expert share of the
   // file is not in the header, so it is approximated from the parameter mix of
