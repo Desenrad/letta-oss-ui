@@ -9,7 +9,7 @@ const MAX_RECORD_MS = 60_000;
 const RMS_THRESHOLD = 0.012;
 
 const VOICE_PRESET =
-  "[VOICE MODE: This conversation is spoken aloud. Keep internal thinking very brief (at most one short paragraph). " +
+  "[VOICE MODE: This conversation is spoken aloud. Keep internal thinking very brief (at most one short paragraph). Never repeat a sentence you already said. " +
   "Prefer concise spoken answers when natural, but finish your complete thought ? give a longer answer when asked for an idea, explanation, or opinion. " +
   "Your first reply should begin with one short natural spoken sentence telling the user what you are about to do (or simply think it through) before any tool call. " +
   "Use web search/fetch or other tools ONLY when the request actually needs current facts, a lookup, or an action. " +

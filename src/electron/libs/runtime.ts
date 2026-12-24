@@ -1085,10 +1085,6 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
                 }
               : {}),
             ...(input.model ? { model: input.model } : {}),
-            // Voice conversation turns ask for the quickest spoken reply: the
-            // lowest reasoning tier the model declares (GGUF/llama.cpp models
-            // have no "none" tier; "low" is the lightest one the harness takes).
-            ...(input.fast ? { reasoningEffort: "low" as const } : {}),
           }),
       // The app's own web tools go in as external tools. The local agent has no
       // bundled web_search, so without this a model asked to research invents one:
