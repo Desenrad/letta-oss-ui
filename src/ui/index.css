@@ -700,13 +700,17 @@ input:focus-visible {
    rows, ending on the final stats row; tool icons ride the same rail. */
 .turn-spline {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 12px;
 }
 .turn-spline::before {
   content: "";
   position: absolute;
   left: 11px;
   top: 10px;
-  bottom: 10px;
+  bottom: 6px;
   width: 1px;
   background: linear-gradient(
     to bottom,
@@ -744,12 +748,59 @@ input:focus-visible {
   top: 6px !important;
   z-index: 3;
 }
-.turn-spline .spline-row + .spline-row {
-  margin-top: 11px;
-}
 .turn-spline .spline-row {
   padding-top: 2px;
   padding-bottom: 2px;
+}
+.turn-spline .spline-row--think {
+  margin-left: 0;
+  padding-left: 0;
+}
+.turn-spline .spline-row--think::before {
+  content: "";
+  position: absolute;
+  left: -24px;
+  top: 4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--mint-dim, rgba(154, 245, 220, 0.35));
+  background: #0a0f18;
+  box-shadow: 0 0 7px rgba(154, 245, 220, 0.25);
+  z-index: 3;
+}
+.turn-spline .spline-row--think::after {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mint, #9af5dc);
+  box-shadow: 0 0 6px rgba(154, 245, 220, 0.6);
+  z-index: 4;
+}
+.turn-spline .spline-row--think.is-active::after {
+  background: #e3ed35;
+  box-shadow: 0 0 8px rgba(227, 237, 53, 0.7);
+}
+.turn-terminal-check {
+  position: absolute;
+  left: 3px;
+  bottom: -2px;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--mint-dim, rgba(154, 245, 220, 0.4));
+  background: #090e16;
+  color: var(--mint, #9af5dc);
+  font-size: 10px;
+  line-height: 1;
+  box-shadow: 0 0 9px rgba(154, 245, 220, 0.35);
+  z-index: 4;
 }
 
 /* Glowing audio waveform shared by the audio toast, file viewer and mobile-style meter */

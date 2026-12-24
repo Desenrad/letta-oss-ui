@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { AudioWaveform } from "./AudioWaveform";
 import { mediaFileUrl } from "../lib/attachments";
+import { primeAudioPlayback } from "../lib/audioGraph";
 import { CloseIcon } from "./icons";
 
 function formatClock(seconds: number): string {
@@ -57,6 +58,7 @@ export function AudioToast() {
     if (!el) return;
     if (el.paused) {
       if (duration > 0 && el.currentTime >= duration - 0.05) el.currentTime = 0;
+      primeAudioPlayback(el);
       void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
     } else {
       el.pause();
@@ -108,6 +110,7 @@ export function AudioToast() {
         onLoadedMetadata={(event) => {
           const total = Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0;
           setDuration(total);
+          primeAudioPlayback(event.currentTarget);
           event.currentTarget.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
         }}
         onTimeUpdate={(event) => {

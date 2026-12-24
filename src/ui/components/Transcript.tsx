@@ -98,7 +98,6 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
             className="inline-flex items-center gap-1.5 tabular-nums"
             title="How long the turn took and its estimated throughput"
           >
-            <span className="text-accent" aria-label="Turn end">{"\u2713"}</span>
             <span>
               {turnStats.seconds < 60
                 ? `${turnStats.seconds.toFixed(1)}s`
@@ -227,14 +226,14 @@ function Reasoning({ row, active }: { row: ChatTextRow; active: boolean }) {
   const sentences = (row.text.match(/[.!?](\s|$)/g) ?? []).length;
   if (sentences < 3) {
     return (
-      <p className="py-0.5 text-xs text-muted">
+      <p className="spline-row spline-row--think relative py-0.5 text-xs text-muted">
         <span className={active ? "animate-pulse" : ""}>{active ? "Thinking" : "Thought"}</span>
         <span className="text-muted-light"> · {preview}</span>
       </p>
     );
   }
   return (
-    <div className="text-xs">
+    <div className="spline-row spline-row--think relative text-xs">
       <button
         type="button"
         onClick={() => setOpen(!open)}

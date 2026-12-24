@@ -206,7 +206,11 @@ export function ChatView() {
   const visibleRows = useMemo(
     () =>
       rows.filter(
-        (row) => !(row.kind === "user" && /^\s*<task-notification>/i.test(row.text)),
+        (row) =>
+          !(
+            row.kind === "user" &&
+            /^\s*(?:<task-notification>|<skill_content)/i.test(row.text)
+          ),
       ),
     [rows],
   );
@@ -328,6 +332,7 @@ export function ChatView() {
   );
   const averageSpeed = speed && speed.seconds > 0 ? Math.round(speed.tokens / speed.seconds) : null;
   const turnProgress = useAppStore((state) => state.turnProgress);
+  const preloading = useAppStore((state) => state.preloading);
   const lastSources = useAppStore((state) => state.lastSources);
   // The model this chat runs on, for the per-model speed line in the footer.
   const chatModel = useAppStore((state) =>
@@ -552,6 +557,8 @@ export function ChatView() {
                 );
               }
               const agents = group.agents ?? [];
+              const isLastGroup = group.key === turnGroups[turnGroups.length - 1]?.key;
+              const runningGroup = running && isLastGroup;
               return (
                 <div key={group.key} className="turn-spline relative pl-7">
                   <span className="turn-origin" aria-hidden="true" />
@@ -570,13 +577,18 @@ export function ChatView() {
                       />
                     </div>
                   ))}
+                  {!runningGroup ? (
+                    <span className="turn-terminal-check" aria-label="Turn complete">
+                      {"\u2713"}
+                    </span>
+                  ) : null}
                 </div>
               );
             })}
-            {running && activity && (
+            {running && (activity || preloading?.active) && (
               <div className="flex items-center gap-2 text-sm text-muted" role="status">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
-                <span>{activity}</span>
+                <span>{preloading?.active ? "Booting up model..." : activity}</span>
                 {elapsed > 0 ? (
                   <span className="tabular-nums text-xs text-muted-light">{formatDuration(elapsed)}</span>
                 ) : null}

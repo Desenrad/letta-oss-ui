@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { AudioWaveform } from "./AudioWaveform";
 import { mediaFileUrl } from "../lib/attachments";
+import { primeAudioPlayback } from "../lib/audioGraph";
 
 function formatClock(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -54,6 +55,7 @@ export function AudioMessage({ path, name }: { path: string; name: string }) {
     if (!el) return;
     if (el.paused) {
       if (duration > 0 && el.currentTime >= duration - 0.05) el.currentTime = 0;
+      primeAudioPlayback(el);
       void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
     } else {
       el.pause();

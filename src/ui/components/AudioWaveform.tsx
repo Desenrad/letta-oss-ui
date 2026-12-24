@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
+import { ensureAudioGraph, getAudioGraph } from "../lib/audioGraph";
 
 type AudioLike = HTMLAudioElement | HTMLMediaElement;
 
@@ -24,12 +25,6 @@ export function AudioWaveform({
     [bars],
   );
   const [levels, setLevels] = useState<number[]>(base);
-  const graphRef = useRef<{
-    ctx: AudioContext;
-    analyser: AnalyserNode;
-    source: MediaElementAudioSourceNode;
-    data: Uint8Array;
-  } | null>(null);
 
   useEffect(() => {
     setLevels(base);
@@ -37,47 +32,31 @@ export function AudioWaveform({
 
   useEffect(() => {
     const element = audioRef?.current ?? null;
-    if (!element) {
+    if (!element || !playing) {
       setLevels(base);
       return;
     }
-    if (!playing) {
-      setLevels(base);
-      return;
+    const graph = getAudioGraph(element) ?? ensureAudioGraph(element);
+    if (!graph) return;
+    try {
+      void graph.ctx.resume();
+    } catch {
+      // ignore
     }
     let cancelled = false;
     let raf = 0;
-    try {
-      if (!graphRef.current) {
-        const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (!Ctor) return;
-        const ctx = new Ctor();
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 256;
-        analyser.smoothingTimeConstant = 0.72;
-        const source = ctx.createMediaElementSource(element);
-        source.connect(analyser);
-        analyser.connect(ctx.destination);
-        graphRef.current = { ctx, analyser, source, data: new Uint8Array(analyser.frequencyBinCount) };
-      }
-      void graphRef.current.ctx.resume().catch(() => {});
-    } catch {
-      // Element already connected elsewhere (or Web Audio blocked): keep a static silhouette.
-      return;
-    }
     const smoothed = [...base];
     const draw = () => {
-      if (cancelled || !graphRef.current) return;
-      const graph = graphRef.current;
+      if (cancelled) return;
       graph.analyser.getByteFrequencyData(graph.data as unknown as Uint8Array<ArrayBuffer>);
       const binCount = graph.data.length;
       const next = smoothed.map((previous, index) => {
         const scaled = Math.pow(index / Math.max(1, bars - 1), 1.5);
         const bin = Math.min(binCount - 1, Math.floor(scaled * binCount * 0.7));
         const raw = (graph.data[bin] ?? 0) / 255;
-        const center = 1 - Math.abs(index - (bars - 1) / 2) / Math.max(1, (bars - 1) / 2);
-        const target = Math.max(0.06, Math.min(1, raw * (0.55 + 0.45 * center) * 1.15));
-        return previous * 0.68 + target * 0.32;
+        const shape = base[index] ?? 0.3;
+        const target = Math.max(0.06, Math.min(1, shape * (0.35 + raw * 1.55)));
+        return previous * 0.65 + target * 0.35;
       });
       for (let index = 0; index < next.length; index += 1) smoothed[index] = next[index] ?? 0.06;
       setLevels(next);
