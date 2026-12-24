@@ -191,8 +191,10 @@ type AppState = {
   closeFileViewer: () => void;
   /** Middle-right toast audio player opened from Chat Media's Play button. */
   audioToast: { path: string; name: string } | null;
+  audioToastPlaying: boolean;
   openAudioToast: (path: string, name: string) => void;
   closeAudioToast: () => void;
+  setAudioToastPlaying: (playing: boolean) => void;
   togglePin: (conversationId: string) => void;
   loadHistory: (conversationId: string, limit?: number) => Promise<void>;
   /** URLs the app handed the model for the most recent search, so the sources are visible. */
@@ -213,6 +215,9 @@ type AppState = {
   togglePreset: (conversationId: string, name: string) => void;
   clearPresets: (conversationId: string) => void;
   preloading: { active: boolean; message: string; detail?: string } | null;
+  turnProgress: { conversationId: string; percent: number; label: string; message?: string; done?: boolean; ts?: number } | null;
+  sidebarHidden: boolean;
+  toggleSidebar: () => void;
   turnSpeeds: Record<string, { tokens: number; seconds: number }>;
   /** Per-final-output turn stats, keyed `${conversationId}:${rowKey}`, persisted. */
   messageStats: Record<string, { tokens: number; seconds: number }>;
@@ -513,6 +518,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   pendingSends: {},
   fileViewer: null,
   audioToast: null,
+  audioToastPlaying: false,
   rightPane: null,
   paneWidth: readPaneWidth(),
   notesOpen: {},
@@ -521,6 +527,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   media: {},
   lastSources: [],
   preloading: null,
+  turnProgress: null,
+  sidebarHidden: (() => {
+    try {
+      return window.localStorage.getItem("oss-ui.sidebarHidden") === "1";
+    } catch {
+      return false;
+    }
+  })(),
   turnSpeeds: readTurnSpeeds(),
   messageStats: readMessageStats(),
   references: [],
@@ -602,6 +616,14 @@ export const useAppStore = create<AppState>((set, get) => ({
             rows: chat.rows.filter((row) => !removed.has(row.key)),
           })),
         );
+        break;
+      }
+      case "turn.progress": {
+        set({
+          turnProgress: event.done
+            ? { ...event, done: true }
+            : { conversationId: event.conversationId, percent: event.percent, label: event.label, message: event.message, done: false, ts: event.ts ?? Date.now() },
+        });
         break;
       }
       case "turn.activity":
@@ -952,8 +974,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   openFileViewer: (file) => set({ fileViewer: file }),
   closeFileViewer: () => set({ fileViewer: null }),
-  openAudioToast: (path, name) => set({ audioToast: { path, name } }),
-  closeAudioToast: () => set({ audioToast: null }),
+  openAudioToast: (path, name) => set({ audioToast: { path, name }, audioToastPlaying: false }),
+  closeAudioToast: () => set({ audioToast: null, audioToastPlaying: false }),
+  setAudioToastPlaying: (playing) => set({ audioToastPlaying: playing }),
 
   openChat: (conversationId) => {
     // The file pane belongs to the chat that was open, not to the next one.
@@ -1286,7 +1309,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ rightPane: { path, text: preview.text } });
       return;
     }
-    if (preview.kind === "audio" || preview.kind === "video" || preview.kind === "image" || preview.kind === "pdf" || preview.kind === "docx" || preview.kind === "doc") {
+    if (preview.kind === "audio") {
+      set({ audioToast: { path, name: preview.name }, audioToastPlaying: false });
+      return;
+    }
+    if (preview.kind === "video" || preview.kind === "image" || preview.kind === "pdf" || preview.kind === "docx" || preview.kind === "doc") {
       set({ fileViewer: { path, name: preview.name, kind: preview.kind } });
       return;
     }
@@ -1561,6 +1588,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       cwdOverrides: { ...state.cwdOverrides, [state.activeId ?? NEW_CHAT]: cwd },
     })),
 
+  toggleSidebar: () => {
+    set((state) => {
+      const next = !state.sidebarHidden;
+      try {
+        window.localStorage.setItem("oss-ui.sidebarHidden", next ? "1" : "0");
+      } catch {
+        // storage is best effort
+      }
+      return { sidebarHidden: next };
+    });
+  },
   setModel: (handle) => {
     try {
       globalThis.localStorage?.setItem(MODEL_KEY, handle);

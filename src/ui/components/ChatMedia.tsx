@@ -12,6 +12,8 @@ export function ChatMedia() {
   const openDroppedFile = useAppStore((state) => state.openDroppedFile);
   const removeMedia = useAppStore((state) => state.removeMedia);
   const openAudioToast = useAppStore((state) => state.openAudioToast);
+  const audioToast = useAppStore((state) => state.audioToast);
+  const audioToastPlaying = useAppStore((state) => state.audioToastPlaying);
 
   if (!activeId || !media || media.length === 0) return null;
 
@@ -28,15 +30,19 @@ export function ChatMedia() {
             {isAudio ? (
               <button
                 type="button"
-                title={`Play ${item.name}`}
-                aria-label={`Play ${item.name}`}
+                title={audioToast?.path === item.path && audioToastPlaying ? `Pause ${item.name}` : `Play ${item.name}`}
+                aria-label={audioToast?.path === item.path && audioToastPlaying ? `Pause ${item.name}` : `Play ${item.name}`}
                 onClick={(event) => {
                   event.stopPropagation();
-                  openAudioToast(item.path, item.name);
+                  if (audioToast?.path === item.path) {
+                    window.dispatchEvent(new Event("audio-toast-toggle"));
+                  } else {
+                    openAudioToast(item.path, item.name);
+                  }
                 }}
                 className="shrink-0 rounded p-1 text-accent hover:bg-accent/15"
               >
-                {"\u25b6"}
+                {audioToast?.path === item.path && audioToastPlaying ? "\u23f8" : "\u25b6"}
               </button>
             ) : null}
             <button

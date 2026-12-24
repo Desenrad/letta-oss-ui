@@ -91,6 +91,8 @@ export function startPortalBridge(options: {
   activeAgent: () => string | null;
   /** Fired once the turn is accepted: (conversationId, message text, message otid). */
   onSent?: (conversationId: string, text: string, otid: string) => void;
+  /** Progress updates posted by local tools/scripts for a conversation. */
+  onProgress?: (conversationId: string, progress: { percent: number; label: string; message?: string; done?: boolean; ts?: number }) => void;
   /** Stop a running turn (phone's stop button). */
   stop?: (conversationId: string) => void | Promise<void>;
   /** Web search for the phone's voice chat (uses the app's browser search). */
@@ -315,6 +317,21 @@ export function startPortalBridge(options: {
             active: turn.active,
             known: true,
           });
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/portal/progress") {
+          const body = await readJson(req);
+          const conversationId = String(body.conversationId ?? "");
+          const percent = Math.max(0, Math.min(100, Number(body.percent ?? 0)));
+          const progress = {
+            percent,
+            label: String(body.label ?? "WORKING"),
+            message: body.message !== undefined ? String(body.message) : "",
+            done: body.done === true,
+            ts: Date.now(),
+          };
+          if (conversationId) options.onProgress?.(conversationId, progress);
+          sendJson(res, 200, { ok: true });
           return;
         }
         if (req.method === "POST" && url.pathname === "/portal/send") {

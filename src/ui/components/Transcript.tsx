@@ -30,7 +30,7 @@ const UserMessage = ({ row }: { row: ChatTextRow }) => {
         {text || attachments.length === 0 ? (
           <div className="max-w-full break-words rounded-2xl bg-surface-tertiary px-4 py-2.5 text-ink-900">
             {stamp ? (
-              <div className="mb-1 text-right font-mono text-[9px] tracking-wide text-muted-light">{stamp}</div>
+              <div className="mb-1 text-left font-mono text-[9px] tracking-wide text-muted-light">{stamp}</div>
             ) : null}
             <div className="whitespace-pre-wrap break-words">{text}</div>
           </div>
@@ -85,9 +85,11 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
     <div className="w-full max-w-[74%]">
       <div className="mb-1 flex items-center gap-2 pl-1 text-[11px] font-medium text-muted">
         <span>{agentName}</span>
-        {stamp ? <span className="font-normal text-[10px] text-muted-light">{stamp}</span> : null}
       </div>
       <div className="min-w-0 break-words rounded-2xl border border-border bg-surface-secondary px-4 py-2.5">
+        {stamp ? (
+          <div className="mb-1 text-left font-mono text-[9px] tracking-wide text-muted-light">{stamp}</div>
+        ) : null}
         <MDContent text={row.text} />
       </div>
       <div className="mt-1 flex w-full items-center justify-between gap-2 pl-1 text-[10px] text-muted-light">
@@ -346,13 +348,11 @@ function ToolCall({ row, running }: { row: ChatToolRow; running: boolean }) {
   const line = (
     <>
       {row.result ? (
-        <span className={`shrink-0 ${failed ? "text-error" : "text-success"}`}>
-          {failed ? "✗" : "✓"}
-        </span>
+        failed ? <span className="shrink-0 text-error">{"\u2717"}</span> : null
       ) : running ? (
         <Spinner className="h-3 w-3 shrink-0 text-muted" />
       ) : (
-        <span className="shrink-0 text-muted-light">·</span>
+        <span className="shrink-0 text-muted-light">{"\u00b7"}</span>
       )}
       <span className="shrink-0 text-ink-800">{parts.label}</span>
       <span className="min-w-0 truncate text-muted">{parts.target}</span>

@@ -745,7 +745,11 @@ input:focus-visible {
   z-index: 3;
 }
 .turn-spline .spline-row + .spline-row {
-  margin-top: 4px;
+  margin-top: 11px;
+}
+.turn-spline .spline-row {
+  padding-top: 2px;
+  padding-bottom: 2px;
 }
 
 /* Glowing audio waveform shared by the audio toast, file viewer and mobile-style meter */
@@ -771,7 +775,7 @@ input:focus-visible {
 .audio-wave.is-playing .audio-wave__bar {
   opacity: 1;
   box-shadow: 0 0 8px rgba(154, 245, 220, 0.8), 0 0 20px rgba(154, 245, 220, 0.42);
-  animation: audioWavePulse 0.75s ease-in-out infinite alternate;
+  transition: height 0.07s linear, opacity 0.15s ease;
 }
 @keyframes audioWavePulse {
   from { transform: scaleY(0.32); }

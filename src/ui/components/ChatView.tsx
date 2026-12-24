@@ -327,7 +327,7 @@ export function ChatView() {
     state.activeId ? state.turnSpeeds[state.activeId] : undefined,
   );
   const averageSpeed = speed && speed.seconds > 0 ? Math.round(speed.tokens / speed.seconds) : null;
-  const preloading = useAppStore((state) => state.preloading);
+  const turnProgress = useAppStore((state) => state.turnProgress);
   const lastSources = useAppStore((state) => state.lastSources);
   // The model this chat runs on, for the per-model speed line in the footer.
   const chatModel = useAppStore((state) =>
@@ -341,6 +341,11 @@ export function ChatView() {
       : null;
   });
   const [copiedId, setCopiedId] = useState(false);
+  useEffect(() => {
+    if (!turnProgress?.done) return;
+    const timer = setTimeout(() => useAppStore.setState({ turnProgress: null }), 1800);
+    return () => clearTimeout(timer);
+  }, [turnProgress?.done, turnProgress?.ts]);
 
   /**
    * Tokens the current turn has produced so far. Everything after the last user
@@ -614,6 +619,24 @@ export function ChatView() {
 
       <ArtifactsPanel rows={rows} />
 
+      {turnProgress && !turnProgress.done ? (
+        <div className="px-6 pb-1">
+          <div className="mx-auto w-full max-w-[1400px] rounded-xl border border-border bg-surface-secondary/90 px-3 py-2 backdrop-blur">
+            <div className="mb-1.5 flex items-center justify-between gap-3 text-[10px] uppercase tracking-wide text-muted">
+              <span className="truncate text-accent">
+                Waiting for {String(turnProgress.label || "work").toLowerCase()} ? {Math.round(turnProgress.percent)}%
+              </span>
+              <span className="truncate text-muted-light">{turnProgress.message || ""}</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-surface-tertiary">
+              <div
+                className="h-full rounded-full bg-accent transition-[width] duration-300"
+                style={{ width: `${Math.max(0, Math.min(100, turnProgress.percent))}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
       <div className="composer-dock pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col">
         <div className="composer-blur" aria-hidden="true" />
         <div className="relative z-10 flex flex-col">
@@ -636,13 +659,6 @@ export function ChatView() {
       <div className="pointer-events-auto mx-auto flex w-full max-w-[1400px] shrink-0 items-center gap-2 px-6 pb-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <FolderMenu cwd={cwd} />
-          {preloading?.active ? (
-            <span className="inline-flex min-w-0 items-center gap-1.5 text-[10px] text-accent" role="status">
-              <Spinner className="h-3 w-3 shrink-0" />
-              <span className="truncate">{preloading.message}</span>
-              <span className="shrink-0 text-muted">(you can still send messages)</span>
-            </span>
-          ) : null}
           {averageSpeed ? (
             <span className="text-[10px] tabular-nums text-muted" title="Average of this chat's turns">
               ~{averageSpeed} tok/s avg

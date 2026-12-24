@@ -508,6 +508,15 @@ export type AppEvent =
   | { type: "turn.rows"; conversationId: string; rows: ChatRow[] }
   | { type: "turn.rows.removed"; conversationId: string; keys: string[] }
   | { type: "turn.activity"; conversationId: string; activity: string | null }
+  | {
+      type: "turn.progress";
+      conversationId: string;
+      percent: number;
+      label: string;
+      message?: string;
+      done?: boolean;
+      ts?: number;
+    }
   | { type: "turn.finished"; conversationId: string; error?: string }
   | { type: "approval.requested"; conversationId: string; request: ApprovalRequest }
   | { type: "approval.resolved"; conversationId: string; requestId: string }

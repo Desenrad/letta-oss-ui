@@ -3,6 +3,7 @@ import { useAppStore } from "../store";
 import { useFilePreview } from "./Attachments";
 import { mediaFileUrl } from "../lib/attachments";
 import { AudioWaveform } from "./AudioWaveform";
+import { sampleEdgeGlow } from "../lib/edgeGlow";
 
 /**
  * In-app viewer for an attached file: photos, PDF (pdf.js bundled under
@@ -144,7 +145,17 @@ function formatClock(seconds: number): string {
   return `${minutes}:${rest.toString().padStart(2, "0")}`;
 }
 
-function MediaView({ path, name, kind }: { path: string; name: string; kind: "audio" | "video" }) {
+function MediaView({
+  path,
+  name,
+  kind,
+  onEdgeColor,
+}: {
+  path: string;
+  name: string;
+  kind: "audio" | "video";
+  onEdgeColor?: (rgb: string | null) => void;
+}) {
   const src = mediaFileUrl(path);
   const mediaRef = useRef<HTMLVideoElement & HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -159,6 +170,17 @@ function MediaView({ path, name, kind }: { path: string; name: string; kind: "au
     }
   });
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (kind !== "video" || !onEdgeColor) return;
+    const timer = window.setInterval(() => {
+      const element = mediaRef.current;
+      if (element && element.readyState >= 2 && !element.paused) {
+        onEdgeColor(sampleEdgeGlow(element as HTMLVideoElement));
+      }
+    }, 350);
+    return () => window.clearInterval(timer);
+  }, [kind, onEdgeColor, path]);
 
   useEffect(() => {
     setPlaying(false);
@@ -325,33 +347,62 @@ export function FileViewer() {
   const viewer = useAppStore((state) => state.fileViewer);
   const closeFileViewer = useAppStore((state) => state.closeFileViewer);
   const preview = useFilePreview(viewer?.path ?? null);
+  const [edge, setEdge] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEdge(null);
+  }, [viewer?.path]);
+
   if (!viewer) return null;
+  const isMedia = preview?.kind === "video" || preview?.kind === "image";
+  const glow = edge
+    ? `0 0 90px 18px rgba(${edge}, 0.48), 0 0 34px 8px rgba(${edge}, 0.32), 0 14px 44px rgba(0, 0, 0, 0.55)`
+    : "0 14px 44px rgba(0, 0, 0, 0.55)";
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-surface" role="dialog" aria-modal="true" aria-label={viewer.name}>
-      <div className="flex flex-none items-center justify-between gap-3 border-b border-border bg-surface-secondary px-4 py-2.5">
-        <span className="truncate font-mono text-xs text-accent">{viewer.name}</span>
-        <button type="button" className="chip" onClick={closeFileViewer}>
-          close
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto p-4">
-        {!preview ? (
-          <p className="text-center font-mono text-xs text-muted">loading…</p>
-        ) : !preview.ok ? (
-          <p className="text-center text-sm text-error">{preview.error ?? "could not preview this file"}</p>
-        ) : preview.kind === "image" && preview.dataUrl ? (
-          <img src={preview.dataUrl} alt={viewer.name} className="mx-auto block max-h-full max-w-full object-contain" />
-        ) : preview.kind === "pdf" && preview.dataUrl ? (
-          <PdfView dataUrl={preview.dataUrl} />
-        ) : preview.kind === "audio" || preview.kind === "video" ? (
-          <MediaView path={viewer.path} name={viewer.name} kind={preview.kind} />
-        ) : preview.text !== undefined ? (
-          <pre className="whitespace-pre-wrap break-words rounded-xl border border-border bg-surface-secondary p-3 font-mono text-xs text-ink-800">
-            {preview.text || "(empty file)"}
-          </pre>
-        ) : (
-          <p className="text-center text-sm text-muted">{preview.error ?? "no preview for this file type"}</p>
-        )}
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6 backdrop-blur-xl"
+      role="dialog"
+      aria-modal="true"
+      aria-label={viewer.name}
+      onClick={closeFileViewer}
+    >
+      <div
+        className={`relative flex max-h-[80vh] max-w-[80vw] flex-col overflow-hidden rounded-2xl border bg-surface/95 transition-shadow duration-300 ${
+          isMedia ? "w-auto" : "w-[80vw]"
+        }`}
+        style={{ boxShadow: glow, borderColor: edge ? `rgba(${edge}, 0.55)` : undefined }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex flex-none items-center justify-between gap-3 border-b border-border bg-surface-secondary/90 px-4 py-2.5">
+          <span className="truncate font-mono text-xs text-accent">{viewer.name}</span>
+          <button type="button" className="chip" onClick={closeFileViewer}>
+            close
+          </button>
+        </div>
+        <div className={`min-h-0 flex-1 overflow-auto ${isMedia ? "flex items-center justify-center" : "p-4"}`}>
+          {!preview ? (
+            <p className="p-6 text-center font-mono text-xs text-muted">loading?</p>
+          ) : !preview.ok ? (
+            <p className="p-6 text-center text-sm text-error">{preview.error ?? "could not preview this file"}</p>
+          ) : preview.kind === "image" && preview.dataUrl ? (
+            <img
+              src={preview.dataUrl}
+              alt={viewer.name}
+              onLoad={(event) => setEdge(sampleEdgeGlow(event.currentTarget))}
+              className="block max-h-[calc(80vh-46px)] max-w-[80vw] object-contain"
+            />
+          ) : preview.kind === "pdf" && preview.dataUrl ? (
+            <PdfView dataUrl={preview.dataUrl} />
+          ) : preview.kind === "video" ? (
+            <MediaView path={viewer.path} name={viewer.name} kind="video" onEdgeColor={setEdge} />
+          ) : preview.text !== undefined ? (
+            <pre className="whitespace-pre-wrap break-words rounded-xl border border-border bg-surface-secondary p-3 font-mono text-xs text-ink-800">
+              {preview.text || "(empty file)"}
+            </pre>
+          ) : (
+            <p className="p-6 text-center text-sm text-muted">{preview.error ?? "no preview for this file type"}</p>
+          )}
+        </div>
       </div>
     </div>
   );

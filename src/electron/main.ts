@@ -617,6 +617,9 @@ if (!app.requestSingleInstanceLock()) {
       activeAgent: () => null,
       // The renderer shows the phone's own message as a bubble right away, then
       // opens the chat and streams the turn live as its rows arrive.
+      onProgress: (conversationId, progress) => {
+        broadcast({ type: "turn.progress", conversationId, ...progress });
+      },
       onSent: (conversationId, text, otid) => {
         portalTurns.add(conversationId);
         // Show only the user's own words in the desktop bubble; harness guidance

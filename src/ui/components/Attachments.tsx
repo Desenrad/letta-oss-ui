@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { attachmentExt, formatBytes, type Attachment } from "../lib/attachments";
 import { useAppStore } from "../store";
 import type { FilePreviewResult } from "../types";
+import { AudioMessage } from "./AudioMessage";
 
 /**
  * Rendering for the files a message carries (phone uploads land in the
@@ -99,6 +100,8 @@ export function UserAttachments({ attachments }: { attachments: Attachment[] }) 
       {attachments.map((attachment) =>
         attachment.kind === "image" ? (
           <PhotoAttachment key={attachment.path} attachment={attachment} />
+        ) : attachment.kind === "audio" ? (
+          <AudioMessage key={attachment.path} path={attachment.path} name={attachment.name} />
         ) : (
           <FileAttachment key={attachment.path} attachment={attachment} />
         ),
