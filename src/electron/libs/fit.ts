@@ -1258,8 +1258,6 @@ async function serverModelInfo(name: string): Promise<ModelInfo> {
         model_ftype?: string;
         default_generation_settings?: { n_ctx?: number };
       };
-      // The served id may be an alias, so the file name is only one of the
-      // names to match; the alias the server reports is the other.
       const file = body.model_path?.split(/[\\/]/).pop() ?? "";
       if (file !== name && body.model_alias !== name) continue;
       info.window = body.default_generation_settings?.n_ctx ?? null;
@@ -1270,37 +1268,33 @@ async function serverModelInfo(name: string): Promise<ModelInfo> {
         info.layers = meta.blocks;
         info.experts = meta.experts !== null && meta.experts > 1 ? meta.experts : null;
         info.params = stats.paramsB;
-        // The server names its quant as "IQ2_XXS - 2.0625 bpw"; the header may
-        // be missing it, so the server's answer is the fallback.
         info.quant = stats.quant ?? body.model_ftype?.split(" ")[0] ?? null;
       }
-      // llama-server exposes the OpenAI tools API and renders tool calls
-      // through the model's chat template, so a served model is tools-capable
-      // by the server it runs on; whether the template handles them well is
-      // the model's business, not something the badge can know.
       info.capabilities = ["tools"];
-      if (info.capabilities.length === 0) {
-    try {
-      const disk = listGgufFiles().find(
-        (m) => m.name === name || m.name.replace(/\.gguf$/i, "") === name || name.replace(/\.gguf$/i, "") === m.name.replace(/\.gguf$/i, ""),
-      );
-      if (disk?.path) {
-        const stats = ggufStats(disk.path, disk.sizeGb);
-        info.nativeWindow = stats.meta.contextLength;
-        info.params = stats.paramsB;
-        info.quant = stats.quant;
-        info.layers = stats.meta.blocks;
-        info.experts = stats.meta.experts !== null && stats.meta.experts > 1 ? stats.meta.experts : null;
-        info.capabilities = ["tools"];
-      }
-    } catch {
-      // leave nulls when the file cannot be read
-    }
-  }
-  return info;
+      return info;
     } catch {
       // Try the next port.
     }
+  }
+  // Not currently served: fill what we can from the GGUF on disk.
+  try {
+    const disk = listGgufFiles().find(
+      (m) =>
+        m.name === name ||
+        m.name.replace(/\.gguf$/i, "") === name ||
+        name.replace(/\.gguf$/i, "") === m.name.replace(/\.gguf$/i, ""),
+    );
+    if (disk?.path) {
+      const stats = ggufStats(disk.path, disk.sizeGb);
+      info.nativeWindow = stats.meta.contextLength;
+      info.params = stats.paramsB;
+      info.quant = stats.quant;
+      info.layers = stats.meta.blocks;
+      info.experts = stats.meta.experts !== null && stats.meta.experts > 1 ? stats.meta.experts : null;
+      info.capabilities = ["tools"];
+    }
+  } catch {
+    // leave nulls when the file cannot be read
   }
   return info;
 }
