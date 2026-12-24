@@ -1279,7 +1279,25 @@ async function serverModelInfo(name: string): Promise<ModelInfo> {
       // by the server it runs on; whether the template handles them well is
       // the model's business, not something the badge can know.
       info.capabilities = ["tools"];
-      return info;
+      if (info.capabilities.length === 0) {
+    try {
+      const disk = listGgufFiles().find(
+        (m) => m.name === name || m.name.replace(/\.gguf$/i, "") === name || name.replace(/\.gguf$/i, "") === m.name.replace(/\.gguf$/i, ""),
+      );
+      if (disk?.path) {
+        const stats = ggufStats(disk.path, disk.sizeGb);
+        info.nativeWindow = stats.meta.contextLength;
+        info.params = stats.paramsB;
+        info.quant = stats.quant;
+        info.layers = stats.meta.blocks;
+        info.experts = stats.meta.experts !== null && stats.meta.experts > 1 ? stats.meta.experts : null;
+        info.capabilities = ["tools"];
+      }
+    } catch {
+      // leave nulls when the file cannot be read
+    }
+  }
+  return info;
     } catch {
       // Try the next port.
     }
