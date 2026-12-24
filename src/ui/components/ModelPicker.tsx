@@ -868,6 +868,7 @@ export function ModelPicker({
                     <tr className="border-b border-border">
                       <th className="py-1.5 pr-3 text-left">{head("fit", "Fit", "Estimated from VRAM vs requirement")}</th>
                       <th className="py-1.5 pr-3 text-left">{head("name", "Model")}</th>
+                      <th className="py-1.5 pr-3 text-right" title="How many times this model has been used">Used</th>
                       <th className="py-1.5 pr-3 text-right">{head("paramsB", "Param")}</th>
                       <th className="py-1.5 pr-3 text-left">Quant</th>
                       <th className="py-1.5 pr-3 text-right">{head("requiredGb", "VRAM", "Estimated requirement, 0.6 GB per billion parameters")}</th>
@@ -909,9 +910,6 @@ export function ModelPicker({
                           <td className="py-1.5 pr-3">
                             <span className="inline-flex items-center gap-2">
                               <span className="font-mono text-ink-800">{row.name}</span>
-                              {(row.usage ?? 0) > 0 ? (
-                                <span className="text-[9px] tabular-nums text-muted">{row.usage}? used</span>
-                              ) : null}
                             </span>
                             {/* What the model can actually do, before you pick it. */}
                             {row.capabilities
@@ -971,6 +969,9 @@ export function ModelPicker({
                             ) : null}
                           </td>
                           <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
+                            {(row.usage ?? 0) > 0 ? `${row.usage}x` : "-"}
+                          </td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
                             {row.paramsB ? `${row.paramsB}B` : "?"}
                           </td>
                           <td className="py-1.5 pr-3 font-mono text-[10px] text-muted">{row.quant ?? "?"}</td>
@@ -999,7 +1000,7 @@ export function ModelPicker({
                     })}
                     {rows.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="py-6 text-center text-muted">
+                        <td colSpan={10} className="py-6 text-center text-muted">
                           {report ? "No model matches this filter." : "Scanning..."}
                         </td>
                       </tr>

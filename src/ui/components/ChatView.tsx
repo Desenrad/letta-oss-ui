@@ -538,36 +538,18 @@ export function ChatView() {
                     ~{Math.round(turnTokens / elapsed)} tok/s
                   </span>
                 ) : null}
-                {turnTokens > 0 ? (
-                  <span
-                    className="tabular-nums text-xs text-muted-light"
-                    title="Rough estimate: 4 characters per token"
-                  >
-                    ~{turnTokens.toLocaleString()} tok
-                  </span>
-                ) : null}
               </div>
             )}
             {chat.lastTurn && !running ? (
               <div
                 className="flex flex-wrap items-center gap-2 text-[10px] tabular-nums text-muted"
-                title="Last turn: estimated tokens (4 characters per token), wall time, and tool calls"
+                title="Last turn: how long it took and its estimated throughput"
               >
-                <span>~{chat.lastTurn.tokens.toLocaleString()} tok</span>
-                <span>·</span>
                 <span>{formatDuration(chat.lastTurn.seconds)}</span>
-                <span>·</span>
+                <span>?</span>
                 <span>
                   ~{Math.round(chat.lastTurn.tokens / Math.max(1, chat.lastTurn.seconds))} tok/s
                 </span>
-                {chat.lastTurn.tools > 0 ? (
-                  <>
-                    <span>·</span>
-                    <span>
-                      {chat.lastTurn.tools} tool call{chat.lastTurn.tools === 1 ? "" : "s"}
-                    </span>
-                  </>
-                ) : null}
               </div>
             ) : null}
             {chat.error && (

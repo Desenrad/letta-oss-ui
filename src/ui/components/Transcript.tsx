@@ -73,6 +73,10 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
   const agentName = useAppStore(
     (state) => state.agents.find((agent) => agent.id === state.agentId)?.name ?? "Agent",
   );
+  const activeId = useAppStore((state) => state.activeId);
+  const turnStats = useAppStore((state) =>
+    activeId ? state.messageStats[`${activeId}:${row.key}`] : undefined,
+  );
   if (leaked) return <LeakedToolCall call={leaked} />;
   const stamp = formatStamp(row.at);
   return (
@@ -85,9 +89,19 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
         <MDContent text={row.text} />
       </div>
       <div className="mt-1 flex w-full items-center justify-between gap-2 pl-1 text-[10px] text-muted-light">
-        <span className="tabular-nums" title="Rough estimate: 4 characters per token">
-          ~{estimateTokens(row.text).toLocaleString()} tokens
-        </span>
+        {turnStats ? (
+          <span
+            className="tabular-nums"
+            title="How long the turn took and its estimated throughput"
+          >
+            {turnStats.seconds < 60
+              ? `${turnStats.seconds.toFixed(1)}s`
+              : `${Math.floor(turnStats.seconds / 60)}m ${Math.round(turnStats.seconds % 60)}s`}{" "}
+            ? ~{Math.round(turnStats.tokens / Math.max(0.1, turnStats.seconds))} tok/s
+          </span>
+        ) : (
+          <span />
+        )}
         <div className="flex items-center gap-2">
           <SpeakButton text={row.text} />
           <button

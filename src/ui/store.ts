@@ -209,6 +209,8 @@ type AppState = {
   togglePreset: (conversationId: string, name: string) => void;
   clearPresets: (conversationId: string) => void;
   turnSpeeds: Record<string, { tokens: number; seconds: number }>;
+  /** Per-final-output turn stats, keyed `${conversationId}:${rowKey}`, persisted. */
+  messageStats: Record<string, { tokens: number; seconds: number }>;
   recordTurnSpeed: (conversationId: string, tokens: number, seconds: number) => void;
   send: (text: string, outbound?: string) => Promise<void>;
   stop: () => void;
@@ -364,6 +366,25 @@ function readTurnSpeeds(): Record<string, { tokens: number; seconds: number }> {
   }
 }
 
+const MESSAGE_STATS_KEY = "letta.messageStats";
+function readMessageStats(): Record<string, { tokens: number; seconds: number }> {
+  try {
+    return JSON.parse(window.localStorage.getItem(MESSAGE_STATS_KEY) ?? "{}") as Record<
+      string,
+      { tokens: number; seconds: number }
+    >;
+  } catch {
+    return {};
+  }
+}
+function saveMessageStats(stats: Record<string, { tokens: number; seconds: number }>): void {
+  try {
+    window.localStorage.setItem(MESSAGE_STATS_KEY, JSON.stringify(stats));
+  } catch {
+    // storage is best-effort
+  }
+}
+
 /** Chats pinned to the top of the sidebar, newest pin first. */
 function readPinned(): string[] {
   try {
@@ -491,6 +512,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   media: {},
   lastSources: [],
   turnSpeeds: readTurnSpeeds(),
+  messageStats: readMessageStats(),
   references: [],
   notices: [],
   settingsOpen: false,
@@ -597,16 +619,39 @@ export const useAppStore = create<AppState>((set, get) => ({
               chars += row.text.length;
             }
           }
-          if (seconds > 1 && chars > 0) {
+          if (seconds > 0.2 && chars > 0) {
             const tokens = Math.ceil(chars / 4);
-            finishedTurn = { tokens, seconds: Math.round(seconds), tools };
+            const rounded = Math.round(seconds * 10) / 10;
+            finishedTurn = { tokens, seconds: rounded, tools };
             get().recordTurnSpeed(event.conversationId, tokens, seconds);
+          }
+        }
+        let nextStats = get().messageStats;
+        if (finishedTurn && chat) {
+          let lastAssistantKey = "";
+          for (let index = chat.rows.length - 1; index >= 0; index -= 1) {
+            const row = chat.rows[index];
+            if (row && row.kind === "assistant") {
+              lastAssistantKey = row.key;
+              break;
+            }
+          }
+          if (lastAssistantKey) {
+            nextStats = {
+              ...nextStats,
+              [`${event.conversationId}:${lastAssistantKey}`]: {
+                tokens: finishedTurn.tokens,
+                seconds: finishedTurn.seconds,
+              },
+            };
+            saveMessageStats(nextStats);
           }
         }
         set((state) =>
           patchChat(state, event.conversationId, () => ({
             running: false,
             startedAt: undefined,
+            messageStats: nextStats,
             lastTurn: finishedTurn ?? chat?.lastTurn,
             activity: null,
             approvals: [],
@@ -910,6 +955,35 @@ export const useAppStore = create<AppState>((set, get) => ({
       const history = await api.loadHistory(conversationId, pageSize);
       const historyPaths = attachmentPathsFromRows(history.rows as ChatRow[]);
       if (historyPaths.length) void get().syncPortalMedia(conversationId, historyPaths);
+      try {
+        const existing = get().messageStats;
+        const nextStats = { ...existing };
+        let changed = false;
+        let lastUserAt = 0;
+        for (const row of history.rows as ChatRow[]) {
+          if (row.kind === "user") {
+            if (typeof row.at === "number") lastUserAt = row.at;
+          } else if (row.kind === "assistant" && typeof row.at === "number" && lastUserAt > 0) {
+            const key = `${conversationId}:${row.key}`;
+            if (!nextStats[key]) {
+              const seconds = (row.at - lastUserAt) / 1000;
+              if (seconds > 0.2) {
+                nextStats[key] = {
+                  tokens: Math.max(1, Math.ceil(row.text.length / 4)),
+                  seconds: Math.round(seconds * 10) / 10,
+                };
+                changed = true;
+              }
+            }
+          }
+        }
+        if (changed) {
+          saveMessageStats(nextStats);
+          set({ messageStats: nextStats });
+        }
+      } catch {
+        // optional backfill for older transcripts
+      }
       set((state) =>
         patchChat(state, conversationId, (chat) => ({
           rows: mergeHistory(history.rows, chat.rows),

@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { tmpdir, totalmem } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { getSettings } from "./settings.js";
 import type {
   BenchmarkResult,
@@ -287,7 +287,7 @@ function listGgufFiles(): LocalModelEntry[] {
       } catch {
         continue;
       }
-      const stats = ggufStats(path);
+      const stats = ggufStats(path, sizeGb);
       found.push({
         name: entry.name,
         // The handle the picker selects with: llama.cpp owns the file, Ollama
@@ -908,7 +908,7 @@ function readGgufMeta(path: string): GgufMeta {
   let fd: number | null = null;
   try {
     fd = openSync(path, "r");
-    const chunk = Buffer.alloc(4 * 1024 * 1024);
+    const chunk = Buffer.alloc(32 * 1024 * 1024);
     const read = readSync(fd, chunk, 0, chunk.length, 0);
     const buf = chunk.subarray(0, read);
     if (buf.length < 24 || buf.toString("ascii", 0, 4) !== "GGUF") return meta;
@@ -1060,7 +1060,25 @@ function cachedGgufMeta(path: string): GgufMeta {
   return meta;
 }
 
-function ggufStats(path: string): {
+function shardSetSizeGb(path: string): number {
+  try {
+    const base = basename(path);
+    const match = /-(\d{5})-of-(\d{5})\.gguf$/i.exec(base);
+    if (!match) return statSync(path).size / GIB;
+    const dir = dirname(path);
+    const prefix = base.slice(0, base.length - match[0].length);
+    let total = 0;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.startsWith(prefix) || !/\.gguf$/i.test(entry.name)) continue;
+      total += statSync(join(dir, entry.name)).size / GIB;
+    }
+    return total || statSync(path).size / GIB;
+  } catch {
+    return 0;
+  }
+}
+
+function ggufStats(path: string, sizeOverride?: number): {
   paramsB: number | null;
   quant: string | null;
   residentGb: number | null;
@@ -1068,8 +1086,9 @@ function ggufStats(path: string): {
 } {
   const meta = cachedGgufMeta(path);
   const sizeGb = (() => {
+    if (typeof sizeOverride === "number" && sizeOverride > 0) return sizeOverride;
     try {
-      return statSync(path).size / GIB;
+      return shardSetSizeGb(path);
     } catch {
       return 0;
     }
@@ -1077,7 +1096,13 @@ function ggufStats(path: string): {
   // Parameters from the file itself: its bytes over the bits each weight takes
   // at this quantisation. Nothing is guessed about the architecture.
   const bits = bitsPerWeight(meta.fileType);
-  const paramsB = sizeGb > 0 && bits ? (sizeGb * GIB * 8) / bits / 1e9 : null;
+  const fileBase = basename(path);
+  const nameQuant = /(IQ\d+_[A-Z0-9]+|Q\d+_K_[MS]|Q\d+_K|Q\d+_\d+|BF16|F16|Q8_0)/i.exec(fileBase)?.[1]?.toUpperCase() ?? null;
+  const nameParams = /[-_](\d+(?:\.\d+)?)B(?:[-_A-Za-z]|$)/i.exec(fileBase)?.[1] ?? null;
+  let paramsB = sizeGb > 0 && bits ? (sizeGb * GIB * 8) / bits / 1e9 : null;
+  if (nameParams && (!paramsB || Math.abs(paramsB - Number(nameParams)) > Number(nameParams) * 0.6)) {
+    paramsB = Number(nameParams);
+  }
   // Resident share: with E experts routing k of them per token, a token touches
   // the shared weights plus k/E of the expert weights. The expert share of the
   // file is not in the header, so it is approximated from the parameter mix of
@@ -1090,7 +1115,12 @@ function ggufStats(path: string): {
         ? sizeGb * (0.2 + 0.8 * Math.min(used, experts) / experts)
         : sizeGb
       : null;
-  return { paramsB: paramsB ? Math.round(paramsB * 10) / 10 : null, quant: quantFromFileType(meta.fileType), residentGb, meta };
+  return {
+    paramsB: paramsB ? Math.round(paramsB * 10) / 10 : null,
+    quant: nameQuant ?? quantFromFileType(meta.fileType),
+    residentGb,
+    meta,
+  };
 }
 
 /** Bits per weight for a GGUF file type, for the parameter estimate. */
