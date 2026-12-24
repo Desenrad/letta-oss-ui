@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { addModelSpeed } from "./lib/format";
 import { DEFAULT_PRESETS, presetBlock } from "./lib/presets";
+import { parseAttachments } from "./lib/attachments";
 import { mergeHistory, optimisticUserRow, rowIdentity, upsertRows } from "./lib/rows";
 import { withStyle } from "./lib/reply-style";
 import type {
@@ -27,6 +28,19 @@ const api = window.bridge;
 /** Key for the chat that has not been sent yet. */
 export const NEW_CHAT = "new";
 const HISTORY_PAGE = 2000;
+
+function friendlyMediaName(name: string): string {
+  return name.replace(/^\d{13}-/, "");
+}
+
+function attachmentPathsFromRows(rows: ChatRow[]): string[] {
+  const paths: string[] = [];
+  for (const row of rows) {
+    if (row.kind !== "user") continue;
+    for (const att of parseAttachments(row.text).attachments) paths.push(att.path);
+  }
+  return paths;
+}
 
 export type ChatState = {
   rows: ChatRow[];
@@ -119,6 +133,8 @@ type AppState = {
   media: Record<string, ConversationMedia[]>;
   loadMedia: (conversationId: string) => Promise<void>;
   addMedia: (conversationId: string, path: string) => Promise<void>;
+  /** Mirror files uploaded through the phone into the desktop Chat Media list. */
+  syncPortalMedia: (conversationId: string, paths: string[]) => Promise<void>;
   removeMedia: (conversationId: string, path: string) => Promise<void>;
   /** Selections the user pointed at, to be quoted in the next message. */
   references: FileRef[];
@@ -686,6 +702,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         // composer before sending, a phone send has to be added here or the
         // latest message stays missing from the transcript until a reload.
         const row = optimisticUserRow(event.text, event.otid);
+        const sentPaths = parseAttachments(event.text).attachments.map((att) => att.path);
+        if (sentPaths.length) void get().syncPortalMedia(event.conversationId, sentPaths);
         set((state) =>
           patchChat(state, event.conversationId, (chat) => ({
             rows: upsertRows(chat.rows, [row]),
@@ -890,6 +908,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => patchChat(state, conversationId, () => ({ loading: true, limit: pageSize })));
     try {
       const history = await api.loadHistory(conversationId, pageSize);
+      const historyPaths = attachmentPathsFromRows(history.rows as ChatRow[]);
+      if (historyPaths.length) void get().syncPortalMedia(conversationId, historyPaths);
       set((state) =>
         patchChat(state, conversationId, (chat) => ({
           rows: mergeHistory(history.rows, chat.rows),
@@ -1220,7 +1240,42 @@ export const useAppStore = create<AppState>((set, get) => ({
   loadMedia: async (conversationId) => {
     if (!conversationId || get().media[conversationId]) return;
     const list = await api.getConversationMedia(conversationId);
-    set((state) => ({ media: { ...state.media, [conversationId]: list } }));
+    set((state) => ({
+      media: {
+        ...state.media,
+        [conversationId]: list.map((item) => ({ ...item, name: friendlyMediaName(item.name) })),
+      },
+    }));
+  },
+
+  syncPortalMedia: async (conversationId, paths) => {
+    if (!conversationId || paths.length === 0) return;
+    const existing = get().media[conversationId] ?? (await api.getConversationMedia(conversationId));
+    const known = new Set(existing.map((item) => item.path));
+    const missing = [...new Set(paths)].filter((path) => path && !known.has(path));
+    if (missing.length === 0) {
+      set((state) => ({
+        media: {
+          ...state.media,
+          [conversationId]: existing.map((item) => ({ ...item, name: friendlyMediaName(item.name) })),
+        },
+      }));
+      return;
+    }
+    let list = existing;
+    for (const path of missing) {
+      try {
+        list = await api.addConversationMedia(conversationId, path);
+      } catch {
+        // a file that vanished from disk should not break the transcript
+      }
+    }
+    set((state) => ({
+      media: {
+        ...state.media,
+        [conversationId]: list.map((item) => ({ ...item, name: friendlyMediaName(item.name) })),
+      },
+    }));
   },
 
   addMedia: async (conversationId, path) => {

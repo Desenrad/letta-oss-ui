@@ -513,6 +513,7 @@ if (!app.requestSingleInstanceLock()) {
       if (permission !== "media") return false;
       return requestingOrigin.startsWith(DEV_URL) || requestingOrigin.startsWith("file://");
     });
+    const portalTurns = new Set<string>();
     portalBridge = startPortalBridge({
       port: Number(process.env.OSS_UI_PORTAL_BRIDGE_PORT ?? 9881),
       send: async (input) => {
@@ -546,6 +547,7 @@ if (!app.requestSingleInstanceLock()) {
       // The renderer shows the phone's own message as a bubble right away, then
       // opens the chat and streams the turn live as its rows arrive.
       onSent: (conversationId, text, otid) => {
+        portalTurns.add(conversationId);
         // Show only the user's own words in the desktop bubble; harness guidance
         // appended for the model stays in the raw stored message for Inspect.
         broadcast({ type: "portal.sent", conversationId, text: visibleUserText(text), otid });
@@ -557,6 +559,11 @@ if (!app.requestSingleInstanceLock()) {
     initRuntime((event) => {
       broadcast(event);
       portalBridge?.publish(event);
+      // A phone turn can finish while the desktop missed live row updates
+      // (asleep/minimised/another draft). Pull the finished transcript once.
+      if (event.type === "turn.finished" && portalTurns.delete(event.conversationId)) {
+        broadcast({ type: "portal.open", conversationId: event.conversationId });
+      }
     });
     createWindow();
     // After the window exists, so a cold load (minutes) never delays startup.

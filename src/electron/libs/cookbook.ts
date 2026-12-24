@@ -1,7 +1,59 @@
-import { cpus, totalmem } from "node:os";
+import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { cpus, homedir, totalmem } from "node:os";
+import { basename, join } from "node:path";
 import { getFitReport, getModelCapabilities } from "./fit.js";
+import { getSettings } from "./settings.js";
 import { searchBrief } from "./search.js";
 import type { CookbookReport, CookbookRow } from "../types.js";
+
+function normalizeUsageKey(value: string): string {
+  let name = String(value || "").trim();
+  name = name.replace(/^(?:llama\.cpp|llama-cpp|ollama)\//i, "");
+  name = name.replace(/\\/g, "/");
+  if (name.includes("/") && /\.gguf$/i.test(name)) name = basename(name).replace(/\.gguf$/i, "");
+  return name.replace(/\.gguf$/i, "").trim();
+}
+
+/** Historical usage from the local backend transcripts (assistant model field)
+ * plus the last model picked in this app. This powers the Most Used filter. */
+function modelUsageCounts(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  const add = (name: string, amount = 1) => {
+    const key = normalizeUsageKey(name);
+    if (!key) return;
+    counts[key] = (counts[key] ?? 0) + amount;
+  };
+  try {
+    const settings = getSettings();
+    if (settings.lastModel) add(settings.lastModel);
+  } catch {
+    // settings may not be readable on a fresh profile
+  }
+  try {
+    const root = join(homedir(), ".letta", "lc-local-backend", "conversations");
+    if (existsSync(root)) {
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const file = join(root, entry.name, "messages.jsonl");
+        if (!existsSync(file)) continue;
+        let raw = "";
+        try { raw = readFileSync(file, "utf8"); } catch { continue; }
+        for (const line of raw.split(/\r?\n/)) {
+          if (!line) continue;
+          try {
+            const row = JSON.parse(line) as { message?: { role?: string; model?: string } };
+            if (row.message?.role === "assistant" && row.message.model) add(row.message.model);
+          } catch {
+            // skip malformed lines
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore unreadable history; the filter simply falls back to installed models
+  }
+  return counts;
+}
 
 /**
  * Shape modelled on the Odysseus cookbook: hardware chips, a scan, and one table
@@ -36,6 +88,7 @@ export async function getCookbook(search = ""): Promise<CookbookReport> {
   const loaded = new Map(fits.models.filter((m) => m.loadedGb !== undefined).map((m) => [m.name, m]));
   const sources = new Map(fits.models.map((m) => [m.name, m.source ?? "ollama"]));
 
+  const usage = modelUsageCounts();
   const rows: CookbookRow[] = Object.entries(caps).map(([name, info]) => {
     const paramsB = info.params === null ? null : Math.round(info.params * 10) / 10;
     const fit = fits.models.find((m) => m.name === name);
@@ -73,6 +126,7 @@ export async function getCookbook(search = ""): Promise<CookbookReport> {
       loaded: resident?.loadedGb !== undefined,
       servedVramGb: resident?.loadedVramGb ?? 0,
       source: sources.get(name) ?? "ollama",
+      usage: usage[normalizeUsageKey(name)] ?? 0,
     };
   });
 

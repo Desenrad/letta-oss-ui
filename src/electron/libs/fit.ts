@@ -710,6 +710,11 @@ export async function loadModel(
     "--parallel", "1",
     ...(window ? ["-c", String(window)] : []),
   ];
+  // Dory2 normally caches attention KV per loop (4x). Above 128k context that
+  // overflows a 16 GB card; share the last-loop KV so 256k fits.
+  if (window && window > 131072 && /dory2/i.test(file)) {
+    args.push("--override-kv", "dory2.recurrent_kv_cache_mode=str:last_loop");
+  }
   // Local reasoning levels are applied by the server, not the harness (which
   // only validates levels a model declares, and GGUF models declare none).
   // llama-server reads them straight into the chat template: off disables

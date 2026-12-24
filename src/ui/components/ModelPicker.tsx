@@ -95,6 +95,7 @@ export function ModelPicker({
   // One model list: installed models, or hub results once a search finds none.
   // The left search box drives both; the right pane only ever shows details.
   const [showInstalled, setShowInstalled] = useState(true);
+  const [mostUsed, setMostUsed] = useState(true);
   const [hub, setHub] = useState<HubSearchReport | null>(null);
   const [hubBusy, setHubBusy] = useState(false);
   const [hubError, setHubError] = useState("");
@@ -257,7 +258,7 @@ export function ModelPicker({
 
   const rows = useMemo(() => {
     if (!report) return [];
-    const filtered = report.rows
+    let filtered = report.rows
       .filter((row) => row.name.toLowerCase().includes(query.trim().toLowerCase()))
       .filter((row) => (device === "all" ? true : device === "gpu" ? row.mode === "gpu" : row.mode !== "gpu"))
       .filter(
@@ -266,6 +267,10 @@ export function ModelPicker({
           (!need.vision || row.capabilities.includes("vision")) &&
           (!need.thinking || row.capabilities.includes("thinking")),
       );
+    if (mostUsed) {
+      const used = filtered.filter((row) => (row.usage ?? 0) > 0);
+      if (used.length > 0) filtered = used;
+    }
     const pick = (row: CookbookRow): number | string => {
       switch (sort.key) {
         case "fit":
@@ -286,13 +291,22 @@ export function ModelPicker({
           return row.score ?? 0;
       }
     };
+    if (mostUsed) {
+      return [...filtered].sort((a, b) => {
+        const usageOrder = (b.usage ?? 0) - (a.usage ?? 0);
+        if (usageOrder !== 0) return usageOrder;
+        const fitOrder = FIT_RANK[b.fit] - FIT_RANK[a.fit];
+        if (fitOrder !== 0) return fitOrder;
+        return (b.paramsB ?? 0) - (a.paramsB ?? 0);
+      });
+    }
     return [...filtered].sort((a, b) => {
       const av = pick(a);
       const bv = pick(b);
       const order = av < bv ? -1 : av > bv ? 1 : (b.paramsB ?? 0) - (a.paramsB ?? 0);
       return sort.asc ? order : -order;
     });
-  }, [report, query, device, sort, need]);
+  }, [report, query, device, sort, need, mostUsed]);
 
   const head = (key: SortKey, label: string, title?: string) => (
     <button
@@ -731,6 +745,14 @@ export function ModelPicker({
                 >
                   INSTALLED
                 </button>
+                <button
+                  type="button"
+                  title="Show the models you use most, most-used first"
+                  onClick={() => setMostUsed((current) => !current)}
+                  className={`chip uppercase ${mostUsed ? "bg-accent text-brand-content" : ""}`}
+                >
+                  MOST USED
+                </button>
                 <div className="flex overflow-hidden rounded-lg border border-border">
                   {(["all", "gpu", "ram"] as const).map((option) => (
                     <button
@@ -885,7 +907,12 @@ export function ModelPicker({
                             </span>
                           </td>
                           <td className="py-1.5 pr-3">
-                            <span className="font-mono text-ink-800">{row.name}</span>
+                            <span className="inline-flex items-center gap-2">
+                              <span className="font-mono text-ink-800">{row.name}</span>
+                              {(row.usage ?? 0) > 0 ? (
+                                <span className="text-[9px] tabular-nums text-muted">{row.usage}? used</span>
+                              ) : null}
+                            </span>
                             {/* What the model can actually do, before you pick it. */}
                             {row.capabilities
                               .filter((c) => ["tools", "vision", "thinking"].includes(c))

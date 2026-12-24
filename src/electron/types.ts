@@ -126,6 +126,8 @@ export type CookbookRow = {
   servedVramGb: number;
   /** Which runtime serves it: Ollama's registry or a llama-server process. */
   source: "ollama" | "server";
+  /** How many completed local turns/uses have been seen for this model. */
+  usage?: number;
 };
 
 /** Hardware and rows for the cookbook view. */
