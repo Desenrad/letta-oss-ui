@@ -702,15 +702,15 @@ input:focus-visible {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding-bottom: 12px;
+  gap: 16px;
+  padding-bottom: 30px;
 }
 .turn-spline::before {
   content: "";
   position: absolute;
   left: 11px;
   top: 10px;
-  bottom: 6px;
+  bottom: 12px;
   width: 1px;
   background: linear-gradient(
     to bottom,
@@ -756,39 +756,61 @@ input:focus-visible {
   margin-left: 0;
   padding-left: 0;
 }
-.turn-spline .spline-row--think::before {
-  content: "";
+.think-rail-icon {
   position: absolute;
-  left: -24px;
-  top: 4px;
-  width: 14px;
-  height: 14px;
+  left: -27px;
+  top: 1px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
   border-radius: 50%;
-  border: 1px solid var(--mint-dim, rgba(154, 245, 220, 0.35));
+  border: 1px solid var(--mint-dim, rgba(154, 245, 220, 0.32));
   background: #0a0f18;
-  box-shadow: 0 0 7px rgba(154, 245, 220, 0.25);
+  color: var(--mint-dim, rgba(154, 245, 220, 0.42));
+  opacity: 0.6;
   z-index: 3;
 }
-.turn-spline .spline-row--think::after {
-  content: "";
-  position: absolute;
-  left: -20px;
-  top: 8px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--mint, #9af5dc);
-  box-shadow: 0 0 6px rgba(154, 245, 220, 0.6);
-  z-index: 4;
+.think-rail-icon svg { width: 11px; height: 11px; display: block; }
+.think-rail-icon.is-active {
+  color: #e3ed35;
+  border-color: #e3ed35;
+  opacity: 1;
+  box-shadow: 0 0 12px rgba(227, 237, 53, 0.5), inset 0 0 5px rgba(227, 237, 53, 0.2);
+  animation: thinkRailPulse 1.5s ease-in-out infinite;
 }
-.turn-spline .spline-row--think.is-active::after {
-  background: #e3ed35;
-  box-shadow: 0 0 8px rgba(227, 237, 53, 0.7);
+@keyframes thinkRailPulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(227, 237, 53, 0.4), inset 0 0 4px rgba(227, 237, 53, 0.16); }
+  50% { box-shadow: 0 0 18px rgba(227, 237, 53, 0.75), inset 0 0 7px rgba(227, 237, 53, 0.28); }
+}
+.turn-spline .spline-row--say::before {
+  content: "DEV";
+  position: absolute;
+  left: -32px;
+  top: 4px;
+  min-width: 30px;
+  height: 16px;
+  padding: 0 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--mint-dim, rgba(154, 245, 220, 0.35));
+  background: #0a0f18;
+  color: var(--mint, #9af5dc);
+  font: 7.5px var(--mono, monospace);
+  letter-spacing: 0.06em;
+  box-shadow: 0 0 7px rgba(154, 245, 220, 0.2);
+  z-index: 3;
+}
+.turn-spline .spline-row--say {
+  margin-left: 0;
+  padding-left: 0;
 }
 .turn-terminal-check {
   position: absolute;
   left: 3px;
-  bottom: -2px;
+  bottom: 2px;
   width: 17px;
   height: 17px;
   display: grid;

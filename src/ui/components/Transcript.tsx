@@ -70,9 +70,6 @@ function estimateTokens(text: string): number {
 
 const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
   const leaked = parseLeakedCall(row.text);
-  const agentName = useAppStore(
-    (state) => state.agents.find((agent) => agent.id === state.agentId)?.name ?? "Agent",
-  );
   const activeId = useAppStore((state) => state.activeId);
   const turnStats = useAppStore((state) => {
     if (!activeId) return undefined;
@@ -82,10 +79,7 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
   if (leaked) return <LeakedToolCall call={leaked} />;
   const stamp = formatStamp(row.at);
   return (
-    <div className="w-full max-w-[74%]">
-      <div className="mb-1 flex items-center gap-2 pl-1 text-[11px] font-medium text-muted">
-        <span>{agentName}</span>
-      </div>
+    <div className="spline-row spline-row--say relative w-full max-w-[74%]">
       <div className="min-w-0 break-words rounded-2xl border border-border bg-surface-secondary px-4 py-2.5">
         {stamp ? (
           <div className="mb-1 text-left font-mono text-[9px] tracking-wide text-muted-light">{stamp}</div>
@@ -227,6 +221,11 @@ function Reasoning({ row, active }: { row: ChatTextRow; active: boolean }) {
   if (sentences < 3) {
     return (
       <p className="spline-row spline-row--think relative py-0.5 text-xs text-muted">
+        <span className={`think-rail-icon ${active ? "is-active" : ""}`} aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z" />
+          </svg>
+        </span>
         <span className={active ? "animate-pulse" : ""}>{active ? "Thinking" : "Thought"}</span>
         <span className="text-muted-light"> · {preview}</span>
       </p>
@@ -234,6 +233,11 @@ function Reasoning({ row, active }: { row: ChatTextRow; active: boolean }) {
   }
   return (
     <div className="spline-row spline-row--think relative text-xs">
+      <span className={`think-rail-icon ${active ? "is-active" : ""}`} aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z" />
+        </svg>
+      </span>
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -440,7 +444,7 @@ export const TranscriptRow = memo(function TranscriptRow({
     case "reasoning":
       return <Reasoning row={row} active={active} />;
     case "tool_call":
-      return <ToolCall row={row} running={running} />;
+      return <ToolCall row={row} running={active && running} />;
     case "compaction":
       return <Compaction row={row} />;
   }

@@ -1,7 +1,7 @@
 export type AudioGraph = {
   ctx: AudioContext;
   analyser: AnalyserNode;
-  source: MediaElementAudioSourceNode;
+  source: AudioNode;
   data: Uint8Array;
 };
 
@@ -25,11 +25,30 @@ export function ensureAudioGraph(element: HTMLMediaElement): AudioGraph | null {
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 256;
     analyser.smoothingTimeConstant = 0.72;
-    const source = ctx.createMediaElementSource(element);
-    source.connect(analyser);
-    analyser.connect(ctx.destination);
+    let source: AudioNode;
+    // Prefer captureStream: the <audio> element keeps outputting directly to the
+    // system, so a suspended Web Audio graph can never silence playback.
+    const capture = (element as HTMLMediaElement & { captureStream?: () => MediaStream }).captureStream;
+    const stream = typeof capture === "function" ? capture.call(element) : null;
+    if (stream && stream.getAudioTracks().length > 0) {
+      source = ctx.createMediaStreamSource(stream);
+      source.connect(analyser);
+      const silent = ctx.createGain();
+      silent.gain.value = 0;
+      analyser.connect(silent);
+      silent.connect(ctx.destination);
+    } else {
+      source = ctx.createMediaElementSource(element);
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+    }
     const graph: AudioGraph = { ctx, analyser, source, data: new Uint8Array(analyser.frequencyBinCount) };
     graphs.set(element, graph);
+    try {
+      (window as unknown as { __lastAudioGraph?: AudioGraph }).__lastAudioGraph = graph;
+    } catch {
+      // debug only
+    }
     return graph;
   } catch {
     return null;
