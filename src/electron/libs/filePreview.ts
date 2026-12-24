@@ -20,6 +20,13 @@ const IMAGE_MIME: Record<string, string> = {
   heic: "image/heic",
   heif: "image/heif",
 };
+const AUDIO_MIME: Record<string, string> = {
+  m4a: "audio/mp4", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg",
+  aac: "audio/aac", flac: "audio/flac", webm: "audio/webm",
+};
+const VIDEO_MIME: Record<string, string> = {
+  mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
+};
 const TEXT_EXTS = new Set([
   "txt", "md", "markdown", "json", "csv", "log", "py", "js", "mjs", "ts", "tsx", "jsx", "html", "htm",
   "css", "yml", "yaml", "xml", "ps1", "bat", "cmd", "ini", "toml", "cfg", "sh", "sql", "c", "h", "cpp", "cs", "java",
@@ -131,6 +138,12 @@ export function previewLocalFile(input: string): FilePreviewResult {
       if (info.size > MAX_PDF_BYTES) return { ok: false, kind: "pdf", name, size: info.size, error: "PDF is too large to preview" };
       const data = readFileSync(path).toString("base64");
       return { ok: true, kind: "pdf", name, size: info.size, mime: "application/pdf", dataUrl: `data:application/pdf;base64,${data}` };
+    }
+    if (AUDIO_MIME[ext]) {
+      return { ok: true, kind: "audio", name, size: info.size, mime: AUDIO_MIME[ext] };
+    }
+    if (VIDEO_MIME[ext]) {
+      return { ok: true, kind: "video", name, size: info.size, mime: VIDEO_MIME[ext] };
     }
     if (ext === "docx") {
       return { ok: true, kind: "docx", name, size: info.size, text: docxText(readFileSync(path)) || "(no readable text)" };

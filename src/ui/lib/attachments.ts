@@ -63,3 +63,8 @@ export function attachmentExt(name: string): string {
   const parts = name.split(".");
   return parts.length > 1 ? (parts.pop() ?? "").slice(0, 4).toUpperCase() : "FILE";
 }
+
+/** Local streaming URL for audio/video attachments handled by the main process. */
+export function mediaFileUrl(path: string): string {
+  return `letta-media://file/?path=${encodeURIComponent(path)}`;
+}

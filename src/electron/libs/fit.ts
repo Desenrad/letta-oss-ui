@@ -124,13 +124,13 @@ async function listLlamaServerModels(): Promise<LocalModelEntry[]> {
     LLAMA_SERVER_PORTS.map(async (port) => {
       try {
         const response = await fetch(`http://127.0.0.1:${port}/v1/models`, {
-          signal: AbortSignal.timeout(1_500),
+          signal: AbortSignal.timeout(3_500),
         });
         if (!response.ok) return [];
         // /props names the GGUF behind the served id: with an alias the id is
         // not a file name, and stats would otherwise be missing entirely.
         const props = await fetch(`http://127.0.0.1:${port}/props`, {
-          signal: AbortSignal.timeout(1_500),
+          signal: AbortSignal.timeout(3_500),
         })
           .then((reply) => (reply.ok ? (reply.json() as Promise<{ model_path?: string }>) : null))
           .catch(() => null);
@@ -164,7 +164,11 @@ async function listLlamaServerModels(): Promise<LocalModelEntry[]> {
               // stays in `file` for matching against what the user picked.
               name: entry.id,
               file,
-              sizeGb: stats?.residentGb ?? onDisk?.sizeGb ?? 0,
+              sizeGb:
+                stats?.residentGb ??
+                (onDisk?.path ? ggufStats(onDisk.path, onDisk.sizeGb).residentGb : null) ??
+                onDisk?.sizeGb ??
+                0,
               params: stats?.paramsB === null || stats?.paramsB === undefined ? (onDisk?.params ?? null) : `${stats.paramsB}B`,
               quant: stats?.quant ?? onDisk?.quant ?? null,
               source: "server" as const,
@@ -188,13 +192,13 @@ async function listLlamaServerLoaded(): Promise<LoadedModel[]> {
     LLAMA_SERVER_PORTS.map(async (port) => {
       try {
         const response = await fetch(`http://127.0.0.1:${port}/v1/models`, {
-          signal: AbortSignal.timeout(1_500),
+          signal: AbortSignal.timeout(3_500),
         });
         if (!response.ok) return [];
         // /props names the GGUF behind the served id. With an alias the id is
         // no longer the file name, and matching by id alone would miss it.
         const props = await fetch(`http://127.0.0.1:${port}/props`, {
-          signal: AbortSignal.timeout(1_500),
+          signal: AbortSignal.timeout(3_500),
         })
           .then((reply) => (reply.ok ? (reply.json() as Promise<{ model_path?: string }>) : null))
           .catch(() => null);
@@ -1247,7 +1251,7 @@ async function serverModelInfo(name: string): Promise<ModelInfo> {
   for (const port of LLAMA_SERVER_PORTS) {
     try {
       const response = await fetch(`http://127.0.0.1:${port}/props`, {
-        signal: AbortSignal.timeout(1_500),
+        signal: AbortSignal.timeout(3_500),
       });
       if (!response.ok) continue;
       const body = (await response.json()) as {

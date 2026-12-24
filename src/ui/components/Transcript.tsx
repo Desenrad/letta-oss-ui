@@ -14,7 +14,7 @@ function formatStamp(at?: number): string {
   if (Number.isNaN(date.getTime())) return "";
   const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
   const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(date);
-  return `${day} ? ${time}`;
+  return `${day}  ${time}`;
 }
 
 const UserMessage = ({ row }: { row: ChatTextRow }) => {
@@ -74,9 +74,11 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
     (state) => state.agents.find((agent) => agent.id === state.agentId)?.name ?? "Agent",
   );
   const activeId = useAppStore((state) => state.activeId);
-  const turnStats = useAppStore((state) =>
-    activeId ? state.messageStats[`${activeId}:${row.key}`] : undefined,
-  );
+  const turnStats = useAppStore((state) => {
+    if (!activeId) return undefined;
+    const stable = row.messageId ? `m:${row.messageId}` : `k:${row.key}`;
+    return state.messageStats[`${activeId}:${stable}`] ?? state.messageStats[`${activeId}:${row.key}`];
+  });
   if (leaked) return <LeakedToolCall call={leaked} />;
   const stamp = formatStamp(row.at);
   return (
@@ -91,13 +93,16 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
       <div className="mt-1 flex w-full items-center justify-between gap-2 pl-1 text-[10px] text-muted-light">
         {turnStats ? (
           <span
-            className="tabular-nums"
+            className="inline-flex items-center gap-1.5 tabular-nums"
             title="How long the turn took and its estimated throughput"
           >
-            {turnStats.seconds < 60
-              ? `${turnStats.seconds.toFixed(1)}s`
-              : `${Math.floor(turnStats.seconds / 60)}m ${Math.round(turnStats.seconds % 60)}s`}{" "}
-            ? ~{Math.round(turnStats.tokens / Math.max(0.1, turnStats.seconds))} tok/s
+            <span className="text-accent" aria-label="Turn end">{"\u2713"}</span>
+            <span>
+              {turnStats.seconds < 60
+                ? `${turnStats.seconds.toFixed(1)}s`
+                : `${Math.floor(turnStats.seconds / 60)}m ${Math.round(turnStats.seconds % 60)}s`}
+              {"  "}~{Math.round(turnStats.tokens / Math.max(0.1, turnStats.seconds))} tok/s
+            </span>
           </span>
         ) : (
           <span />

@@ -887,7 +887,7 @@ export function ModelPicker({
                           onClick={() => {
                             // A served model is addressed by its own name, not an
                             // ollama/ handle: Ollama does not own that process.
-                            choose(row.source === "server" ? row.name : `ollama/${row.name}`);
+                            choose(row.source === "server" ? row.name.replace(/\.gguf$/i, "") : `ollama/${row.name}`);
                             setOpen(false);
                           }}
                           className={`cursor-pointer border-b border-border/50 hover:bg-surface-tertiary ${

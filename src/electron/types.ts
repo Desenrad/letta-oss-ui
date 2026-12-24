@@ -490,7 +490,7 @@ export type SendMessageInput = {
 /** What the in-app viewer gets for one attached local file. */
 export type FilePreviewResult = {
   ok: boolean;
-  kind: "image" | "pdf" | "text" | "docx" | "doc" | "other";
+  kind: "image" | "pdf" | "text" | "docx" | "doc" | "audio" | "video" | "other";
   name: string;
   size?: number;
   mime?: string;
@@ -513,6 +513,7 @@ export type AppEvent =
   | { type: "approval.resolved"; conversationId: string; requestId: string }
   | { type: "conversation.updated"; conversation: ConversationSummary }
   | { type: "models.changed" }
+  | { type: "model.preloading"; active: boolean; message?: string; detail?: string }
   | { type: "notice"; notice: AppNotice }
   | { type: "portal.open"; conversationId: string }
   | { type: "portal.sent"; conversationId: string; text: string; otid: string }

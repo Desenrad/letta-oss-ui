@@ -305,6 +305,7 @@ export function ChatView() {
     state.activeId ? state.turnSpeeds[state.activeId] : undefined,
   );
   const averageSpeed = speed && speed.seconds > 0 ? Math.round(speed.tokens / speed.seconds) : null;
+  const preloading = useAppStore((state) => state.preloading);
   const lastSources = useAppStore((state) => state.lastSources);
   // The model this chat runs on, for the per-model speed line in the footer.
   const chatModel = useAppStore((state) =>
@@ -508,21 +509,31 @@ export function ChatView() {
                 Load earlier messages
               </button>
             )}
-            {visibleRows.map((row, index) => (
-              <div
-                key={row.key}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  setInspectMenu({ row, x: event.clientX, y: event.clientY });
-                }}
-              >
-                <TranscriptRow
-                  row={row}
-                  running={running}
-                  active={running && index === visibleRows.length - 1}
-                />
-              </div>
-            ))}
+            {visibleRows.map((row, index) => {
+              const previous = visibleRows[index - 1];
+              const turnStart = row.kind !== "user" && (!previous || previous.kind === "user");
+              return (
+                <div
+                  key={row.key}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setInspectMenu({ row, x: event.clientX, y: event.clientY });
+                  }}
+                >
+                  {turnStart ? (
+                    <div className="flex items-center gap-2 py-0.5 pl-1" aria-hidden="true">
+                      <span className="inline-block h-2 w-2 rotate-45 bg-accent" />
+                      <span className="h-px w-6 bg-border" />
+                    </div>
+                  ) : null}
+                  <TranscriptRow
+                    row={row}
+                    running={running}
+                    active={running && index === visibleRows.length - 1}
+                  />
+                </div>
+              );
+            })}
             {running && activity && (
               <div className="flex items-center gap-2 text-sm text-muted" role="status">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
@@ -540,18 +551,6 @@ export function ChatView() {
                 ) : null}
               </div>
             )}
-            {chat.lastTurn && !running ? (
-              <div
-                className="flex flex-wrap items-center gap-2 text-[10px] tabular-nums text-muted"
-                title="Last turn: how long it took and its estimated throughput"
-              >
-                <span>{formatDuration(chat.lastTurn.seconds)}</span>
-                <span>?</span>
-                <span>
-                  ~{Math.round(chat.lastTurn.tokens / Math.max(1, chat.lastTurn.seconds))} tok/s
-                </span>
-              </div>
-            ) : null}
             {chat.error && (
               <div
                 role="alert"
@@ -603,6 +602,13 @@ export function ChatView() {
       <div className="pointer-events-auto mx-auto flex w-full max-w-[1400px] shrink-0 items-center gap-2 px-6 pb-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <FolderMenu cwd={cwd} />
+          {preloading?.active ? (
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-[10px] text-accent" role="status">
+              <Spinner className="h-3 w-3 shrink-0" />
+              <span className="truncate">{preloading.message}</span>
+              <span className="shrink-0 text-muted">(you can still send messages)</span>
+            </span>
+          ) : null}
           {averageSpeed ? (
             <span className="text-[10px] tabular-nums text-muted" title="Average of this chat's turns">
               ~{averageSpeed} tok/s avg

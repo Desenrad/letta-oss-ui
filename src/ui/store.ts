@@ -208,6 +208,7 @@ type AppState = {
   activePresets: Record<string, string[]>;
   togglePreset: (conversationId: string, name: string) => void;
   clearPresets: (conversationId: string) => void;
+  preloading: { active: boolean; message: string; detail?: string } | null;
   turnSpeeds: Record<string, { tokens: number; seconds: number }>;
   /** Per-final-output turn stats, keyed `${conversationId}:${rowKey}`, persisted. */
   messageStats: Record<string, { tokens: number; seconds: number }>;
@@ -377,6 +378,9 @@ function readMessageStats(): Record<string, { tokens: number; seconds: number }>
     return {};
   }
 }
+function messageStatKey(conversationId: string, row: ChatTextRow): string {
+  return `${conversationId}:${row.messageId ? `m:${row.messageId}` : `k:${row.key}`}`;
+}
 function saveMessageStats(stats: Record<string, { tokens: number; seconds: number }>): void {
   try {
     window.localStorage.setItem(MESSAGE_STATS_KEY, JSON.stringify(stats));
@@ -511,6 +515,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   notesWidth: readNotesWidth(),
   media: {},
   lastSources: [],
+  preloading: null,
   turnSpeeds: readTurnSpeeds(),
   messageStats: readMessageStats(),
   references: [],
@@ -628,18 +633,18 @@ export const useAppStore = create<AppState>((set, get) => ({
         }
         let nextStats = get().messageStats;
         if (finishedTurn && chat) {
-          let lastAssistantKey = "";
+          let lastAssistant: ChatTextRow | null = null;
           for (let index = chat.rows.length - 1; index >= 0; index -= 1) {
             const row = chat.rows[index];
             if (row && row.kind === "assistant") {
-              lastAssistantKey = row.key;
+              lastAssistant = row;
               break;
             }
           }
-          if (lastAssistantKey) {
+          if (lastAssistant) {
             nextStats = {
               ...nextStats,
-              [`${event.conversationId}:${lastAssistantKey}`]: {
+              [messageStatKey(event.conversationId, lastAssistant)]: {
                 tokens: finishedTurn.tokens,
                 seconds: finishedTurn.seconds,
               },
@@ -777,6 +782,14 @@ export const useAppStore = create<AppState>((set, get) => ({
             show();
           })
           .catch(show);
+        break;
+      }
+      case "model.preloading": {
+        set({
+          preloading: event.active
+            ? { active: true, message: event.message ?? "Preloading model...", detail: event.detail }
+            : null,
+        });
         break;
       }
       case "models.changed":
@@ -964,7 +977,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           if (row.kind === "user") {
             if (typeof row.at === "number") lastUserAt = row.at;
           } else if (row.kind === "assistant" && typeof row.at === "number" && lastUserAt > 0) {
-            const key = `${conversationId}:${row.key}`;
+            const key = messageStatKey(conversationId, row);
             if (!nextStats[key]) {
               const seconds = (row.at - lastUserAt) / 1000;
               if (seconds > 0.2) {
@@ -1252,14 +1265,27 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   openDroppedFile: async (path) => {
-    const read = await api.readTextFile(path);
-    if (!read.ok) {
+    // Preview first: never readTextFile a binary (a 25 MB m4a decoded as text
+    // froze the renderer). Text opens in the editor pane; media/documents open
+    // in the in-app FileViewer.
+    const preview = await api.previewFile(path);
+    if (!preview.ok) {
       set({
-        notices: pushNotice(get().notices, read.error ?? "could not read that file", "error"),
+        notices: pushNotice(get().notices, preview.error ?? "could not preview that file", "error"),
       });
       return;
     }
-    set({ rightPane: { path, text: read.text } });
+    if (preview.kind === "text" && preview.text !== undefined) {
+      set({ rightPane: { path, text: preview.text } });
+      return;
+    }
+    if (preview.kind === "audio" || preview.kind === "video" || preview.kind === "image" || preview.kind === "pdf" || preview.kind === "docx" || preview.kind === "doc") {
+      set({ fileViewer: { path, name: preview.name, kind: preview.kind } });
+      return;
+    }
+    set({
+      notices: pushNotice(get().notices, preview.error ?? "no preview for this file type", "error"),
+    });
   },
 
   closePane: () => set({ rightPane: null }),

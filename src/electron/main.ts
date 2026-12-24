@@ -3,14 +3,16 @@ import {
   BrowserWindow,
   Menu,
   nativeTheme,
+  protocol,
   session,
   shell,
   type MenuItemConstructorOptions,
 } from "electron";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { extname, join } from "node:path";
+import { Readable } from "node:stream";
 import { broadcast, registerIpc } from "./ipc.js";
 import { getLoadedModels, listInstalledModels, loadModel, resolveGgufPath, unloadModel } from "./libs/fit.js";
 import { getSettings, updateSettings } from "./libs/settings.js";
@@ -22,6 +24,63 @@ import type { AppEvent } from "./types.js";
 import { DEV_URL, getIconPath, getPreloadPath, getUIPath, isAppUrl, isDev } from "./util.js";
 
 const isMac = process.platform === "darwin";
+
+// Audio/video attachments are streamed to the renderer through this scheme so
+// the app never has to base64 a 25 MB+ recording into the UI thread.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "letta-media",
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true },
+  },
+]);
+
+const MEDIA_MIME: Record<string, string> = {
+  m4a: "audio/mp4", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg",
+  aac: "audio/aac", flac: "audio/flac", webm: "video/webm",
+  mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", mkv: "video/x-matroska",
+};
+
+function handleMediaRequest(request: Request): Response {
+  try {
+    const url = new URL(request.url);
+    const filePath = decodeURIComponent(url.searchParams.get("path") || "");
+    if (!filePath || !existsSync(filePath)) return new Response("not found", { status: 404 });
+    const info = statSync(filePath);
+    if (!info.isFile()) return new Response("not a file", { status: 404 });
+    const ext = extname(filePath).toLowerCase().replace(/^\./, "");
+    const type = MEDIA_MIME[ext] ?? "application/octet-stream";
+    const baseHeaders: Record<string, string> = {
+      "Content-Type": type,
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "no-store",
+    };
+    const range = request.headers.get("range");
+    if (range) {
+      const match = /bytes=(\d*)-(\d*)/.exec(range);
+      let start = match?.[1] ? Number(match[1]) : 0;
+      let end = match?.[2] ? Number(match[2]) : info.size - 1;
+      if (!Number.isFinite(start) || start < 0) start = 0;
+      if (!Number.isFinite(end) || end >= info.size) end = info.size - 1;
+      if (end < start) return new Response("range not satisfiable", { status: 416 });
+      const stream = createReadStream(filePath, { start, end });
+      return new Response(Readable.toWeb(stream) as unknown as ReadableStream, {
+        status: 206,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes ${start}-${end}/${info.size}`,
+          "Content-Length": String(end - start + 1),
+        },
+      });
+    }
+    const stream = createReadStream(filePath);
+    return new Response(Readable.toWeb(stream) as unknown as ReadableStream, {
+      status: 200,
+      headers: { ...baseHeaders, "Content-Length": String(info.size) },
+    });
+  } catch {
+    return new Response("could not read media", { status: 500 });
+  }
+}
 const QUIT_TIMEOUT_MS = 3_000;
 // Unloading is part of quitting, so it gets its own budget: a llama-server needs
 // a shutdown request plus a few seconds to release the VRAM, and that must not
@@ -72,10 +131,17 @@ async function servedIdFor(path: string, port: number): Promise<string | null> {
 
 function preloadPromptCache(): void {
   const agentId = getSettings().agentId;
+  broadcast({ type: "model.preloading", active: true, message: "Preloading prompt cache...", detail: "You can still send messages now." });
   console.log("warmup: priming the local model prompt cache in the background");
   void warmupAgent(agentId)
-    .then((result) => console.log(`warmup: ${JSON.stringify(result)}`))
-    .catch((error) => console.log(`warmup failed: ${String(error)}`));
+    .then((result) => {
+      console.log(`warmup: ${JSON.stringify(result)}`);
+      broadcast({ type: "model.preloading", active: false });
+    })
+    .catch((error) => {
+      console.log(`warmup failed: ${String(error)}`);
+      broadcast({ type: "model.preloading", active: false });
+    });
 }
 
 async function restoreLastModel(): Promise<void> {
@@ -126,15 +192,16 @@ async function restoreLastModel(): Promise<void> {
   const name = path.split(/[\\/]/).pop() ?? path;
   const started = Date.now();
   const elapsed = () => Math.round((Date.now() - started) / 1000);
+  broadcast({ type: "model.preloading", active: true, message: `Preloading ${name}...`, detail: "You can still send messages now." });
   const tick = setInterval(
     () =>
       broadcast({
         type: "notice",
         notice: {
           id: 1,
-          message: `Loading ${name}...`,
+          message: `Preloading ${name}...`,
           kind: "progress",
-          detail: `${elapsed()}s`,
+          detail: `You can still send messages now - ${elapsed()}s`,
           progress: 0,
         },
       }),
@@ -174,7 +241,10 @@ async function restoreLastModel(): Promise<void> {
           detail: result.detail ?? "unknown error",
         },
   });
-  if (!result.ok) console.error(`could not restore ${path}: ${result.detail ?? "unknown"}`);
+  if (!result.ok) {
+    broadcast({ type: "model.preloading", active: false });
+    console.error(`could not restore ${path}: ${result.detail ?? "unknown"}`);
+  }
   // What is remembered is the served id, the only handle the harness can
   // resolve; a path saved here is what produced "Unknown model ... llama-cpp".
   else if (settings.lastModel !== result.model) void updateSettings({ lastModel: result.model });
@@ -496,6 +566,7 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     loadDevEnv();
     inheritShellPath();
+    protocol.handle("letta-media", handleMediaRequest);
     Menu.setApplicationMenu(buildMenu());
     registerIpc();
     // Desktop voice mode records from the microphone inside the renderer. Allow

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { useFilePreview } from "./Attachments";
+import { mediaFileUrl } from "../lib/attachments";
 
 /**
  * In-app viewer for an attached file: photos, PDF (pdf.js bundled under
@@ -134,6 +135,199 @@ function PdfView({ dataUrl }: { dataUrl: string }) {
   );
 }
 
+function formatClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const total = Math.floor(seconds);
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  return `${minutes}:${rest.toString().padStart(2, "0")}`;
+}
+
+function MediaView({ path, name, kind }: { path: string; name: string; kind: "audio" | "video" }) {
+  const src = mediaFileUrl(path);
+  const mediaRef = useRef<HTMLVideoElement & HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const [position, setPosition] = useState(0);
+  const seekingRef = useRef(false);
+  const [muted, setMuted] = useState(() => {
+    try {
+      return window.localStorage.getItem("oss-ui.media.muted") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setPlaying(false);
+    setDuration(0);
+    setPosition(0);
+    setError("");
+    seekingRef.current = false;
+  }, [path]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("oss-ui.media.muted", muted ? "1" : "0");
+    } catch {
+      // storage is best effort
+    }
+    const element = mediaRef.current;
+    if (element) element.muted = muted;
+  }, [muted]);
+
+  const togglePlay = () => {
+    const element = mediaRef.current;
+    if (!element) return;
+    if (element.paused) {
+      if (duration > 0 && element.currentTime >= duration - 0.05) element.currentTime = 0;
+      void element
+        .play()
+        .then(() => setPlaying(true))
+        .catch(() => setPlaying(false));
+    } else {
+      element.pause();
+      setPlaying(false);
+    }
+  };
+
+  const seekTo = (seconds: number) => {
+    const element = mediaRef.current;
+    if (!element) return;
+    const limit = duration > 0 ? duration : Number.isFinite(element.duration) ? element.duration : 0;
+    const next = Math.max(0, limit > 0 ? Math.min(seconds, limit) : seconds);
+    try {
+      element.currentTime = next;
+      setPosition(next);
+    } catch {
+      // unseekable format: keep the playhead where it was
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (event.code === "Space") {
+        event.preventDefault();
+        togglePlay();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const onLoadedMetadata = () => {
+    const element = mediaRef.current;
+    if (!element) return;
+    const total = Number.isFinite(element.duration) ? element.duration : 0;
+    setDuration(total);
+    setPosition(0);
+    element.muted = muted;
+    if (kind === "video") element.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+  };
+
+  const onTimeUpdate = () => {
+    if (seekingRef.current) return;
+    const element = mediaRef.current;
+    if (element) setPosition(element.currentTime);
+  };
+
+  const onEnded = () => {
+    setPlaying(false);
+    setPosition(duration);
+  };
+
+  const onError = () => {
+    setPlaying(false);
+    setError(kind === "video" ? "This video cannot be played here." : "This audio file cannot be played here.");
+  };
+
+  const shownPosition = Math.min(position, duration || position);
+  const commonProps = {
+    ref: mediaRef,
+    src,
+    playsInline: true,
+    onLoadedMetadata,
+    onTimeUpdate,
+    onEnded,
+    onError,
+    onPlay: () => setPlaying(true),
+    onPause: () => setPlaying(false),
+  };
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-3">
+      {kind === "video" ? (
+        <div className="overflow-hidden rounded-xl border border-border bg-black">
+          <video
+            {...commonProps}
+            muted={muted}
+            onClick={togglePlay}
+            className="mx-auto block max-h-[68vh] w-full cursor-pointer bg-black object-contain"
+          />
+        </div>
+      ) : (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-surface-secondary px-6 py-12">
+          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-accent">AUDIO</div>
+          <div className="flex items-end gap-1.5 py-3" aria-hidden="true">
+            {[10, 22, 34, 18, 42, 28, 14, 36, 24, 12, 30, 20, 38, 16, 26, 12].map((height, index) => (
+              <span
+                key={index}
+                className="w-1 rounded-sm bg-accent/50"
+                style={{ height: `${playing ? Math.max(6, height * 0.7) : 6}px`, transition: "height .25s ease" }}
+              />
+            ))}
+          </div>
+          <div className="max-w-full truncate text-sm text-ink-800">{name}</div>
+          <audio {...commonProps} className="hidden" />
+        </div>
+      )}
+      {error ? (
+        <p className="text-center text-xs text-error">{error}</p>
+      ) : (
+        <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-secondary px-3 py-2">
+          <button type="button" className="chip min-w-[64px]" onClick={togglePlay}>
+            {playing ? "Pause" : "Play"}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0.001, duration)}
+            step={0.05}
+            value={shownPosition}
+            aria-label="Playback position"
+            onPointerDown={() => {
+              seekingRef.current = true;
+            }}
+            onPointerUp={() => {
+              seekingRef.current = false;
+            }}
+            onTouchStart={() => {
+              seekingRef.current = true;
+            }}
+            onTouchEnd={() => {
+              seekingRef.current = false;
+            }}
+            onChange={(event) => seekTo(Number(event.target.value))}
+            onKeyUp={() => {
+              seekingRef.current = false;
+            }}
+            className="h-1.5 min-w-0 flex-1 cursor-pointer accent-[var(--accent)]"
+          />
+          <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted">
+            {formatClock(shownPosition)} / {formatClock(duration)}
+          </span>
+          <button type="button" className="chip min-w-[78px]" onClick={() => setMuted((value) => !value)}>
+            {muted ? "Muted" : "Sound on"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function FileViewer() {
   const viewer = useAppStore((state) => state.fileViewer);
   const closeFileViewer = useAppStore((state) => state.closeFileViewer);
@@ -156,6 +350,8 @@ export function FileViewer() {
           <img src={preview.dataUrl} alt={viewer.name} className="mx-auto block max-h-full max-w-full object-contain" />
         ) : preview.kind === "pdf" && preview.dataUrl ? (
           <PdfView dataUrl={preview.dataUrl} />
+        ) : preview.kind === "audio" || preview.kind === "video" ? (
+          <MediaView path={viewer.path} name={viewer.name} kind={preview.kind} />
         ) : preview.text !== undefined ? (
           <pre className="whitespace-pre-wrap break-words rounded-xl border border-border bg-surface-secondary p-3 font-mono text-xs text-ink-800">
             {preview.text || "(empty file)"}

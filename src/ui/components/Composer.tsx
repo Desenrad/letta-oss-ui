@@ -642,9 +642,9 @@ export function Composer({ disabled }: { disabled: boolean }) {
       <div
         className="rounded-2xl border border-border shadow-card transition-colors focus-within:border-border-hover"
         style={{
-          background: "color-mix(in srgb, var(--color-surface) 80%, transparent)",
-          backdropFilter: "blur(14px)",
-          WebkitBackdropFilter: "blur(14px)",
+          background: "color-mix(in srgb, var(--color-surface) 66%, transparent)",
+          backdropFilter: "blur(16px) saturate(125%)",
+          WebkitBackdropFilter: "blur(16px) saturate(125%)",
         }}
       >
         {references.length > 0 ? (
