@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { modelLabel, relativeTime } from "../lib/format";
+import { relativeTime } from "../lib/format";
 import { useAppStore } from "../store";
 import type { ConnectionState, ConversationSummary } from "../types";
 import { ChatMedia } from "./ChatMedia";
@@ -25,7 +25,6 @@ const menuItem =
 function AgentSwitcher() {
   const agents = useAppStore((state) => state.agents);
   const agentId = useAppStore((state) => state.agentId);
-  const models = useAppStore((state) => state.models);
   const selectAgent = useAppStore((state) => state.selectAgent);
   const setNewAgentOpen = useAppStore((state) => state.setNewAgentOpen);
   const setAgentSettingsOpen = useAppStore((state) => state.setAgentSettingsOpen);
@@ -37,9 +36,6 @@ function AgentSwitcher() {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-ink-900">
             {current?.name ?? "No agent"}
-          </span>
-          <span className="block truncate text-xs text-muted">
-            {current ? modelLabel(current.model, models) : "Create an agent to begin"}
           </span>
         </span>
         <ChevronDownIcon className="h-4 w-4 shrink-0 text-muted" />
@@ -58,9 +54,6 @@ function AgentSwitcher() {
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate">{agent.name}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {modelLabel(agent.model, models)}
-                  </span>
                 </span>
               </DropdownMenu.Item>
             ))}

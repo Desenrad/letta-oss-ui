@@ -1,0 +1,50 @@
+﻿# Changelog
+
+All notable changes to the OSS-UI fork are recorded here. Newest first.
+Every change commit updates this file (date, what changed, why, how verified).
+
+## 2026-12-24
+
+### Spline, voice, and stats polish
+- Agent selector: removed model name from trigger and dropdown rows; shows only agent name.
+- Voice mode (mobile): TTS now speaks only the final assistant answer; tool callouts and intermediate tool-turn text are no longer read aloud.
+- Mobile turn end: stop the spline beam animation and freeze the rail when `done` arrives; ResizeObserver can no longer re-arm beam animation after finish.
+- Desktop spline: active turn animates a dotted beam from the previous icon to the latest tool/output; origin diamond is separated from a first Thought row; Thought rows always labelled `Thought` with the reasoning preview; horizontal positions (rail, origin, tool/think icons, DEV badge, terminal check, beam) all derive from one `--spline-x` CSS variable.
+- Delete tool calls: `Remove-Item` target extraction resolves `-Path`/`-LiteralPath`, `Join-Path` forms and `$var = "..."` assignments; delete/remove input keys (`file`, `target`, `files`, etc.) are recognised so the deleted file shows after the tool name.
+- Desktop portal-turn nerd stats: `turn.finished` now writes `messageStats` to top-level AppState (it had only been persisted to localStorage), so stats appear immediately under final outputs from mobile-started turns.
+- Tooling: added CHANGELOG.md, required detailed commit bodies in AGENTS.md, and created the developing-oss-ui skill (live screenshot/app-interaction verification loop).
+
+### Verification
+- typecheck + 147 tests; live DOM geometry and screenshots via CDP for desktop spline; headless mobile checks for Thought/TTS/beam; portal py_compile.
+
+
+### Audio, spline and portal UX overhaul
+- Media preview: MediaSift-style audio/video playback with streaming letta-media protocol (HTTP Range), fixing the renderer freeze caused by reading binary m4a as text. Inline audio messages and a middle-right audio toast; removed full-screen audio viewing.
+- Audio: real frequency-reactive waveform (Web Audio analyser) on desktop/mobile; fixed desktop silence by enabling CORS on letta-media and crossOrigin=anonymous so captureStream/analyser decode media; one audio plays at a time; speaker/mute icon.
+- Spline: continuous per-turn rail desktop/mobile, CSS-variable rail alignment, dim/animated Thought bulb, Dev nametag badge, single terminal check, larger row spacing, active-turn beam.
+- Chat: timestamps inside bubbles top-left, per-output duration/tok/s keyed by stable message id, removed token/tool-count noise, progressive blur and more transparent composer.
+- Portal: independent tray-supervised portal process, live status badges (env SYNCED / oss-ui-UP / access=FULL), full-width mobile layout, merged path+#id header, progress bar at top, free scrolling during turns, duplicate media+text send fix, hidden skill_content injections, continuous mobile spline.
+- Media popup: 80vw/vh blurred rounded viewer for video/photo with edge-colour glow; audio never opens it.
+- Models: cookbook Usage column (ASCII Nx), GGUF metadata/params/quant from headers and shards, Qwen4 row fixed (35B, IQ3_XXS, 7.8 GB VRAM, 262144 ctx, PERFECT), served-id selection strips .gguf, Dory2 metadata populated.
+- Preload: notification-only preload; model.preloading event drives Booting up model activity.
+- Transcription: dual-endpoint progress (/api/progress + /portal/progress), Waiting for ... progress bars, fixed local transcribe script (large-v3-turbo default, progress, timestamps) and wait instructions.
+- Mobile voice: wake-word robustness, no-thinking simple replies, source/URL stripping.
+- Skill content/task-notification rows hidden from chat.
+
+### Verification
+- bun run typecheck clean; 147 vitest tests passing.
+- Live CDP checks of desktop layout and audio graph (ctx=running, real analyser data); headless mobile checks of header/status/audio/progress; portal status endpoint; portal-to-desktop sync.
+
+## Recent commits (pre-changelog)
+- 355449a Fix desktop audio silence: media protocol CORS/crossOrigin for Web Audio.
+- 12df000 Thought rail icons/Dev badges, terminal spacing, stale spinner fix, captureStream audio output, mobile spline rail and skill filter.
+- 624059d Spline terminal check, thought rail icons, mobile header/status/full-width, reactive audio fixes, skill-content filter, progress bar top.
+- 5a49c78 Desktop progress bar separator cleanup.
+- c127fd3 Inline reactive audio messages, reactive waveform toast with pause toggle, audio viewer removed, 80% media popup with edge glow, desktop progress bar, sidebar toggle, timestamps/tool spacing.
+- 6f14ae8 Media preview, stats persistence/separators/turn markers, progressive composer blur, preload status, model handle/fit fixes.
+- f2ec1f7 Prefer filename parameter count for GGUF cookbook rows.
+- 6c5f1c9 Fix serverModelInfo disk metadata fallback placement.
+- aa54c85 Cookbook: disk metadata for non-running GGUFs.
+- c34f951 Serve cookbook params/quant from GGUF stats.
+- 518b607 Cookbook MOST USED filter, portal upload sync, 256k Dory2 KV.
+- 05531d3 Cookbook MOST USED filter default-on, upload sync, portal model sync.

@@ -226,7 +226,7 @@ function Reasoning({ row, active }: { row: ChatTextRow; active: boolean }) {
             <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z" />
           </svg>
         </span>
-        <span className={active ? "animate-pulse" : ""}>{active ? "Thinking" : "Thought"}</span>
+        <span className={active ? "animate-pulse" : ""}>Thought</span>
         <span className="text-muted-light"> · {preview}</span>
       </p>
     );
@@ -248,7 +248,7 @@ function Reasoning({ row, active }: { row: ChatTextRow; active: boolean }) {
           className={`mt-0.5 h-3 w-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
         />
         <span className="min-w-0">
-          <span className={active ? "animate-pulse" : ""}>{active ? "Thinking" : "Thought"}</span>
+          <span className={active ? "animate-pulse" : ""}>Thought</span>
           {!open ? <span className="text-muted-light"> · {preview}</span> : null}
         </span>
       </button>

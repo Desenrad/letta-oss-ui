@@ -699,17 +699,20 @@ input:focus-visible {
 /* Desktop turn spline: continuous rail from origin diamond through the turn's
    rows, ending on the final stats row; tool icons ride the same rail. */
 .turn-spline {
+  --spline-x: 12px;
+  --spline-pad: 30px;
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding-bottom: 30px;
+  padding: var(--spline-pad) 0 30px var(--spline-pad) !important;
 }
 .turn-spline::before {
   content: "";
   position: absolute;
-  left: 11px;
-  top: 10px;
+  left: var(--spline-x);
+  transform: translateX(-50%);
+  top: 22px;
   bottom: 12px;
   width: 1px;
   background: linear-gradient(
@@ -722,8 +725,8 @@ input:focus-visible {
 }
 .turn-origin {
   position: absolute;
-  left: 6px;
-  top: 5px;
+  left: calc(var(--spline-x) - 5px);
+  top: 6px;
   width: 10px;
   height: 10px;
   transform: rotate(45deg);
@@ -737,14 +740,14 @@ input:focus-visible {
   padding-left: 0;
 }
 .turn-spline .spline-row > img {
-  left: -29px !important;
+  left: calc(var(--spline-x) - var(--spline-pad) - 12px) !important;
   top: 0 !important;
   background: #090e16;
   border-radius: 50%;
   z-index: 3;
 }
-.turn-spline .spline-row > span {
-  left: -20px !important;
+.turn-spline .spline-row > span:not(.think-rail-icon) {
+  left: calc(var(--spline-x) - var(--spline-pad) - 3px) !important;
   top: 6px !important;
   z-index: 3;
 }
@@ -758,7 +761,7 @@ input:focus-visible {
 }
 .think-rail-icon {
   position: absolute;
-  left: -27px;
+  left: calc(var(--spline-x) - var(--spline-pad) - 9px);
   top: 1px;
   width: 18px;
   height: 18px;
@@ -786,7 +789,7 @@ input:focus-visible {
 .turn-spline .spline-row--say::before {
   content: "DEV";
   position: absolute;
-  left: -32px;
+  left: calc(var(--spline-x) - var(--spline-pad) - 15px);
   top: 4px;
   min-width: 30px;
   height: 16px;
@@ -809,7 +812,7 @@ input:focus-visible {
 }
 .turn-terminal-check {
   position: absolute;
-  left: 3px;
+  left: calc(var(--spline-x) - 8.5px);
   bottom: 2px;
   width: 17px;
   height: 17px;
@@ -853,4 +856,36 @@ input:focus-visible {
 @keyframes audioWavePulse {
   from { transform: scaleY(0.32); }
   to { transform: scaleY(1); }
+}
+
+/* Desktop active-turn beam: dotted light travelling from the previous icon to
+   the latest tool call/output; removed as soon as the turn finishes. */
+.turn-beam {
+  position: absolute;
+  left: calc(var(--spline-x) - 1.5px);
+  top: var(--beam-top, 24px);
+  height: var(--beam-height, 14px);
+  width: 3px;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 5;
+  background-image: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.95) 0 1.4px,
+    rgba(154, 245, 220, 0.72) 1.5px 2.5px,
+    transparent 2.9px
+  );
+  background-size: 3px 11px;
+  background-repeat: repeat-y;
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.75));
+  animation: desktopTurnBeam 0.7s linear infinite;
+  transition: top 0.12s ease, height 0.12s ease;
+}
+@keyframes desktopTurnBeam {
+  from { background-position: 0 0; }
+  to { background-position: 0 11px; }
+}
+.turn-spline.is-running > div:last-of-type .spline-row--say::before {
+  border-color: var(--accent, #9af5dc);
+  box-shadow: 0 0 10px rgba(154, 245, 220, 0.55);
 }

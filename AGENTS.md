@@ -17,3 +17,10 @@ Before every `git commit` / `git push`:
 Additional context:
 - Desktop voice mode uses the local LettaRemote voice service if present (`OSS_UI_VOICE_URL` / `OSS_UI_VOICE_TOKEN` or `Documents/LettaRemote/portal_config.json`); no voice tokens should ever be stored in this repo.
 - Keep the working tree clean of scratch files (`_*.mjs`, `_*.py`) before committing.
+
+## Commit logs (required)
+
+Every change commit must include a detailed change log, not just a title:
+- Update CHANGELOG.md under the current date (what changed, why, how verified).
+- Write a git commit body with one bullet per user-visible change and a Verification line.
+- Never commit secrets, local settings, conversation transcripts, or scratch files.

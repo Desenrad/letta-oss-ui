@@ -679,11 +679,10 @@ export const useAppStore = create<AppState>((set, get) => ({
             saveMessageStats(nextStats);
           }
         }
-        set((state) =>
-          patchChat(state, event.conversationId, () => ({
+        set((state) => ({
+          ...patchChat(state, event.conversationId, () => ({
             running: false,
             startedAt: undefined,
-            messageStats: nextStats,
             lastTurn: finishedTurn ?? chat?.lastTurn,
             activity: null,
             approvals: [],
@@ -692,7 +691,9 @@ export const useAppStore = create<AppState>((set, get) => ({
             webSearch: null,
             error: event.error ?? null,
           })),
-        );
+          // Stats are top-level AppState, keyed by conversation + message id.
+          messageStats: nextStats,
+        }));
         // The agent may have rewritten its memory during the turn.
         if (get().view === "memory") void get().loadMemory();
         // A turn that ends in another chat is otherwise invisible: the sidebar only

@@ -236,6 +236,7 @@ export function ChatView() {
     flush();
     return groups;
   }, [visibleRows]);
+
   const running = activeId ? chat.running : pendingFirstMessage !== null;
   // Tasks the agent made this conversation: TaskCreate opens one, TaskUpdate
   // moves it. Read off the transcript so it needs no backend call and works
@@ -276,6 +277,28 @@ export function ChatView() {
   const showPlaceholder = rows.length === 0 && !loadingFirstPage && !chat.error;
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const runningGroupRef = useRef<HTMLDivElement | null>(null);
+  // Place the active beam from the previous row icon down to the latest one.
+  useEffect(() => {
+    if (!running) return;
+    const group = runningGroupRef.current;
+    if (!group) return;
+    const compute = () => {
+      const rows = Array.from(group.querySelectorAll<HTMLElement>("[data-spline-row]"));
+      if (rows.length === 0) return;
+      const last = rows[rows.length - 1];
+      const previous = rows.length > 1 ? rows[rows.length - 2] : null;
+      const top = previous ? previous.offsetTop + 10 : 8;
+      const bottom = (last ? last.offsetTop : top) + 10;
+      group.style.setProperty("--beam-top", `${top}px`);
+      group.style.setProperty("--beam-height", `${Math.max(8, bottom - top)}px`);
+    };
+    compute();
+    const observer = new ResizeObserver(compute);
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, [running, rows, activeId]);
+
   const contentRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(true);
   const heightBeforeLoadRef = useRef<number | null>(null);
@@ -560,11 +583,17 @@ export function ChatView() {
               const isLastGroup = group.key === turnGroups[turnGroups.length - 1]?.key;
               const runningGroup = running && isLastGroup;
               return (
-                <div key={group.key} className="turn-spline relative pl-7">
+                <div
+                  key={group.key}
+                  ref={isLastGroup ? runningGroupRef : undefined}
+                  className={`turn-spline relative pl-7 ${runningGroup ? "is-running" : ""}`}
+                >
                   <span className="turn-origin" aria-hidden="true" />
+                  {runningGroup ? <span className="turn-beam" aria-hidden="true" /> : null}
                   {agents.map((row) => (
                     <div
                       key={row.key}
+                      data-spline-row="1"
                       onContextMenu={(event) => {
                         event.preventDefault();
                         setInspectMenu({ row, x: event.clientX, y: event.clientY });

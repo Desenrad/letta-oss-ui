@@ -148,8 +148,23 @@ function unwrapShell(command: string): string {
 
 /** The first -Path or -LiteralPath argument, which names what the command touches. */
 function targetPath(command: string): string | null {
-  const match = /-(?:Literal)?Path\s+['"]?([^'"`|;]+)['"]?/i.exec(command);
-  return match?.[1]?.trim() ?? null;
+  const join = /-(?:Literal)?Path\s+\(\s*Join-Path\s+[^)]*?['"]([^'"]+)['"]\s*\)/i.exec(command);
+  if (join?.[1]) return join[1].trim();
+  const match = /-(?:Literal)?Path\s+(?:"([^"]+)"|'([^']+)'|([^\s|;]+))/i.exec(command);
+  if (match) {
+    let target = (match[1] || match[2] || match[3] || "").trim();
+    target = target.replace(/[),;]+$/, "");
+    if (target.startsWith("$")) {
+      const varName = /^\$([A-Za-z_][A-Za-z0-9_]*)/.exec(target)?.[1];
+      if (varName) {
+        const assign = new RegExp(`\\$${varName}\\s*=\\s*['"]([^'"]+)['"]`).exec(command);
+        if (assign?.[1]) target = assign[1].trim();
+      }
+    }
+    return target || null;
+  }
+  const positional = /\bRemove-Item\s+(?:-(?:Force|Recurse|Confirm:\$false)\s+)*(?:"([^"]+)"|'([^']+)'|([^\s|;]+))/i.exec(command);
+  return (positional?.[1] || positional?.[2] || positional?.[3] || "").trim() || null;
 }
 
 /**
@@ -215,19 +230,34 @@ function baseName(path: string): string {
 }
 
 /** The row a tool call draws: verb, the thing it touched, and the size of a change. */
+function inputPath(input: Record<string, unknown>): string {
+  for (const key of ["path", "file_path", "filePath", "file", "filename", "target", "source", "oldPath", "newPath"]) {
+    const value = input[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  for (const key of ["paths", "files", "targets"]) {
+    const value = input[key];
+    if (Array.isArray(value)) {
+      const first = value.find((item) => typeof item === "string" && item.trim());
+      if (typeof first === "string") return first.trim();
+    }
+  }
+  return "";
+}
+
 export function describeToolCallParts(
   name: string,
   input: Record<string, unknown>,
 ): ToolCallParts {
-  const path =
-    (typeof input.path === "string" && input.path) ||
-    (typeof input.file_path === "string" && input.file_path) ||
-    (typeof input.filePath === "string" && input.filePath) ||
-    "";
+  const path = inputPath(input);
   const size = changeSize(input);
   const counts = { added: size?.added ?? 0, removed: size?.removed ?? 0 };
   const short = name.toLowerCase();
   const plain = { added: 0, removed: 0 };
+
+  if ((short.includes("delete") || short.includes("remove") || short.includes("unlink")) && path) {
+    return { label: "Delete", target: baseName(path), ...plain };
+  }
 
   if (
     (short.includes("write") || short.includes("edit") || short.includes("patch") || short.includes("apply")) &&
