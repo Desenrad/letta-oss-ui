@@ -286,6 +286,7 @@ export function Sidebar() {
   const connection = useAppStore((state) => state.connection);
   const openChat = useAppStore((state) => state.openChat);
   const openMemory = useAppStore((state) => state.openMemory);
+  const activeId = useAppStore((state) => state.activeId);
   const openSettings = useAppStore((state) => state.openSettings);
   const memoryOpen = useAppStore((state) => state.view === "memory");
   const memoryDisabled = useAppStore((state) => state.settings?.memoryDisabled ?? false);
@@ -335,8 +336,12 @@ export function Sidebar() {
             type="button"
             disabled={!agentId}
             data-tour="memory"
-            onClick={openMemory}
+            onClick={() => {
+              if (memoryOpen) openChat(activeId);
+              else openMemory();
+            }}
             aria-pressed={memoryOpen}
+            title={memoryOpen ? "Back to the last chat" : "Open memory"}
             className={`flex w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-sm font-medium text-ink-800 transition-colors hover:bg-surface-tertiary disabled:cursor-not-allowed disabled:opacity-50 ${memoryOpen ? "bg-surface-tertiary" : ""}`}
           >
             <MemoryIcon className="h-4 w-4" />

@@ -7,7 +7,7 @@ import { MemoryMap3D } from "./MemoryMap3D";
  * interactive 3D space. The layout math lives in memoryLayout.ts and the
  * drawing in MemoryMap3D.tsx; this file is the button and the modal around them.
  */
-function MemoryMap({ onOpen }: { onOpen: (path: string) => void }) {
+export function MemoryMap({ onOpen }: { onOpen: (path: string) => void }) {
   const files = useAppStore((state) => state.memory?.files ?? []);
   const [showOrphans, setShowOrphans] = useState(true);
 

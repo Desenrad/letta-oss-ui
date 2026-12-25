@@ -179,6 +179,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Dev Local layout: Fibonacci folder hubs, skills inner shell, wider clusters, hover-only labels with radius fade. Dev Cloud polish: solar-system shells + dynamic subfolder subclusters, hovered label white/bold vs neighbors <=32% opacity, glow/line brightness reduced, slow sparse particles along hierarchy edges, larger square modal, pointer-leave clears hover.
 - Added subtle Apple-style fades for chat<->memory view and Recent/Archived sidebar lists (reduced-motion aware).
 
+### 3D memory map pivot/particles/layout restructure + Settings blur + more fades
+- Planet-style memory layout (solar shells + dynamic subfolder buckets), slow sparse particle dots along hierarchy edges, reduced glow/line brightness, hovered label high contrast vs faded neighbors.
+- OrbitControls pivot locked 22 units ahead of camera regardless of zoom (wheel moves camera; left drag orbits around near-view target).
+- Memory view restructured: tree/search/controls above the left-half file viewer; 3D memory map always visible at right half; Back to chat button + sidebar Memory toggle returns to last chat.
+- Settings dialog backdrop now darkens/blurs via inline backdrop-filter; Apple-style fades extended to Settings tabs, ModelPicker, memory file content.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

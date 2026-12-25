@@ -84,8 +84,13 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       renderer.setSize(width, height);
       element.appendChild(renderer.domElement);
 
+      // Custom pivot model: keep OrbitControls' target locked a fixed distance in
+      // front of the camera. Zoom therefore moves the camera through the scene
+      // (not toward a far anchored target), and left-drag always pivots around the
+      // spot ~22 units ahead of the view, even after zooming in close.
+      const PIVOT_DISTANCE = 22;
       const controls = new OrbitControls(camera, renderer.domElement);
-      controls.zoomToCursor = true;
+      controls.zoomToCursor = false;
       controls.enableDamping = true;
       controls.dampingFactor = 0.12;
       controls.minDistance = 2;
@@ -302,6 +307,11 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       };
 
       const projected = new THREE.Vector3();
+      const cameraForward = new THREE.Vector3();
+      const lockPivot = () => {
+        camera.getWorldDirection(cameraForward);
+        controls.target.copy(camera.position).addScaledVector(cameraForward, PIVOT_DISTANCE);
+      };
       let lastFrame = performance.now();
       const render = () => {
         if (disposed) return;
@@ -310,6 +320,11 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         lastFrame = nowMs;
         updateParticles(dt);
         controls.update();
+        // Keep the orbit pivot at a set distance from the view regardless of zoom.
+        lockPivot();
+        const cameraDistance = camera.position.length();
+        if (cameraDistance < 3) camera.position.setLength(3);
+        else if (cameraDistance > framing * 3) camera.position.setLength(framing * 3);
         renderer.render(scene, camera);
         const current = hoverRef.current;
         const box = canvas.getBoundingClientRect();

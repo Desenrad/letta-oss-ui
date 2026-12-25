@@ -7,7 +7,7 @@ import { useAppStore } from "../store";
 import type { MemoryCommit, MemoryFile } from "../types";
 import { ChevronRightIcon, HistoryIcon, RefreshIcon, Spinner } from "./icons";
 import { MemoryTimeline } from "./MemoryTimeline";
-import { MemoryMapButton } from "./MemoryMap";
+import { MemoryMap } from "./MemoryMap";
 
 const api = window.bridge;
 
@@ -224,6 +224,8 @@ function History({
 
 export function MemoryView() {
   const agent = useAppStore((state) => state.agents.find((item) => item.id === state.agentId));
+  const activeId = useAppStore((state) => state.activeId);
+  const openChat = useAppStore((state) => state.openChat);
   const memory = useAppStore((state) => state.memory);
   const loadMemory = useAppStore((state) => state.loadMemory);
   const saveMemoryFile = useAppStore((state) => state.saveMemoryFile);
@@ -241,7 +243,7 @@ export function MemoryView() {
   // The navigation waiting on the user's answer to "discard your changes?".
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
 
-  const files = memory?.files ?? [];
+  const files = useMemo(() => memory?.files ?? [], [memory?.files]);
   const file =
     files.find((item) => item.path === selectedPath) ??
     // Open on the index file when there is one, otherwise the first file.
@@ -263,10 +265,12 @@ export function MemoryView() {
   useEffect(() => {
     if (!query || currentFileMatchesQuery || searchedFiles.length === 0) return;
     const first = searchedFiles[0]?.path;
-    if (first) {
+    if (!first) return;
+    const timer = window.setTimeout(() => {
       setSelectedPath(first);
       setMode({ kind: "view" });
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [query, currentFileMatchesQuery, searchedFiles]);
 
   const hasUnsavedEdit =
@@ -431,23 +435,24 @@ export function MemoryView() {
 
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-surface">
-      <header className="app-drag flex h-12 shrink-0 items-center justify-center border-b border-border px-6">
+      <header className="app-drag relative flex h-12 shrink-0 items-center justify-center border-b border-border px-6">
         <span className="truncate text-sm font-medium text-ink-700">
           {agent ? `${agent.name}'s memory` : "Memory"}
         </span>
+        <button
+          type="button"
+          onClick={() => openChat(activeId)}
+          className="absolute right-4 rounded-lg border border-border bg-surface-secondary px-2 py-1 text-[11px] text-muted hover:text-ink-900"
+          title="Back to chat history"
+        >
+          Back to chat
+        </button>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <div className="flex w-60 shrink-0 flex-col border-r border-border">
+        <div className="flex w-1/2 min-w-0 shrink-0 flex-col border-r border-border">
           <div className="flex items-center gap-1 px-2.5 py-2.5">
-            <MemoryMapButton
-              onOpen={(path) =>
-                leave(() => {
-                  setSelectedPath(path);
-                  setMode({ kind: "view" });
-                })
-              }
-            />
+
             <button
               type="button"
               aria-label="Refresh"
@@ -485,7 +490,7 @@ export function MemoryView() {
               className="field w-full py-1.5 text-xs"
             />
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
+          <div className="max-h-44 shrink-0 overflow-y-auto border-b border-border px-2.5 pb-2">
             {searchedFiles.length === 0 && query ? (
               <p className="px-2 py-4 text-xs text-muted">No memory files match ?{search.trim()}?.</p>
             ) : (
@@ -508,7 +513,6 @@ export function MemoryView() {
               Always in the agent's context
             </p>
           )}
-        </div>
 
         {showTimeline && agentId ? (
           <MemoryTimeline agentId={agentId} refreshKey={timelineRefresh} />
@@ -645,7 +649,7 @@ export function MemoryView() {
                 ) : file.kind === "image" ? (
                   <p className="text-sm text-muted">This is an image file. It cannot be shown here.</p>
                 ) : (
-                  <div ref={contentRef} className={`mx-auto w-full max-w-3xl transition-opacity ${query ? "memory-search-dim" : ""}`}>
+                  <div key={file.path} ref={contentRef} className={`ui-list-fade mx-auto w-full max-w-3xl transition-opacity ${query ? "memory-search-dim" : ""}`}>
                     {file.content.trim() ? (
                       <MDContent text={file.content} />
                     ) : (
@@ -693,6 +697,18 @@ export function MemoryView() {
           )}
         </div>
         )}
+        </div>
+        <div className="flex min-h-0 w-1/2 min-w-0 flex-col border-l border-border">
+          <MemoryMap
+            onOpen={(path) =>
+              leave(() => {
+                setSelectedPath(path);
+                setMode({ kind: "view" });
+              })
+            }
+          />
+        </div>
+
       </div>
 
       <Dialog.Root open={confirmingDelete} onOpenChange={(open) => setConfirmingDelete(open)}>

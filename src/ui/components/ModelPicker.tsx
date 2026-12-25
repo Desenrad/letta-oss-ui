@@ -683,7 +683,7 @@ export function ModelPicker({
           <div
             role="dialog"
             aria-label="Model cookbook"
-            className="flex h-full max-h-[85vh] w-full max-w-[112rem] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl"
+            className="ui-view-fade flex h-full max-h-[85vh] w-full max-w-[112rem] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl"
           >
             <header className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2">
               <span className="text-sm font-semibold text-accent">Cookbook</span>

@@ -1129,7 +1129,8 @@ function UsagePanel({ budget, onBudget }: { budget: number; onBudget: (next: num
   };
 
   useEffect(() => {
-    void load(budget);
+    const timer = window.setTimeout(() => void load(budget), 0);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [budget]);
 
@@ -1346,7 +1347,10 @@ export function SettingsDialog() {
   return (
     <Dialog.Root open={open} onOpenChange={setSettingsOpen} modal={false}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xl" />
+        <Dialog.Overlay
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xl"
+          style={{ backdropFilter: "blur(18px) saturate(120%)", WebkitBackdropFilter: "blur(18px) saturate(120%)" }}
+        />
         <Dialog.Content
           aria-describedby={undefined}
           className="fixed left-1/2 top-1/2 z-[85] flex max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-elevated focus:outline-none"
@@ -1387,7 +1391,7 @@ export function SettingsDialog() {
             ))}
           </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+          <div key={tab} className="ui-list-fade min-h-0 flex-1 overflow-y-auto px-5 pb-5">
           {/* Mounted per open so the form always starts from the saved settings. */}
           {open && tab === "connection" && settings && (
             <SettingsForm settings={settings} onClose={() => setSettingsOpen(false)} />
