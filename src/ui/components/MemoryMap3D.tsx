@@ -7,6 +7,8 @@ export type MapAppearance = {
   splineOpacity: number;
   dotColor: string;
   dotOpacity: number;
+  dotSpeed: number;
+  dotAmount: number;
   labelColor: string;
   labelOpacity: number;
   orbOpacity: number;
@@ -23,6 +25,8 @@ export const DEFAULT_MAP_APPEARANCE: MapAppearance = {
   splineOpacity: 0.16,
   dotColor: "#9af5dc",
   dotOpacity: 0.82,
+  dotSpeed: 1,
+  dotAmount: 1,
   labelColor: "",
   labelOpacity: 1,
   orbOpacity: 1,
@@ -112,6 +116,7 @@ export function MemoryMap3D({
   const savedOffsetsRef = useRef(savedOffsets);
   const onOffsetsChangeRef = useRef(onOffsetsChange);
   const orbScale = Math.max(0.45, Math.min(2.2, Number.isFinite(appearance.orbScale) ? appearance.orbScale : 1));
+  const dotAmount = Math.max(0.2, Math.min(3, Number.isFinite(appearance.dotAmount) ? appearance.dotAmount : 1));
   const beginDragRef = useRef<(key: string, event: PointerEvent) => void>(() => undefined);
   const cameraRestoreRef = useRef<{ p: [number, number, number]; q: [number, number, number, number] } | null>(null);
   useEffect(() => {
@@ -267,6 +272,7 @@ export function MemoryMap3D({
         else if (node.kind === "folder") addGlow(position, radius * 1.6, "#" + bucketColor(node.path).getHexString(), 0.10);
         return { node, index, position, radius, color };
       });
+      const labelTopY = Math.max(...nodes.map((entry) => entry.position.y + entry.radius), 0) + 7;
       const entriesByBucket = new Map<string, typeof nodes>();
       for (const entry of nodes) {
         const key = entry.node.bucket;
@@ -386,6 +392,7 @@ export function MemoryMap3D({
       sphere.setAttribute("aBoost", new THREE.InstancedBufferAttribute(orbBoost, 1));
       orbMesh.instanceMatrix.needsUpdate = true;
       orbMesh.frustumCulled = false;
+      orbMesh.renderOrder = 10;
       const orbMaterial = orbMesh.material as import("three").ShaderMaterial;
       scene.add(orbMesh);
       const nodeIndexByPath = new Map(nodes.map((entry) => [entry.node.path, entry.index]));
@@ -440,7 +447,7 @@ export function MemoryMap3D({
       });
       auraMaterial.depthTest = false;
       const auraPoints = new THREE.Points(auraGeometry, auraMaterial);
-      auraPoints.renderOrder = 5;
+      auraPoints.renderOrder = 20;
       scene.add(auraPoints);
 
       // Edges: folder tree lines are quiet; file-to-file references glow accent.
@@ -483,8 +490,10 @@ export function MemoryMap3D({
         if (points.length === 0) return null;
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-        const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+        const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
         const lines = new THREE.LineSegments(geometry, material);
+        // Lines draw behind the orb layer so they never cross over spheres/names.
+        lines.renderOrder = 1;
         scene.add(lines);
         return { geometry, material, lines };
       };
@@ -507,7 +516,8 @@ export function MemoryMap3D({
         if (to.length() < from.length()) [from, to] = [to, from];
         hierarchySegments.push([from, to]);
       }
-      const particleCount = hierarchySegments.length ? Math.min(256, Math.max(48, hierarchySegments.length * 2)) : 0;
+      const particleBase = hierarchySegments.length ? Math.min(256, Math.max(48, hierarchySegments.length * 2)) : 0;
+      const particleCount = particleBase ? Math.min(512, Math.max(8, Math.round(particleBase * dotAmount))) : 0;
       const particlePositions = new Float32Array(Math.max(1, particleCount) * 3);
       const particleColors = new Float32Array(Math.max(1, particleCount) * 3);
       const particleGeometry = new THREE.BufferGeometry();
@@ -524,6 +534,7 @@ export function MemoryMap3D({
         sizeAttenuation: true,
       });
       const particlePoints = new THREE.Points(particleGeometry, particleMaterial);
+      particlePoints.renderOrder = 2;
       scene.add(particlePoints);
       const particles = Array.from({ length: particleCount }, (_, i) => ({
         segment: hierarchySegments[(i * 7 + 3) % hierarchySegments.length]!,
@@ -533,7 +544,7 @@ export function MemoryMap3D({
       const updateParticles = (dt: number) => {
         for (let i = 0; i < particles.length; i += 1) {
           const dot = particles[i]!;
-          dot.t += dot.speed * dt;
+          dot.t += dot.speed * (appearanceRef.current.dotSpeed ?? 1) * dt;
           if (dot.t >= 1) dot.t = 0;
           const [from, to] = dot.segment;
           particlePositions[i * 3] = from.x + (to.x - from.x) * dot.t;
@@ -549,12 +560,44 @@ export function MemoryMap3D({
         particleGeometry.attributes.color.needsUpdate = true;
       };
 
-      // Black-hole backdrop: dark shadow + ONE smooth Doppler accretion disk with
-      // heavy fades at both ends + sparse starfield. No photon ring/white circle and
-      // no swirl or stacked bands.
-      const diskInner = Math.max(46, framing * 0.8);
-      const diskOuter = Math.max(78, framing * 1.16);
-      const shadowGeometry = new THREE.CircleGeometry(diskInner * 1.02, 96);
+      // Black-hole BOWL: curved geometry below the whole map (never a flat plane
+      // cutting through orbs). Shadow and accretion ring share one bowl profile.
+      const minNodeY = Math.min(0, ...nodes.map((entry) => entry.position.y - entry.radius));
+      const rimY = minNodeY - 7;
+      const bowlDepth = Math.max(14, framing * 0.18);
+      const diskInner = Math.max(42, framing * 0.72);
+      const diskOuter = Math.max(78, framing * 1.12);
+      const makeBowlGeometry = (inner: number, outer: number, radialRings: number, angularSegments: number) => {
+        const positions: number[] = [];
+        const indices: number[] = [];
+        const innerClamped = Math.max(0.001, inner);
+        for (let ri = 0; ri <= radialRings; ri += 1) {
+          const tR = ri / radialRings;
+          const radius = innerClamped + (outer - innerClamped) * tR;
+          const norm = Math.min(1, radius / outer);
+          const y = rimY - bowlDepth * (1 - norm * norm);
+          for (let si = 0; si <= angularSegments; si += 1) {
+            const angle = (si / angularSegments) * Math.PI * 2;
+            positions.push(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+          }
+        }
+        const stride = angularSegments + 1;
+        for (let ri = 0; ri < radialRings; ri += 1) {
+          for (let si = 0; si < angularSegments; si += 1) {
+            const a = ri * stride + si;
+            const b = a + 1;
+            const c = a + stride;
+            const d = c + 1;
+            indices.push(a, c, b, b, c, d);
+          }
+        }
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+        geometry.setIndex(indices);
+        return geometry;
+      };
+
+      const shadowGeometry = makeBowlGeometry(0, diskInner * 1.02, 16, 120);
       const shadowMaterial = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: true,
@@ -563,7 +606,7 @@ export function MemoryMap3D({
         vertexShader: `
           varying vec2 vPos;
           void main() {
-            vPos = position.xy;
+            vPos = position.xz;
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           }
         `,
@@ -572,7 +615,6 @@ export function MemoryMap3D({
           varying vec2 vPos;
           void main() {
             float d = length(vPos) / uRadius;
-            // Soft black hole shadow: solid core, heavy fade to transparent at the edge.
             float alpha = smoothstep(1.0, 0.58, d) * 0.9;
             if (alpha < 0.01) discard;
             gl_FragColor = vec4(0.0, 0.0, 0.0, alpha);
@@ -580,12 +622,10 @@ export function MemoryMap3D({
         `,
       });
       const shadowDisk = new THREE.Mesh(shadowGeometry, shadowMaterial);
-      shadowDisk.rotation.x = -Math.PI / 2;
-      shadowDisk.position.y = -10;
       shadowDisk.renderOrder = -20;
       scene.add(shadowDisk);
 
-      const diskGeometry = new THREE.RingGeometry(diskInner, diskOuter, 180, 1);
+      const diskGeometry = makeBowlGeometry(diskInner, diskOuter, 18, 160);
       const diskMaterial = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -601,7 +641,7 @@ export function MemoryMap3D({
         vertexShader: `
           varying vec2 vPos;
           void main() {
-            vPos = position.xy;
+            vPos = position.xz;
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           }
         `,
@@ -615,16 +655,13 @@ export function MemoryMap3D({
           void main() {
             float r = length(vPos);
             float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
-            // Heavy fade at BOTH inner and outer ends so the ring never ends hard.
             float fadeIn = pow(smoothstep(0.0, 0.42, t), 1.4);
             float fadeOut = pow(smoothstep(1.0, 0.6, t), 1.7);
             float profile = fadeIn * fadeOut;
             float ang = atan(vPos.y, vPos.x);
-            // Pronounced swirling spiral arms (two harmonics) instead of static bands.
             float swirl1 = sin(ang * 3.0 + t * 20.0 - uTime * 0.85);
             float swirl2 = sin(ang * 5.0 - t * 13.0 + uTime * 0.45);
             float swirl = 0.62 + 0.24 * swirl1 + 0.16 * swirl2;
-            // Strong Doppler beaming: one side clearly brighter, slow rotation.
             float doppler = 0.5 + 0.5 * cos(ang - 0.55 - uTime * 0.12);
             doppler = 0.2 + 1.35 * doppler * doppler;
             float alpha = clamp(profile * swirl * doppler * 1.05, 0.0, 0.88);
@@ -636,8 +673,6 @@ export function MemoryMap3D({
         `,
       });
       const accretionDisk = new THREE.Mesh(diskGeometry, diskMaterial);
-      accretionDisk.rotation.x = -Math.PI / 2;
-      accretionDisk.position.y = -8;
       accretionDisk.renderOrder = 11;
       scene.add(accretionDisk);
 
@@ -691,7 +726,7 @@ export function MemoryMap3D({
             float spark = pow(max(0.0, sin(uTime * (aSpeed * 0.6) + aPhase * 13.0)), 12.0) * 0.5;
             vFlicker = clamp(twinkle + spark, 0.22, 1.4);
             vTint = aTint;
-            gl_PointSize = aSize * (230.0 / max(1.0, -mv.z)) * (0.8 + 0.4 * vFlicker);
+            gl_PointSize = max(1.2, aSize * (1100.0 / max(1.0, -mv.z)) * (0.8 + 0.4 * vFlicker));
             gl_Position = projectionMatrix * mv;
           }
         `,
@@ -995,7 +1030,7 @@ export function MemoryMap3D({
         particlePoints.visible = !draggingNow;
         updateParticles(dt);
         diskMaterial.uniforms.uTime.value = nowMs / 1000;
-        accretionDisk.rotation.z = nowMs * 0.000012;
+        accretionDisk.rotation.y = nowMs * 0.000012;
         if (Math.abs(zoomVelocity) > 0.01) {
           camera.getWorldDirection(cameraForward);
           camera.position.addScaledVector(cameraForward, zoomVelocity * dt);
@@ -1110,7 +1145,7 @@ export function MemoryMap3D({
         for (const bucket of layout.buckets) {
           const label = bucketLabelFor(bucket.key, bucket.label);
           if (!label) continue;
-          projectedBucket.set(bucket.position.x, bucket.position.y + 3.4, bucket.position.z).project(camera);
+          projectedBucket.set(bucket.position.x, labelTopY, bucket.position.z).project(camera);
           if (projectedBucket.z > 1) {
             label.style.display = "none";
             continue;
@@ -1202,7 +1237,7 @@ export function MemoryMap3D({
       disposed = true;
       cleanup?.();
     };
-  }, [files, layoutStyle, offsetsVersion, orbScale]);
+  }, [files, layoutStyle, offsetsVersion, orbScale, dotAmount]);
 
   return (
     <div className="relative h-full w-full">

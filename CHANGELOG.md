@@ -233,6 +233,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Starfield doubled to 480 points with varied size/brightness and per-star flicker/twinkle shader. Black hole shadow DoubleSide/depthWrite and accretion disk drawn after orbs so it renders from underneath.
 - Local app remains Windows-focused in practice (VBS launcher/Windows paths/engine managers); Electron/React core is cross-platform but packaging would need portability work.
 
+### Map polish: lines behind orbs, bucket names same height, black hole bowl, stars, grouped settings, link inference
+- Lines/particles render behind orbs/spheres; bucket names share one height above the highest orb; black hole geometry is now a bowl below the lowest orb (no flat plane cutting spheres); shadow/ring bowl; Outer ring slider renamed (controls ring only); stars fixed visibility (larger point size) with 480 varied twinklers.
+- Appearance panel split into Orbs / Spline lines / Spline dots (speed + amount sliders) / Group labels / Space.
+- Link inference: cross-folder inferred links now require strong overlap (0.36) while same-folder links get a bonus; skills files connect directly to persona as well as skills hub.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

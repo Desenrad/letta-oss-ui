@@ -247,17 +247,20 @@ export function MemoryMap({
                 </label>
               </div>
               <div className="grid gap-2">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Lines and dots</div>
+                <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Spline lines</div>
                 <label className="grid gap-1">
-                  <span className="text-[11px] text-muted">Spline color</span>
+                  <span className="text-[11px] text-muted">Color and opacity</span>
                   <div className="flex items-center gap-2">
                     <input type="color" value={appearance.splineColor} onChange={(event) => setLook({ splineColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" />
                     <input type="range" min={0} max={100} value={percent(appearance.splineOpacity)} onChange={(event) => setLook({ splineOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
                     <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance.splineOpacity)}%</span>
                   </div>
                 </label>
+              </div>
+              <div className="grid gap-2">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Spline dots</div>
                 <label className="grid gap-1">
-                  <span className="text-[11px] text-muted">Spline dots</span>
+                  <span className="text-[11px] text-muted">Color and opacity</span>
                   <div className="flex items-center gap-2">
                     <input type="color" value={appearance.dotColor} onChange={(event) => setLook({ dotColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" />
                     <input type="range" min={0} max={100} value={percent(appearance.dotOpacity)} onChange={(event) => setLook({ dotOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
@@ -265,7 +268,18 @@ export function MemoryMap({
                   </div>
                 </label>
                 <label className="grid gap-1">
-                  <span className="text-[11px] text-muted">Group labels</span>
+                  <span className="flex justify-between text-[11px] text-muted"><span>Speed</span><span className="tabular-nums">{percent(appearance.dotSpeed)}%</span></span>
+                  <input type="range" min={25} max={300} value={percent(appearance.dotSpeed)} onChange={(event) => setLook({ dotSpeed: Number(event.target.value) / 100 })} className="w-full accent-[var(--color-accent)]" />
+                </label>
+                <label className="grid gap-1">
+                  <span className="flex justify-between text-[11px] text-muted"><span>Amount</span><span className="tabular-nums">{percent(appearance.dotAmount)}%</span></span>
+                  <input type="range" min={20} max={300} value={percent(appearance.dotAmount)} onChange={(event) => setLook({ dotAmount: Number(event.target.value) / 100 })} className="w-full accent-[var(--color-accent)]" />
+                </label>
+              </div>
+              <div className="grid gap-2">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Group labels</div>
+                <label className="grid gap-1">
+                  <span className="text-[11px] text-muted">Color and opacity</span>
                   <div className="flex items-center gap-2">
                     <input type="color" value={appearance.labelColor || "#63e6d6"} onChange={(event) => setLook({ labelColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" title="Custom group-label color" />
                     <button type="button" className="chip h-7" onClick={() => setLook({ labelColor: "" })} title="Match each bucket's dot color">Match</button>
@@ -276,8 +290,8 @@ export function MemoryMap({
               </div>
               <div className="grid gap-2">
                 <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Space</div>
-                <label className="grid gap-1">
-                  <span className="flex justify-between text-[11px] text-muted"><span>Black hole</span><span className="tabular-nums">{percent(appearance.blackHoleOpacity)}%</span></span>
+                <label className="grid gap-1" title="Controls the outer accretion ring only; the black hole shadow stays visible.">
+                  <span className="flex justify-between text-[11px] text-muted"><span>Outer ring</span><span className="tabular-nums">{percent(appearance.blackHoleOpacity)}%</span></span>
                   <input type="range" min={0} max={100} value={percent(appearance.blackHoleOpacity)} onChange={(event) => setLook({ blackHoleOpacity: Number(event.target.value) / 100 })} className="w-full accent-[var(--color-accent)]" />
                 </label>
                 <label className="grid gap-1">

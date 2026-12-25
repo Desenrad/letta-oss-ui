@@ -491,6 +491,18 @@ export function layoutMemory(
       void key;
     }
   }
+  // Skills are the agent's own procedures: connect each skill file directly to
+  // the persona as well as to the skills hub so they visibly belong to the agent.
+  if (centerPath) {
+    const skillsHub = folderNodes.find((folder) => folder.folder === "skills");
+    if (skillsHub) {
+      for (const file of files) {
+        if (memoryBucketTop(file.path) !== "skills" || file.path === centerPath) continue;
+        addEdge(centerPath, file.path);
+        hierarchy.push({ from: centerPath, to: file.path });
+      }
+    }
+  }
   for (const edge of explicitEdges) addEdge(edge.from, edge.to);
 
   // Index files connect to files they describe even if not explicitly linked.
@@ -514,13 +526,21 @@ export function layoutMemory(
   for (const file of files) {
     if (file.path === centerPath) continue;
     if ((fileEdgeCount.get(file.path) ?? 0) > 0) continue;
+    const fileTop = memoryBucketTop(file.path);
     const candidates = files
       .filter((other) => other.path !== file.path && other.path !== centerPath)
-      .map((other) => ({
-        path: other.path,
-        score: similarity(tokenSets.get(file.path)!, tokenSets.get(other.path)!),
-      }))
-      .filter((entry) => entry.score >= 0.16)
+      .map((other) => {
+        const raw = similarity(tokenSets.get(file.path)!, tokenSets.get(other.path)!);
+        const sameTop = memoryBucketTop(other.path) === fileTop;
+        return {
+          path: other.path,
+          // Same-folder topical links are expected; cross-folder inferred links
+          // require a much stronger overlap so lessons don't spam project files.
+          score: raw + (sameTop ? 0.12 : 0),
+          threshold: sameTop ? 0.16 : 0.36,
+        };
+      })
+      .filter((entry) => entry.score >= entry.threshold)
       .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
       .slice(0, 2);
     for (const candidate of candidates) {
