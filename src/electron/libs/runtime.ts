@@ -204,6 +204,8 @@ type Turn = {
   activity: string | null;
   flushTimer: NodeJS.Timeout | null;
   stopped: boolean;
+  /** The user cancelled this turn (Stop button): terminal marker is an X. */
+  cancelled?: boolean;
   /** The app shut down mid-turn: the turn ended without the user asking it to. */
   interrupted: boolean;
   finished: boolean;
@@ -796,6 +798,7 @@ function finishTurn(turn: Turn, error?: string): void {
   emit({
     type: "turn.finished",
     conversationId: turn.conversationId,
+    ...(turn.cancelled ? { cancelled: true } : {}),
     ...(error && !turn.interrupted ? { error } : {}),
   });
 
@@ -1128,6 +1131,7 @@ export async function stopTurn(conversationId: string): Promise<void> {
   const turn = turns.get(conversationId);
   if (!turn || turn.stopped) return;
   turn.stopped = true;
+  turn.cancelled = true;
   settleApprovals(turn, "Stopped by the user.");
   setActivity(turn, "Stopping");
   // If the runtime does not wind the turn down promptly, end it locally.

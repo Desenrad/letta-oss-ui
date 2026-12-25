@@ -261,9 +261,24 @@ function PresetPicker({
   active: string[];
   onToggle: (preset: Preset) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (triggerRef.current?.contains(target) || contentRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [open]);
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger
+        ref={triggerRef}
         className={`chip ${active.length > 0 ? "bg-accent text-brand-content" : ""}`}
         title="Pick how the agent should work; several can be on at once"
       >
@@ -271,6 +286,7 @@ function PresetPicker({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
+          ref={contentRef}
           className="z-50 min-w-[200px] rounded-xl border border-border bg-surface p-1 shadow-elevated"
           align="start"
           sideOffset={6}

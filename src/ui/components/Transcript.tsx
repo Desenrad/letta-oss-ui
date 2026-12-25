@@ -216,19 +216,27 @@ function LeakedToolCall({ call }: { call: Leaked }) {
 function Reasoning({ row, active }: { row: ChatTextRow; active: boolean }) {
   const [open, setOpen] = useState(false);
   const preview = firstSentence(row.text, 90);
+  const tokenReadout = Math.max(1, Math.ceil(row.text.length / 4));
   // Short reasoning is not worth a disclosure control; one line says it all.
   const sentences = (row.text.match(/[.!?](\s|$)/g) ?? []).length;
   if (sentences < 3) {
     return (
-      <p className="spline-row spline-row--think relative py-0.5 text-xs text-muted">
+      <div className="spline-row spline-row--think relative py-0.5 text-xs text-muted">
         <span className={`think-rail-icon ${active ? "is-active" : ""}`} aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z" />
           </svg>
         </span>
-        <span className={active ? "animate-pulse" : ""}>Thought</span>
-        <span className="text-muted-light"> · {preview}</span>
-      </p>
+        <p className="m-0">
+          <span className={active ? "animate-pulse" : ""}>Thought</span>
+          <span className="text-muted-light"> · {preview}</span>
+        </p>
+        {active ? (
+          <div className="mt-0.5 pl-5 font-mono text-[10px] tabular-nums text-muted-light">
+            ~{tokenReadout.toLocaleString()} TOK · thinking
+          </div>
+        ) : null}
+      </div>
     );
   }
   return (
@@ -252,6 +260,11 @@ function Reasoning({ row, active }: { row: ChatTextRow; active: boolean }) {
           {!open ? <span className="text-muted-light"> · {preview}</span> : null}
         </span>
       </button>
+      {active ? (
+        <div className="mt-0.5 pl-5 font-mono text-[10px] tabular-nums text-muted-light">
+          ~{tokenReadout.toLocaleString()} TOK · thinking
+        </div>
+      ) : null}
       {open ? (
         <div className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-ink-600">
           {row.text}

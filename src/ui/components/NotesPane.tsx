@@ -12,6 +12,7 @@ const SAVE_DELAY_MS = 600;
 export function NotesPane({ conversationId }: { conversationId: string }) {
   const text = useAppStore((state) => state.notes[conversationId] ?? "");
   const saveNotes = useAppStore((state) => state.saveNotes);
+  const loadNotes = useAppStore((state) => state.loadNotes);
   const toggleNotes = useAppStore((state) => state.toggleNotes);
   const width = useAppStore((state) => state.notesWidth);
   const setWidth = useAppStore((state) => state.setNotesWidth);
@@ -31,6 +32,15 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
     const timer = window.setTimeout(() => void saveNotes(conversationId, draft), SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [draft, text, conversationId, saveNotes]);
+
+  // The agent writes notes through its setNotes tool in the main process; poll
+  // the file while the pane is open so that update appears without reopening.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (draft === text) void loadNotes(conversationId, true);
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [conversationId, draft, text, loadNotes]);
 
   return (
     <>

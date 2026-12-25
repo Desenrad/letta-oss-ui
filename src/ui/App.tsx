@@ -69,7 +69,7 @@ export default function App() {
         onClick={toggleSidebar}
         title={sidebarHidden ? "Show chat list" : "Hide chat list"}
         aria-label={sidebarHidden ? "Show chat list" : "Hide chat list"}
-        className="fixed top-1/2 z-40 flex -translate-y-1/2 items-center justify-center rounded-r-lg border border-l-0 border-border bg-surface-secondary/95 px-1.5 py-4 text-muted shadow-card transition-colors hover:text-accent"
+        className="fixed top-1/2 z-20 flex -translate-y-1/2 items-center justify-center rounded-r-lg border border-l-0 border-border bg-surface-secondary/95 px-1.5 py-4 text-muted shadow-card transition-colors hover:text-accent"
         style={{ left: sidebarHidden ? 0 : 272 }}
       >
         <span className="font-mono text-sm leading-none">{sidebarHidden ? "\u203a" : "\u2039"}</span>

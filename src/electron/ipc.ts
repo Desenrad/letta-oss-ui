@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from "electron";
+import { BrowserWindow, clipboard, dialog, ipcMain } from "electron";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -203,6 +203,14 @@ const handlers: Handlers = {
   },
   // Media is copied into the app's data directory: a file on a network share or
   // in a temp folder would leave a dead entry in the list once it moved.
+  copyText: (text: string): boolean => {
+    try {
+      clipboard.writeText(String(text));
+      return true;
+    } catch {
+      return false;
+    }
+  },
   importMedia: (path: string): { ok: boolean; path?: string; error?: string } => {
     try {
       const folder = join(app.getPath("userData"), "media");

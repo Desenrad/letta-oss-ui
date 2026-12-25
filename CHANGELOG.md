@@ -5,6 +5,21 @@ Every change commit updates this file (date, what changed, why, how verified).
 
 ## 2026-12-24
 
+### Quick-fix batch from Dec 24 findings
+- Copy conversation ID now uses a clipboard helper with DOM execCommand fallback and only shows "copied" on success.
+- Presets dropdown is controlled and closes on an outside pointerdown while still allowing multi-select inside.
+- Sidebar collapse tab lowered to z-20 so dialogs/cookbook cover it.
+- Cookbook measured speed: removed "real" text marker, added gold underline with tooltip.
+- Bash tool rows prefer the plain `description` reason instead of the raw command; Read rows show target path or description; per-statement shell action parsing prevents false Delete labels for multi-statement write-then-cleanup scripts and recognises WriteAllText/WriteAllBytes. Added format.test.ts regressions.
+- Canceled turns propagate `cancelled` through runtime -> desktop store/terminal check and portal done ("Stopped"), showing X instead of check; terminal check error style added.
+- Thinking rows show live token readout under Thought on desktop and mobile (`~N TOK ? thinking?`).
+- New chats preserve the selected/remembered model when created instead of falling back to the agent default.
+- Desktop active beam sits below icons (z-index 1) but above rail.
+- Notes pane polls the notes file while open so agent setNotes updates appear without reopening.
+
+### Verification
+- typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
+
 ### Spline, voice, and stats polish
 - Agent selector: removed model name from trigger and dropdown rows; shows only agent name.
 - Voice mode (mobile): TTS now speaks only the final assistant answer; tool callouts and intermediate tool-turn text are no longer read aloud.

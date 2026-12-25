@@ -982,12 +982,21 @@ export function ModelPicker({
                             {row.context ? `${Math.round(row.context / 1024)}k` : "?"}
                           </td>
                           <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
-                            {row.tps ? `${row.tps} t/s` : "?"}
-                            {row.tpsMeasured ? (
-                              <span className="ml-1 text-[9px] uppercase text-accent" title="Measured from turns this model ran">
-                                real
-                              </span>
-                            ) : null}
+                            <span
+                              style={
+                                row.tpsMeasured
+                                  ? {
+                                      textDecoration: "underline",
+                                      textDecorationColor: "#d4a72c",
+                                      textDecorationThickness: "2px",
+                                      textUnderlineOffset: "3px",
+                                    }
+                                  : undefined
+                              }
+                              title={row.tpsMeasured ? "Measured from turns this model ran" : undefined}
+                            >
+                              {row.tps ? `${row.tps} t/s` : "?"}
+                            </span>
                           </td>
                           <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
                             {row.score ?? "?"}

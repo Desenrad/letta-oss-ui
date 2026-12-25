@@ -53,6 +53,8 @@ export type ChatState = {
   startedAt?: number;
   /** Tokens, seconds and tool calls of the most recently finished turn. */
   lastTurn?: { tokens: number; seconds: number; tools: number };
+  /** True when the latest turn was cancelled (or errored): terminal marker is an X. */
+  lastTurnCancelled?: boolean;
   activity: string | null;
   error: string | null;
   approvals: ApprovalRequest[];
@@ -126,7 +128,7 @@ type AppState = {
   setNotesWidth: (width: number) => void;
   /** Open or close the notes panel for a chat, remembering the choice. */
   toggleNotes: (conversationId: string) => Promise<void>;
-  loadNotes: (conversationId: string) => Promise<void>;
+  loadNotes: (conversationId: string, force?: boolean) => Promise<void>;
   /** Save the notepad's text for a chat (the panel calls this on a debounce). */
   saveNotes: (conversationId: string, text: string) => Promise<void>;
   /** Files dropped into each chat, persisted per conversation. */
@@ -599,6 +601,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             startedAt: Date.now(),
             error: null,
             activity: "Starting",
+            lastTurnCancelled: false,
           })),
         }));
         break;
@@ -684,6 +687,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             running: false,
             startedAt: undefined,
             lastTurn: finishedTurn ?? chat?.lastTurn,
+            lastTurnCancelled: Boolean(event.cancelled || event.error),
             activity: null,
             approvals: [],
             // The search row belongs to the turn that is now over: leaving it
@@ -1091,8 +1095,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const cwd = selectCwd(state, key);
     // Read before the composer is cleared: the override is what this message
     // carries, and clearing it would hide which model the user picked.
-    const pickedModel = state.modelOverrides[key];
-    const currentModel = state.conversations.find((item) => item.id === activeId)?.model;
+    const selectedModel = selectModel(state, key);
+    const pickedModel = state.modelOverrides[key] ?? (!activeId ? selectedModel : undefined);
+    const currentModel =
+      state.conversations.find((item) => item.id === activeId)?.model ??
+      state.agents.find((item) => item.id === agentId)?.model;
 
     const clearComposer = (id: string) => (current: AppState) => {
       const drafts = { ...current.drafts };
@@ -1159,7 +1166,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set((current) => ({
         conversations: upsertConversation(current.conversations, {
           ...conversation,
-          model: model ?? conversation.model,
+          model: activeId ? (model ?? conversation.model) : (selectedModel ?? model ?? conversation.model),
         }),
         ...(activeId
           ? {}
@@ -1356,8 +1363,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => ({ notesOpen: { ...pins.open, ...state.notesOpen, [conversationId]: open } }));
   },
 
-  loadNotes: async (conversationId) => {
-    if (!conversationId || get().notes[conversationId] !== undefined) return;
+  loadNotes: async (conversationId, force = false) => {
+    if (!conversationId || (!force && get().notes[conversationId] !== undefined)) return;
     const text = await api.getNotes(conversationId);
     set((state) => ({ notes: { ...state.notes, [conversationId]: text } }));
   },

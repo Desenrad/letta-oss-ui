@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  describeToolCallParts,
   folderName,
   formatDuration,
   modelLabel,
@@ -94,5 +95,49 @@ describe("tools", () => {
     expect(toolLabel("exec_command")).toBe("Exec command");
     expect(toolLabel("WebFetch")).toBe("Web Fetch");
     expect(toolLabel("mcp__github__list_issues")).toBe("Github: list issues");
+  });
+});
+
+describe("describeToolCallParts", () => {
+  it("uses the plain description for Bash instead of the command text", () => {
+    const parts = describeToolCallParts("exec_command", {
+      cmd: '$l = Get-Command letta -ErrorAction SilentlyContinue; Write-Output $l.Source',
+      description: "Locate the image resize limit",
+    });
+    expect(parts.label).toBe("Bash");
+    expect(parts.target).toBe("Locate the image resize limit");
+  });
+
+  it("shows what Read tool reads from a direct path or description", () => {
+    expect(describeToolCallParts("Read", { file_path: "/work/app/src/a.ts" })).toMatchObject({
+      label: "Read",
+      target: "a.ts",
+    });
+    expect(
+      describeToolCallParts("exec_command", {
+        cmd: '$p = $hits[0].Path\nGet-Content -LiteralPath $p -TotalCount 20',
+        description: "Show the resize code context",
+      }),
+    ).toMatchObject({ label: "Read", target: "Show the resize code context" });
+  });
+
+  it("labels simple deletes with the deleted file", () => {
+    const parts = describeToolCallParts("exec_command", {
+      cmd: 'Remove-Item -LiteralPath "C:\\Temp\\scratch-demo.py" -Force',
+    });
+    expect(parts).toMatchObject({ label: "Delete", target: "scratch-demo.py" });
+  });
+
+  it("does not call a multi-statement write-then-cleanup script Delete", () => {
+    const cmd = [
+      '$p = "$env:TEMP\\rsplit.py"',
+      "[System.IO.File]::WriteAllText($p, $script)",
+      "python $p",
+      "Remove-Item $p -Force",
+    ].join("\n");
+    const parts = describeToolCallParts("exec_command", { cmd, description: "Split and commit research file" });
+    expect(parts.label).toBe("Bash");
+    expect(parts.target).toBe("Split and commit research file");
+    expect(describeToolCallParts("exec_command", { cmd }).label).not.toBe("Delete");
   });
 });

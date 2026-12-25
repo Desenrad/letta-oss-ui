@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EMPTY_CHAT, NEW_CHAT, selectCwd, selectModel, useAppStore } from "../store";
 import { formatDuration } from "../lib/format";
+import { copyText } from "../lib/clipboard";
 import type { ChatRow, ChatToolRow } from "../types";
 import { ApprovalPanel } from "./ApprovalPanel";
 import { ArtifactsPanel } from "./ArtifactsPanel";
@@ -432,9 +433,18 @@ export function ChatView() {
             type="button"
             title={`Copy chat id: ${activeId}`}
             onClick={() => {
-              void navigator.clipboard.writeText(activeId);
-              setCopiedId(true);
-              window.setTimeout(() => setCopiedId(false), 1_200);
+              void (async () => {
+                let ok = false;
+                try {
+                  ok = await window.bridge.copyText(activeId);
+                } catch {
+                  ok = false;
+                }
+                if (!ok) ok = await copyText(activeId);
+                if (!ok) return;
+                setCopiedId(true);
+                window.setTimeout(() => setCopiedId(false), 1_200);
+              })();
             }}
             className="shrink-0 rounded border border-border bg-surface-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted hover:text-ink-800"
           >
@@ -607,8 +617,11 @@ export function ChatView() {
                     </div>
                   ))}
                   {!runningGroup ? (
-                    <span className="turn-terminal-check" aria-label="Turn complete">
-                      {"\u2713"}
+                    <span
+                      className={`turn-terminal-check ${isLastGroup && chat.lastTurnCancelled ? "is-error" : ""}`}
+                      aria-label={isLastGroup && chat.lastTurnCancelled ? "Turn cancelled" : "Turn complete"}
+                    >
+                      {isLastGroup && chat.lastTurnCancelled ? "\u2717" : "\u2713"}
                     </span>
                   ) : null}
                 </div>

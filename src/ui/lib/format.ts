@@ -147,6 +147,37 @@ function unwrapShell(command: string): string {
 }
 
 /** The first -Path or -LiteralPath argument, which names what the command touches. */
+type ShellAction = "write" | "read" | "delete";
+
+function shellStatements(command: string): string[] {
+  return command
+    .split(/\r?\n|;/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+}
+
+function firstStatement(statements: string[]): string {
+  return statements[0] ?? "";
+}
+
+function shellAction(statement: string): ShellAction | null {
+  const text = statement.toLowerCase();
+  if (/remove-item|\brm\b|\bunlink\b|os\.remove|rmtree|\bdel\s|\berase\s/.test(text)) return "delete";
+  if (/set-content|out-file|add-content|writealltext|writeallbytes|write_text\(|write_bytes\(|writefile\(|\.write\(/.test(text)) return "write";
+  if (/get-content|\bcat\b|\btype\s+|read_text|read_bytes|readfile/.test(text)) return "read";
+  return null;
+}
+
+function resolveVariable(command: string, variable: string): string | null {
+  const name = /^\$([A-Za-z_][A-Za-z0-9_]*)/.exec(variable)?.[1];
+  if (!name) return null;
+  const assign = new RegExp(`\\$${name}\\s*=\\s*([^\\r\\n;]+)`, "i").exec(command);
+  if (!assign?.[1]) return null;
+  const quoted = /['"]([^'"]+)['"]/.exec(assign[1]);
+  if (quoted?.[1]) return quoted[1].trim();
+  return null;
+}
+
 function targetPath(command: string): string | null {
   const join = /-(?:Literal)?Path\s+\(\s*Join-Path\s+[^)]*?['"]([^'"]+)['"]\s*\)/i.exec(command);
   if (join?.[1]) return join[1].trim();
@@ -155,16 +186,24 @@ function targetPath(command: string): string | null {
     let target = (match[1] || match[2] || match[3] || "").trim();
     target = target.replace(/[),;]+$/, "");
     if (target.startsWith("$")) {
-      const varName = /^\$([A-Za-z_][A-Za-z0-9_]*)/.exec(target)?.[1];
-      if (varName) {
-        const assign = new RegExp(`\\$${varName}\\s*=\\s*['"]([^'"]+)['"]`).exec(command);
-        if (assign?.[1]) target = assign[1].trim();
-      }
+      const resolved = resolveVariable(command, target);
+      if (!resolved) return target.includes("\\") || target.includes("/") ? target : null;
+      target = resolved;
     }
     return target || null;
   }
   const positional = /\bRemove-Item\s+(?:-(?:Force|Recurse|Confirm:\$false)\s+)*(?:"([^"]+)"|'([^']+)'|([^\s|;]+))/i.exec(command);
-  return (positional?.[1] || positional?.[2] || positional?.[3] || "").trim() || null;
+  const raw = (positional?.[1] || positional?.[2] || positional?.[3] || "").trim();
+  if (!raw) return null;
+  if (raw.startsWith("$")) return resolveVariable(command, raw);
+  return raw;
+}
+
+function shellWriteTarget(command: string): string | null {
+  const match = /WriteAll(?:Text|Bytes)\(\s*(?:"([^"]+)"|'([^']+)'|(\$[A-Za-z_][A-Za-z0-9_]*))/.exec(command);
+  if (!match) return null;
+  const raw = (match[1] || match[2] || match[3] || "").trim();
+  return raw.startsWith("$") ? resolveVariable(command, raw) : raw || null;
 }
 
 /**
@@ -265,8 +304,12 @@ export function describeToolCallParts(
   ) {
     return { label: short.includes("write") ? "Write" : "Edit", target: baseName(path), ...counts };
   }
-  if (short.includes("read") && path) {
-    return { label: "Read", target: baseName(path), ...plain };
+  if (short.includes("read")) {
+    const description = typeof input.description === "string" ? input.description.trim() : "";
+    const clean = path && !path.startsWith("$") ? baseName(path) : "";
+    if (clean || description) {
+      return { label: "Read", target: shortenPreview(clean || description, 60), ...plain };
+    }
   }
   if (short.includes("web") || short.includes("fetch")) {
     const query = input.query ?? input.url ?? input.prompt;
@@ -296,20 +339,34 @@ export function describeToolCallParts(
       (typeof input.script === "string" && input.script) ||
       toolSummary(input);
     const command = unwrapShell(String(raw));
-    const target = targetPath(command);
-    const lower = command.toLowerCase();
-    if (target) {
-      if (/set-content|out-file|add-content/.test(lower)) {
-        return { label: "Write", target: baseName(target), ...plain };
+    const description = typeof input.description === "string" ? input.description.trim() : "";
+    const statements = shellStatements(command);
+    const actions = statements
+      .map((statement) => ({ statement, action: shellAction(statement) }))
+      .filter((item): item is { statement: string; action: ShellAction } => item.action !== null);
+    const distinct = new Set(actions.map((item) => item.action));
+    if (statements.length > 1 && distinct.has("write")) {
+      return { label: "Bash", target: shortenPreview(description || firstStatement(statements), 70), ...plain };
+    }
+    if (distinct.size === 1) {
+      const action = actions[0]?.action;
+      const target = targetPath(command) ?? shellWriteTarget(command);
+      const cleanTarget = target?.startsWith("$") ? null : target;
+      if (action === "write") {
+        return { label: "Write", target: shortenPreview(cleanTarget ? baseName(cleanTarget) : description || command, 60), ...plain };
       }
-      if (/get-content/.test(lower)) {
-        return { label: "Read", target: baseName(target), ...plain };
+      if (action === "read") {
+        return { label: "Read", target: shortenPreview(cleanTarget ? baseName(cleanTarget) : description || command, 60), ...plain };
       }
-      if (/remove-item/.test(lower)) {
-        return { label: "Delete", target: baseName(target), ...plain };
+      if (action === "delete") {
+        return { label: "Delete", target: shortenPreview(cleanTarget ? baseName(cleanTarget) : description || command, 60), ...plain };
       }
     }
-    return { label: "Bash", target: shortenPreview(command.split("\n")[0] ?? "", 60), ...plain };
+    return {
+      label: "Bash",
+      target: shortenPreview(description || firstStatement(statements), 70),
+      ...plain,
+    };
   }
   return { label: toolLabel(name), target: shortenPreview(toolSummary(input), 60), ...plain };
 }

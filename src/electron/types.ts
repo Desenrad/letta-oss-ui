@@ -517,7 +517,7 @@ export type AppEvent =
       done?: boolean;
       ts?: number;
     }
-  | { type: "turn.finished"; conversationId: string; error?: string }
+  | { type: "turn.finished"; conversationId: string; error?: string; cancelled?: boolean }
   | { type: "approval.requested"; conversationId: string; request: ApprovalRequest }
   | { type: "approval.resolved"; conversationId: string; requestId: string }
   | { type: "conversation.updated"; conversation: ConversationSummary }
@@ -672,6 +672,7 @@ export type AppRequests = {
   /** Write a UTF-8 text file back to disk. */
   writeTextFile(path: string, text: string): { ok: boolean; error?: string };
   /** Copy a dropped file next to the app's data so media survives a move or delete. */
+  copyText(text: string): boolean;
   importMedia(path: string): { ok: boolean; path?: string; error?: string };
   /** Media attached to a conversation, persisted per chat. */
   getConversationMedia(conversationId: string): ConversationMedia[];
