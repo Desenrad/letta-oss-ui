@@ -1202,6 +1202,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       .map((name) => state.settings?.presets?.find((preset) => preset.name === name))
       .filter((preset) => preset !== undefined);
     const block = presetBlock(selected);
+    const usedPresets = selected.length > 0;
     // The bubble shows what was typed; the agent can be given a grounded version.
     const styled = withStyle((outboundText ?? text).trim());
     const payload = block ? `${styled}\n\n${block}` : styled;
@@ -1328,6 +1329,16 @@ export const useAppStore = create<AppState>((set, get) => ({
               })(),
             }),
       }));
+      // Presets are one-shot: the instructions rode on this message only, so
+      // clear the chip after send to prevent an accidental second preset turn.
+      if (usedPresets) {
+        set((current) => {
+          const activePresets = { ...current.activePresets };
+          delete activePresets[key];
+          if (!activeId) delete activePresets[conversation.id];
+          return { activePresets };
+        });
+      }
       // A first message creates the conversation, so this is the first moment its
       // id exists. Without recording it here, a restart could not reopen it.
       if (!activeId && get().agentId === agentId) writeLastChat(agentId, conversation.id);

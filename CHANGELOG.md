@@ -106,6 +106,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - ModelPicker polls Strata status on mount/always (not only when open); Strata-selected chip now shows checking / STRATA / strata down instead of false cold; click starts Strata.
 - Stream meter baseline fixed to exclude prior chat history (no 3k start, no 470 end); stale live speed clears after 3s without generated output (tool waits); footer average blends live model sample while running.
 
+### One-shot presets
+- Presets now apply to the current message only: store clears activePresets[chat] after successful send (and for first message/new conversation); PRESET_RULES text updated accordingly so Deep Research/Critic/etc cannot accidentally carry into the next turn.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

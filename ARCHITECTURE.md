@@ -176,7 +176,7 @@ Read this first when joining the project. Deeper references:
   multi-statement write+cleanup is not labelled Delete).
 - `UpdatePlan` / `TaskCreate` / `TaskUpdate` feed the tasks panel; `TaskUpdate status=deleted`
   removes a task.
-- Presets: `DEFAULT_PRESETS` in `lib/presets.ts` (versioned, v2 redesigned: Deep Research forces skill+notepad; Critic/Socratic/Devil's Advocate/Brainstorm/Code Review/Explain Simply/Concise Executor have explicit methods and hard rules); bootstrap migrates older stored presets via Preset.version.
+- Presets are **one-shot**: the selected preset block is appended to that message only and the store clears the chip after send (prevents accidental repeated Deep Research turns). Core presets: `DEFAULT_PRESETS` in `lib/presets.ts` (versioned, v2 redesigned: Deep Research forces skill+notepad; Critic/Socratic/Devil's Advocate/Brainstorm/Code Review/Explain Simply/Concise Executor have explicit methods and hard rules); bootstrap migrates older stored presets via Preset.version.
 - Stats: per-message duration/tokens/tps persisted in `messageStats` (`localStorage`), one terminal
   marker per turn (check or X on cancel/error). Live decode speed comes from the store stream
   meter (model-generated chars / active streaming time, excludes prefill/tool waits); mid-turn
