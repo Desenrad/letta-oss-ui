@@ -290,7 +290,26 @@ export function ChatView() {
   const showPlaceholder = rows.length === 0 && !loadingFirstPage && !chat.error;
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const [dockHeight, setDockHeight] = useState(160);
   const runningGroupRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    const update = () => {
+      const height = el.getBoundingClientRect().height;
+      if (height > 0) setDockHeight(Math.round(height));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
   // Place the active beam from the previous row icon down to the latest one.
   useEffect(() => {
     if (!running) return;
@@ -571,7 +590,8 @@ export function ChatView() {
         ) : (
           <div
             ref={contentRef}
-            className="md-body mx-auto grid w-full min-w-0 max-w-[1400px] gap-4 px-6 pt-6 pb-[220px]"
+            style={{ paddingBottom: `${Math.max(120, dockHeight + 20)}px` }}
+            className="md-body mx-auto grid w-full min-w-0 max-w-[1400px] gap-4 px-6 pt-6"
           >
             {loadingFirstPage && (
               <div className="flex justify-center py-8">
@@ -646,11 +666,13 @@ export function ChatView() {
               <div className="turn-status relative flex items-center gap-2 pl-[30px] text-sm text-muted" role="status">
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-[12px] top-[-16px] h-[calc(50%+16px)] w-px -translate-x-1/2 bg-gradient-to-b from-accent/60 to-accent/25"
+                  className="pointer-events-none absolute left-[12px] top-[-16px] h-[calc(50%+16px)] w-px -translate-x-1/2"
+                  style={{ background: "linear-gradient(to bottom, rgba(154,245,220,0.16), rgba(154,245,220,0.58))" }}
                 />
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-[12px] top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 animate-pulse rounded-full bg-accent shadow-[0_0_8px_rgba(154,245,220,0.7)]"
+                  className="pointer-events-none absolute left-[12px] top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 animate-pulse rounded-full"
+                  style={{ background: "#9af5dc", boxShadow: "0 0 8px rgba(154,245,220,0.72)" }}
                 />
                 <span>{preloading?.active ? "Booting up model..." : activity}</span>
                 {elapsed > 0 ? (
@@ -713,7 +735,7 @@ export function ChatView() {
           </div>
         </div>
       ) : null}
-      <div className="composer-dock pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col">
+      <div ref={composerRef} className="composer-dock pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col">
         <div className="composer-blur" aria-hidden="true" />
         <div className="relative z-10 flex flex-col">
           {approval && (

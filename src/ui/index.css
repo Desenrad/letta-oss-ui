@@ -897,3 +897,4 @@ input:focus-visible {
 }
 .memory-search-dim { opacity: 0.72; }
 .memory-search-dim mark[data-memory-hit] { opacity: 1; }
+.turn-spline.is-running::before { bottom: 0; }

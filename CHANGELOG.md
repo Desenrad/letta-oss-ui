@@ -171,6 +171,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Cookbook/voice tour bubbles anchored bottom/right above 72px taskbar-safe margin; composer bubble anchored above highlight; Notes step opens newest chat so Notes button exists; voice phone image is a second clickable bubble with full-screen preview; no overlap with voice button.
 - Stream meter only counts measured streaming intervals; first chunk after prefill (>5s gap) excluded from numerator/time, preventing 3k tok/s spikes and slowing decay.
 
+### Spline-to-Responding connection + dynamic chat bottom padding
+- Running spline extends to group bottom; Responding dot/line now use the same mint rail color and connect across the grid gap.
+- Chat transcript bottom padding is measured from the composer dock height (+20px) instead of fixed 220px, removing the empty gap and letting Responding scroll lower near the composer/blur band.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
