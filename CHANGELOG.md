@@ -259,6 +259,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Black hole bowl as strict background layer
 - Moved bowl shadow/accretion disk behind all map layers (depthTest false, renderOrder -18/-17) desktop + mobile; fixes the large blue/black bowl surface covering the map at low/underneath angles.
 
+### Center black hole bowl on actual map bounds
+- Bowl/starfield center and radius now computed from node bounds after saved bucket offsets; fixes the blue bowl appearing over/beside the map when buckets were dragged far from origin.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

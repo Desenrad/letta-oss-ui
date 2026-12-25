@@ -562,11 +562,22 @@ export function MemoryMap3D({
 
       // Black-hole BOWL: curved geometry below the whole map (never a flat plane
       // cutting through orbs). Shadow and accretion ring share one bowl profile.
+      // Center the black-hole bowl under the actual map bounds, not world origin:
+      // dragged bucket offsets can move the whole map far to one side.
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const entry of nodes) {
+        minX = Math.min(minX, entry.position.x); maxX = Math.max(maxX, entry.position.x);
+        minZ = Math.min(minZ, entry.position.z); maxZ = Math.max(maxZ, entry.position.z);
+      }
+      const mapCenterX = Number.isFinite(minX) ? (minX + maxX) / 2 : 0;
+      const mapCenterZ = Number.isFinite(minZ) ? (minZ + maxZ) / 2 : 0;
+      let mapRadius = 1;
+      for (const entry of nodes) mapRadius = Math.max(mapRadius, Math.hypot(entry.position.x - mapCenterX, entry.position.z - mapCenterZ));
       const minNodeY = Math.min(0, ...nodes.map((entry) => entry.position.y - entry.radius));
       const rimY = minNodeY - 7;
-      const bowlDepth = Math.max(14, framing * 0.18);
-      const diskInner = Math.max(63, framing * 1.08);
-      const diskOuter = Math.max(117, framing * 1.68);
+      const bowlDepth = Math.max(14, mapRadius * 0.18);
+      const diskInner = Math.max(63, mapRadius * 1.08);
+      const diskOuter = Math.max(117, mapRadius * 1.68);
       const makeBowlGeometry = (inner: number, outer: number, radialRings: number, angularSegments: number) => {
         const positions: number[] = [];
         const indices: number[] = [];
@@ -578,7 +589,7 @@ export function MemoryMap3D({
           const y = rimY - bowlDepth * (1 - norm * norm);
           for (let si = 0; si <= angularSegments; si += 1) {
             const angle = (si / angularSegments) * Math.PI * 2;
-            positions.push(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+            positions.push(mapCenterX + Math.cos(angle) * radius, y, mapCenterZ + Math.sin(angle) * radius);
           }
         }
         const stride = angularSegments + 1;
@@ -748,6 +759,7 @@ export function MemoryMap3D({
         `,
       });
       const starPoints = new THREE.Points(starGeometry, starMaterial);
+      starPoints.position.set(mapCenterX, 0, mapCenterZ);
       starPoints.renderOrder = -30;
       scene.add(starPoints);
 
