@@ -115,6 +115,7 @@ const bridge = {
     };
   },
   platform: process.platform,
+  buildLabel: process.env.OSS_UI_BUILD_LABEL || "",
 } as AppBridge;
 
 contextBridge.exposeInMainWorld("bridge", bridge);

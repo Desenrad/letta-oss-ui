@@ -46,6 +46,9 @@ Read this first when joining the project. Deeper references:
 
 - **Stable daily app:** `E:\letta-oss-ui`; **preview clone:** `E:\letta-preview` with isolated
   state under `E:\letta-preview-state` (see SELF-DEVELOPMENT.md).
+  Preview sets `OSS_UI_BUILD_LABEL=PREVIEW BUILD` (exposed via `window.bridge.buildLabel`); App.tsx
+  draws a large low-opacity diagonal watermark plus a corner badge. Live/promoted builds have no
+  label env and show no watermark.
 - **Portal is independent:** it is supervised by the Letta tray (`LettaServer/letta_tray.py`) and
   survives desktop app restarts. The desktop app talks to the portal through a loopback bridge
   (`src/electron/libs/portal-bridge.ts`, default port 9881); the portal streams turns through

@@ -93,6 +93,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Mid-turn user rows are tagged `midTurn` (store send + portal.sent when running) so live token counting and final turn stats no longer stop at a steering/Wire message; fixes missing elapsed/tok/s on turns ended by barge-in.
 - ChatView live indicator shows measured generation speed while streaming, falling back to approximate rate only before the first measurement.
 
+### Preview build watermark
+- launch-preview.ps1 sets OSS_UI_BUILD_LABEL=PREVIEW BUILD; preload exposes window.bridge.buildLabel; App.tsx renders a large barely-visible rotated watermark plus a small corner badge. Live/promoted builds have no label env and show nothing.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

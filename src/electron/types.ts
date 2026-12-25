@@ -781,4 +781,6 @@ export type AppBridge = {
 } & {
   onEvent(listener: (event: AppEvent) => void): () => void;
   platform: string;
+  /** Optional build watermark (e.g. PREVIEW BUILD); empty in the promoted/live app. */
+  buildLabel?: string;
 };
