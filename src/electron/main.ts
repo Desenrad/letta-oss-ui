@@ -164,6 +164,11 @@ function preloadPromptCache(): void {
 async function restoreLastModel(): Promise<void> {
   const settings = getSettings();
   const remembered = settings.lastModel;
+  // Strata (OpenAI-compatible) models are owned by the Strata engine on :8091,
+  // not llama-server/GGUF disk; loading them through fit.ts fails with file not found.
+  if (settings.localEngine === "strata" && remembered?.startsWith("openai-compatible/")) {
+    return;
+  }
   // Nothing picked yet: fall back to the largest GGUF on disk, so the first
   // launch still comes up with something usable instead of an empty server.
   const installed = await listInstalledModels();

@@ -377,15 +377,16 @@ export function ChatView() {
       undefined
     );
   });
-  const perModelSpeed = useAppStore((state) => {
+  const modelSpeeds = useAppStore((state) => state.modelSpeeds);
+  const perModelSpeed = useMemo(() => {
     if (!chatModel) return null;
     const norm = (value: string) =>
       value.replace(/^(?:llama\.cpp|llama-cpp|ollama|openai-compatible)\//i, "").replace(/\.gguf$/i, "").toLowerCase();
     const target = norm(chatModel);
-    const entry = Object.entries(state.modelSpeeds).find(([name]) => norm(name) === target)?.[1];
-    if (!entry || entry.seconds <= 0) return null;
-    return { model: chatModel, tps: Math.round(entry.tokens / entry.seconds) };
-  });
+    const matched = Object.entries(modelSpeeds).find(([name]) => norm(name) === target)?.[1];
+    if (!matched || matched.seconds <= 0) return null;
+    return { model: chatModel, tps: Math.round(matched.tokens / matched.seconds) };
+  }, [chatModel, modelSpeeds]);
   const [copiedId, setCopiedId] = useState(false);
   useEffect(() => {
     if (!turnProgress?.done) return;
