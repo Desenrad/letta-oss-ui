@@ -10,6 +10,7 @@ import { NewAgentDialog } from "./components/NewAgentDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { NoticeStack } from "./components/NoticeStack";
+import { Onboarding } from "./components/Onboarding";
 import { useAppStore } from "./store";
 import { droppedFilePath } from "./lib/droppedFile";
 import { playChime } from "./lib/chime";
@@ -94,6 +95,7 @@ export default function App() {
       <FileViewer />
       <AudioToast />
       <NoticeStack />
+      <Onboarding />
       {buildLabel ? (
         <div
           aria-hidden="true"

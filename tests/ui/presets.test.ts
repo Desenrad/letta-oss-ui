@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PRESETS, presetBlock, stripPresetBlocks } from "../../src/ui/lib/presets";
+import { DEFAULT_PRESETS, presetBlock, stripPresetBlocks, upgradePresets } from "../../src/ui/lib/presets";
 
 describe("preset block", () => {
   it("wraps each preset's prompt in one marked harness block", () => {
@@ -35,5 +35,17 @@ describe("preset block", () => {
       expect(preset.systemPrompt?.trim().length ?? 0).toBeGreaterThan(100);
     }
     expect(names).toContain("Deep Research");
+  });
+
+  it("migrates older stored presets to the v2 prompts", () => {
+    const old = [
+      { name: "Deep Research", systemPrompt: "old lab notebook prompt", version: 1 },
+      { name: "Custom", systemPrompt: "mine" },
+    ];
+    const upgraded = upgradePresets(old);
+    expect(upgraded.changed).toBe(true);
+    expect(upgraded.presets[0]?.systemPrompt).toContain("deep-research");
+    expect(upgraded.presets[1]).toEqual(old[1]);
+    expect(upgradePresets(upgraded.presets).changed).toBe(false);
   });
 });

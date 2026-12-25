@@ -123,6 +123,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Rich formatted message copy
 - Assistant message copy now builds inline-styled HTML from the rendered markdown DOM and writes both text/html and text/plain through Electron ClipboardItem (`copyRichText` IPC), so pasting preserves headings, bold, lists, tables, code and links. Button shows "copied" briefly; plain-text fallback retained.
 
+### Onboarding tour + preset migration test
+- Added first-run Onboarding dialog (chat/models+engine, notes/memory, one-shot presets, iPhone Tailscale access); reopenable from Settings > Connection -> Tour.
+- Added upgradePresets migration test (old stored presets -> v2; idempotent).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

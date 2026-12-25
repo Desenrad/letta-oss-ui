@@ -452,6 +452,14 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
             </span>
           )}
         </div>
+        <button
+          type="button"
+          className="button-secondary"
+          onClick={() => window.dispatchEvent(new Event("oss-ui-onboarding"))}
+          title="Reopen the welcome tour"
+        >
+          Tour
+        </button>
         <button type="button" className="button-secondary" onClick={onClose}>
           Close
         </button>
