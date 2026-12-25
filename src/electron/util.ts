@@ -2,7 +2,7 @@ import { app, type WebFrameMain } from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const DEV_PORT = 5173;
+export const DEV_PORT = Number(process.env.OSS_UI_VITE_PORT || 5173) || 5173;
 export const DEV_URL = `http://localhost:${DEV_PORT}`;
 
 export function isDev(): boolean {

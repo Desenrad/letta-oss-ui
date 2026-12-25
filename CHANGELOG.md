@@ -34,6 +34,7 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Self-development env hooks
 - Added `OSS_UI_USER_DATA_DIR` override in main before `requestSingleInstanceLock` (mkdir + app.setPath) so preview/dev instances get isolated lock/settings/notes/media/pins.
 - Added external backend attach via `OSS_UI_APP_SERVER_URL` (runtime never owns/terminates external server) and fixed-port spawn via `OSS_UI_APP_SERVER_PORT` in app-server.
+- Added OSS_UI_VITE_PORT support (dev electron/app URL follows env) for isolated preview Vite ports.
 - Added docs/SELF-DEVELOPMENT.md with verified architecture, env contract, two-clone preview->stable workflow, port plan and next stages.
 
 ### Verification
