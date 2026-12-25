@@ -7,6 +7,7 @@ import { ChevronRightIcon, Spinner } from "./icons";
 import { UserAttachments } from "./Attachments";
 import { useAppStore } from "../store";
 import { SpeakButton } from "./SpeakButton";
+import { toolIconCategory, toolIconSrc } from "../lib/toolIcons";
 
 function formatStamp(at?: number): string {
   if (!at) return "";
@@ -296,45 +297,6 @@ function DiffLines({ removed, added }: { removed: string[]; added: string[] }) {
   );
 }
 
-const TOOL_ICON_FILES: Record<string, string> = {
-  bash: "bash",
-  exec_command: "bash",
-  exec: "bash",
-  shell: "bash",
-  edit: "edit",
-  glob: "glob",
-  grep: "grep",
-  multiedit: "multiedit",
-  "multi edit": "multiedit",
-  multi_edit: "multiedit",
-  read: "read",
-  read_file: "read",
-  skill: "skill",
-  web: "web",
-  read_webpage: "web",
-  fetch_webpage: "web",
-  websearch: "websearch",
-  web_search: "websearch",
-  free_web_search: "websearch",
-  write: "write",
-  applypatch: "write",
-  agent: "agent",
-  wire_send: "agent",
-  wire_reply: "agent",
-  wire_inbox: "agent",
-  wire_read: "agent",
-  agent_bug_report: "agent",
-};
-
-function toolIconSrc(name: string): string | null {
-  const lowered = name.trim().toLowerCase();
-  const direct = TOOL_ICON_FILES[lowered];
-  if (direct) return `/tool-icons/${direct}.png`;
-  const tail = lowered.split(/__|\/|\./).pop() ?? lowered;
-  const matched = TOOL_ICON_FILES[tail];
-  return matched ? `/tool-icons/${matched}.png` : null;
-}
-
 function ToolCall({ row, running }: { row: ChatToolRow; running: boolean }) {
   const [open, setOpen] = useState(false);
   const failed = row.result?.isError === true;
@@ -387,22 +349,15 @@ function ToolCall({ row, running }: { row: ChatToolRow; running: boolean }) {
   return (
     <div className="spline-row relative ml-1 border-l border-border py-0.5 pl-3 text-xs">
       {/* The icon on the rail marks the tool call as a step between messages. */}
-      {toolIconSrc(row.toolName) ? (
-        <img
-          src={toolIconSrc(row.toolName) ?? undefined}
-          alt=""
-          aria-hidden="true"
-          className={`absolute -left-[13px] top-0 h-[24px] w-[24px] rounded-md object-contain drop-shadow ${
-            failed ? "opacity-60 grayscale" : running ? "opacity-100" : "opacity-90"
-          }`}
-        />
-      ) : (
-        <span
-          className={`absolute -left-[3px] top-2 h-1.5 w-1.5 rounded-full ${
-            failed ? "bg-error" : row.result ? "bg-success" : "bg-muted-light"
-          }`}
-        />
-      )}
+      <img
+        src={toolIconSrc(row.toolName)}
+        alt=""
+        aria-hidden="true"
+        data-tool-icon={toolIconCategory(row.toolName)}
+        className={`absolute -left-[13px] top-0 h-[24px] w-[24px] rounded-md object-contain drop-shadow ${
+          failed ? "opacity-60 grayscale" : running ? "opacity-100" : "opacity-90"
+        }`}
+      />
       <button
         type="button"
         onClick={() => setOpen(!open)}

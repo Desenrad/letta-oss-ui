@@ -28,6 +28,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Cookbook: removed gold underline/real marker. Default row now shows capability estimates (params, quant, VRAM, native context, estimated speed/score); hovering a row swaps VRAM/Ctx/Speed/Score to values measured on this machine (actual loaded VRAM, served context, average measured tok/s and speed-adjusted score) and highlights improved values in green. Model speed storage now tracks turn count. Added nativeContext to CookbookRow.
 - Settings: new Wire tab to edit the cloud agent ID and cloud chat/conversation ID used by THE WIRE for Dev Local -> Dev Cloud delivery. Saves to wire/links.json (cloud_chat) and wire/notify.json (cloud_conversation) via new getWireSettings/saveWireSettings IPC; shows the resulting chat.letta.com URL. Verified current IDs loaded and save confirmation.
 
+### Tool icon inventory + generic fallback
+- Added shared `src/ui/lib/toolIcons.ts` mapping built-in, toolset, mod and MCP tools to the 11 custom icons plus category heuristics; unknown tools now use `public/tool-icons/generic.svg` instead of a bare dot. Desktop ToolCall always renders the mapped icon with `data-tool-icon`. Added `tests/ui/toolIcons.test.ts` and `docs/TOOL-INVENTORY.md` covering tools, toolsets, mods, lifecycle/events and gaps.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
