@@ -428,6 +428,8 @@ export type ChatTextRow = {
   text: string;
   /** Correlates an optimistic user row with the message Letta persists. */
   otid?: string;
+  /** User message sent while a turn was already running (steer), not a turn boundary. */
+  midTurn?: boolean;
   /** When the message was sent or produced (epoch ms), for the timestamp under it. */
   at?: number;
   /** Original stored text with harness wrappers, for the right-click Inspect view. */

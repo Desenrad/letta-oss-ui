@@ -35,6 +35,6 @@ export function mergeHistory(history: ChatRow[], current: ChatRow[]): ChatRow[] 
 }
 
 /** The row drawn for a message the moment the user sends it. */
-export function optimisticUserRow(text: string, otid: string): ChatTextRow {
-  return { kind: "user", key: `user:otid:${otid}`, text, otid, at: Date.now() };
+export function optimisticUserRow(text: string, otid: string, midTurn = false): ChatTextRow {
+  return { kind: "user", key: `user:otid:${otid}`, text, otid, at: Date.now(), ...(midTurn ? { midTurn: true } : {}) };
 }

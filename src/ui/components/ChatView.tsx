@@ -362,6 +362,7 @@ export function ChatView() {
   }, [chat.rows, chat.loading]);
 
   const elapsed = useElapsed(chat.startedAt, running);
+  const liveTps = useAppStore((state) => (state.activeId ? state.chats[state.activeId]?.liveTps : undefined));
   const turnProgress = useAppStore((state) => state.turnProgress);
   const preloading = useAppStore((state) => state.preloading);
   const lastSources = useAppStore((state) => state.lastSources);
@@ -403,9 +404,20 @@ export function ChatView() {
     for (let index = rows.length - 1; index >= 0; index -= 1) {
       const row = rows[index];
       if (!row) continue;
-      if (row.kind === "user") break;
+      if (row.kind === "user") {
+        if (row.midTurn) continue;
+        break;
+      }
       if (row.kind === "compaction") continue;
-      chars += row.kind === "tool_call" ? (row.result?.content.length ?? 0) : row.text.length;
+      if (row.kind === "tool_call") {
+        try {
+          chars += JSON.stringify(row.toolInput ?? {}).length;
+        } catch {
+          // ignore unserializable tool input
+        }
+      } else {
+        chars += row.text.length;
+      }
     }
     return Math.ceil(chars / 4);
   }, [rows]);
@@ -652,10 +664,17 @@ export function ChatView() {
                 {elapsed > 0 ? (
                   <span className="tabular-nums text-xs text-muted-light">{formatDuration(elapsed)}</span>
                 ) : null}
-                {elapsed >= 2 && turnTokens > 0 ? (
+                {liveTps ? (
                   <span
                     className="tabular-nums text-xs text-muted-light"
-                    title="Tokens per second since the turn began, prefill included, so it understates raw decode speed"
+                    title="Measured generation speed for the running turn (generated tokens over active streaming time; prefill and tool waits excluded)"
+                  >
+                    ~{liveTps} tok/s
+                  </span>
+                ) : elapsed >= 2 && turnTokens > 0 ? (
+                  <span
+                    className="tabular-nums text-xs text-muted-light"
+                    title="Approximate tokens per second since the turn began (includes prefill and tool time while streaming speed is not yet measured)"
                   >
                     ~{Math.round(turnTokens / elapsed)} tok/s
                   </span>

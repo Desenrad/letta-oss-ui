@@ -55,6 +55,8 @@ export type ChatState = {
   startedAt?: number;
   /** Tokens, seconds and tool calls of the most recently finished turn. */
   lastTurn?: { tokens: number; seconds: number; tools: number };
+  /** Live decode rate for the running turn (generated tokens / active streaming time). */
+  liveTps?: number;
   /** True when the latest turn was cancelled (or errored): terminal marker is an X. */
   lastTurnCancelled?: boolean;
   activity: string | null;
@@ -225,7 +227,7 @@ type AppState = {
   turnSpeeds: Record<string, { tokens: number; seconds: number }>;
   modelSpeeds: Record<string, { tokens: number; seconds: number; turns?: number }>;
   /** Per-final-output turn stats, keyed `${conversationId}:${rowKey}`, persisted. */
-  messageStats: Record<string, { tokens: number; seconds: number }>;
+  messageStats: Record<string, { tokens: number; seconds: number; tps?: number }>;
   recordTurnSpeed: (conversationId: string, tokens: number, seconds: number) => void;
   send: (text: string, outbound?: string, attachments?: string[]) => Promise<void>;
   stop: () => void;
@@ -512,6 +514,25 @@ function writeLastChat(agentId: string, conversationId: string): void {
   }
 }
 
+type StreamMeter = { chars: number; last: number; activeMs: number; tps: number };
+const streamMeters = new Map<string, StreamMeter>();
+
+/** Model-generated characters only: assistant/reasoning text + tool call arguments. */
+function generatedChars(rows: ChatRow[]): number {
+  let chars = 0;
+  for (const row of rows) {
+    if (row.kind === "assistant" || row.kind === "reasoning") chars += row.text.length;
+    else if (row.kind === "tool_call") {
+      try {
+        chars += JSON.stringify(row.toolInput ?? {}).length;
+      } catch {
+        // non-serializable tool input is not generated text we can count
+      }
+    }
+  }
+  return chars;
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   settings: null,
   pinned: readPinned(),
@@ -606,16 +627,35 @@ export const useAppStore = create<AppState>((set, get) => ({
             error: null,
             activity: "Starting",
             lastTurnCancelled: false,
+            liveTps: undefined,
           })),
         }));
         break;
-      case "turn.rows":
+      case "turn.rows": {
+        const now = Date.now();
+        const existing = streamMeters.get(event.conversationId) ?? { chars: 0, last: now, activeMs: 0, tps: 0 };
+        let nextLive = existing.tps || undefined;
         set((state) =>
-          patchChat(state, event.conversationId, (chat) => ({
-            rows: upsertRows(chat.rows, event.rows),
-          })),
+          patchChat(state, event.conversationId, (chat) => {
+            const rows = upsertRows(chat.rows, event.rows);
+            const total = generatedChars(rows);
+            const delta = total - existing.chars;
+            const gap = Math.max(0, (now - existing.last) / 1000);
+            if (delta > 0) {
+              if (gap > 0 && gap < 5) existing.activeMs += gap * 1000;
+              existing.chars = total;
+              existing.last = now;
+              if (existing.activeMs > 0) existing.tps = Math.round((total / 4) / (existing.activeMs / 1000));
+              nextLive = existing.tps || nextLive;
+            } else if (gap > 5) {
+              existing.last = now;
+            }
+            streamMeters.set(event.conversationId, existing);
+            return { rows, liveTps: nextLive };
+          }),
         );
         break;
+      }
       case "turn.rows.removed": {
         const removed = new Set(event.keys);
         set((state) =>
@@ -643,26 +683,30 @@ export const useAppStore = create<AppState>((set, get) => ({
         // the chat is what tells him whether a model is worth using.
         const chat = get().chats[event.conversationId];
         let finishedTurn: ChatState["lastTurn"];
+        let finishedTurnTps: number | undefined;
         if (chat?.startedAt) {
           const seconds = (Date.now() - chat.startedAt) / 1000;
-          let chars = 0;
+          const meter = streamMeters.get(event.conversationId);
+          streamMeters.delete(event.conversationId);
           let tools = 0;
           for (let index = chat.rows.length - 1; index >= 0; index -= 1) {
             const row = chat.rows[index];
             if (!row) continue;
-            if (row.kind === "user") break;
-            if (row.kind === "tool_call") {
-              tools += 1;
-              chars += row.result?.content.length ?? 0;
-            } else if (row.kind !== "compaction") {
-              chars += row.text.length;
+            if (row.kind === "user") {
+              if (row.midTurn) continue;
+              break;
             }
+            if (row.kind === "tool_call") tools += 1;
           }
-          if (seconds > 0.2 && chars > 0) {
-            const tokens = Math.ceil(chars / 4);
+          const chars = meter?.chars ?? generatedChars(chat.rows);
+          const tokens = Math.ceil(chars / 4);
+          if (seconds > 0.2 && tokens > 0) {
+            const decodeSeconds = meter && meter.activeMs > 0 ? meter.activeMs / 1000 : seconds;
+            const tps = meter && meter.tps > 0 ? meter.tps : Math.round(tokens / Math.max(0.1, decodeSeconds));
             const rounded = Math.round(seconds * 10) / 10;
             finishedTurn = { tokens, seconds: rounded, tools };
-            get().recordTurnSpeed(event.conversationId, tokens, seconds);
+            get().recordTurnSpeed(event.conversationId, tokens, decodeSeconds);
+            finishedTurnTps = tps;
           }
         }
         let nextStats = get().messageStats;
@@ -681,6 +725,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               [messageStatKey(event.conversationId, lastAssistant)]: {
                 tokens: finishedTurn.tokens,
                 seconds: finishedTurn.seconds,
+                ...(finishedTurnTps ? { tps: finishedTurnTps } : {}),
               },
             };
             saveMessageStats(nextStats);
@@ -690,6 +735,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ...patchChat(state, event.conversationId, () => ({
             running: false,
             startedAt: undefined,
+            liveTps: undefined,
             lastTurn: finishedTurn ?? chat?.lastTurn,
             lastTurnCancelled: Boolean(event.cancelled || event.error),
             activity: null,
@@ -787,7 +833,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         // The phone's message itself: a desktop send draws this bubble from the
         // composer before sending, a phone send has to be added here or the
         // latest message stays missing from the transcript until a reload.
-        const row = optimisticUserRow(event.text, event.otid);
+        const wasRunning = Boolean(get().chats[event.conversationId]?.running);
+        const row = optimisticUserRow(event.text, event.otid, wasRunning);
         const sentPaths = parseAttachments(event.text).attachments.map((att) => att.path);
         if (sentPaths.length) void get().syncPortalMedia(event.conversationId, sentPaths);
         set((state) =>
@@ -1114,7 +1161,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     const otid = crypto.randomUUID();
-    const userRow = optimisticUserRow(text, otid);
+    const userRow = optimisticUserRow(text, otid, midTurn);
     const cwd = selectCwd(state, key);
     // Read before the composer is cleared: the override is what this message
     // carries, and clearing it would hide which model the user picked.

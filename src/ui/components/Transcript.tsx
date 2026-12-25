@@ -97,7 +97,7 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
               {turnStats.seconds < 60
                 ? `${turnStats.seconds.toFixed(1)}s`
                 : `${Math.floor(turnStats.seconds / 60)}m ${Math.round(turnStats.seconds % 60)}s`}
-              {"  "}~{Math.round(turnStats.tokens / Math.max(0.1, turnStats.seconds))} tok/s
+              {"  "}~{turnStats.tps ?? Math.round(turnStats.tokens / Math.max(0.1, turnStats.seconds))} tok/s
             </span>
           </span>
         ) : (

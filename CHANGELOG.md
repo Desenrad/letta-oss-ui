@@ -88,6 +88,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - ipc.ts connectStrata/switchLocalEngine refactored onto the shared lib; ModelPicker polls Strata status every 5s while open. fit.ts left untouched (Strata excluded from loaded-model probe).
 - ARCHITECTURE.md prose + HANDOFF.md updated; module index auto-registered strata.ts. Authored by Dev Local, reviewed/committed by Dev Cloud (Wire m0042/m0043). Pre-existing lint errors in VoiceMic/markdown/tts/SettingsDialog remain out of scope.
 
+### Accurate live/average tok/s + mid-turn turn stats
+- Store now keeps a per-conversation stream meter: counts model-generated chars (assistant/reasoning text + tool-call arguments, excludes tool output), accumulates active streaming time (gaps >5s excluded), publishes `liveTps`, and records decode tps in `messageStats`; footer average is per model/engine. Transcript uses stored tps.
+- Mid-turn user rows are tagged `midTurn` (store send + portal.sent when running) so live token counting and final turn stats no longer stop at a steering/Wire message; fixes missing elapsed/tok/s on turns ended by barge-in.
+- ChatView live indicator shows measured generation speed while streaming, falling back to approximate rate only before the first measurement.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

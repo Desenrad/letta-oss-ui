@@ -173,8 +173,10 @@ Read this first when joining the project. Deeper references:
   multi-statement write+cleanup is not labelled Delete).
 - `UpdatePlan` / `TaskCreate` / `TaskUpdate` feed the tasks panel; `TaskUpdate status=deleted`
   removes a task.
-- Stats: per-message duration/tokens persisted in `messageStats` (`localStorage`), one terminal
-  marker per turn (check or X on cancel/error).
+- Stats: per-message duration/tokens/tps persisted in `messageStats` (`localStorage`), one terminal
+  marker per turn (check or X on cancel/error). Live decode speed comes from the store stream
+  meter (model-generated chars / active streaming time, excludes prefill/tool waits); mid-turn
+  user rows carry `midTurn` so they do not reset the turn boundary or drop its stats.
 
 ### Notes, attachments, media
 - Notes: `libs/notes.ts` reads/writes `notes.md` inside the backend conversation dir or fallback
