@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { layoutMemory, type MemoryFile } from "./memoryLayout";
+import { layoutMemory, type MemoryFile, type MemoryLayoutStyle } from "./memoryLayout";
 
 type Props = {
   files: MemoryFile[];
   onOpen: (path: string) => void;
   showOrphans: boolean;
+  layoutStyle?: MemoryLayoutStyle;
 };
 
 /** A theme token as a css color string, read live so every theme carries over. */
@@ -36,11 +37,15 @@ function glowTexture(THREE: typeof import("three")): import("three").CanvasTextu
  * (wikilinks, markdown links, index entries, inferred topic links) add extra
  * lines. Circles are small with additive glow halos and never overlap.
  */
-export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
+export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital" }: Props) {
   const host = useRef<HTMLDivElement | null>(null);
   const labels = useRef<HTMLDivElement | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const hoverRef = useRef<string | null>(null);
+  const onOpenRef = useRef(onOpen);
+  useEffect(() => {
+    onOpenRef.current = onOpen;
+  }, [onOpen]);
 
   useEffect(() => {
     hoverRef.current = hover;
@@ -53,7 +58,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
     let frame = 0;
     let cleanup: (() => void) | undefined;
 
-    const layout = layoutMemory(files);
+    const layout = layoutMemory(files, undefined, layoutStyle);
     const visible = showOrphans ? layout.nodes : layout.nodes.filter((node) => node.relevant);
     const visibleSet = new Set(visible.map((node) => node.path));
     const edges = layout.edges.filter((edge) => visibleSet.has(edge.from) && visibleSet.has(edge.to));
@@ -90,6 +95,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       // spot ~22 units ahead of the view, even after zooming in close.
       const PIVOT_DISTANCE = 22;
       const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableZoom = false;
       controls.zoomToCursor = false;
       controls.enableDamping = true;
       controls.dampingFactor = 0.12;
@@ -97,6 +103,37 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       controls.maxDistance = framing * 4;
 
       const sphere = new THREE.SphereGeometry(1, 16, 12);
+      const palette = ["#63e6d6", "#7aa7ff", "#c792ea", "#ffd166", "#ff8fab", "#8ce99a", "#ffa94d", "#74c0fc"];
+      const bucketOf = (path: string) => {
+        if (path.startsWith("folder:")) return path.slice(7);
+        const parts = path.split("/");
+        return parts.length > 1 ? parts.slice(0, -1).join("/") : parts[0] ?? "root";
+      };
+      const hashString = (value: string) => {
+        let hash = 0;
+        for (let i = 0; i < value.length; i += 1) hash = (hash * 31 + value.charCodeAt(i)) | 0;
+        return Math.abs(hash);
+      };
+      const bucketColors = new Map<string, import("three").Color>();
+      const bucketColor = (path: string) => {
+        const key = bucketOf(path);
+        let color = bucketColors.get(key);
+        if (!color) {
+          color = new THREE.Color(palette[hashString(key) % palette.length] ?? accent);
+          bucketColors.set(key, color);
+        }
+        return color;
+      };
+      const bucketMaterials = new Map<string, import("three").MeshBasicMaterial>();
+      const materialFor = (path: string) => {
+        const key = bucketOf(path);
+        let material = bucketMaterials.get(key);
+        if (!material) {
+          material = new THREE.MeshBasicMaterial({ color: bucketColor(path) });
+          bucketMaterials.set(key, material);
+        }
+        return material;
+      };
       const materials = {
         persona: new THREE.MeshBasicMaterial({ color: new THREE.Color(ink).lerp(new THREE.Color(accent), 0.35) }),
         relevant: new THREE.MeshBasicMaterial({ color: accent }),
@@ -127,9 +164,9 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
           node.kind === "persona"
             ? materials.persona
             : node.kind === "folder"
-              ? materials.folder
+              ? materialFor(node.path)
               : node.relevant
-                ? materials.relevant
+                ? materialFor(node.path)
                 : materials.orphan;
         const radius = node.radius;
         const mesh = new THREE.Mesh(sphere, material);
@@ -137,9 +174,10 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         mesh.scale.setScalar(radius);
         mesh.userData = { path: node.path, radius, relevant: node.relevant, kind: node.kind };
         scene.add(mesh);
-        if (node.kind === "persona") addGlow(mesh.position, radius * 1.35, accent, 0.24);
-        else if (node.kind === "folder") addGlow(mesh.position, radius * 1.55, muted, 0.09);
-        else addGlow(mesh.position, radius * 1.55, node.relevant ? accent : muted, node.relevant ? 0.14 : 0.05);
+        // Glow sprites only on persona and folder hubs: file dots are colored by
+        // bucket and glow removal keeps 600-node maps fast.
+        if (node.kind === "persona") addGlow(mesh.position, radius * 1.4, accent, 0.22);
+        else if (node.kind === "folder") addGlow(mesh.position, radius * 1.5, "#" + bucketColor(node.path).getHexString(), 0.10);
         return { node, mesh };
       });
 
@@ -179,8 +217,8 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         scene.add(lines);
         return { geometry, material };
       };
-      const hierarchyLines = makeLines(hierarchyPoints, border, 0.42);
-      const referenceLines = makeLines(referencePoints, accent, 0.30);
+      const hierarchyLines = makeLines(hierarchyPoints, border, 0.16);
+      const referenceLines = makeLines(referencePoints, accent, 0.10);
 
       // Sparse, slow dots traveling outward along hierarchy lines (center -> folder -> file).
       const hierarchySegments: Array<[import("three").Vector3, import("three").Vector3]> = [];
@@ -197,30 +235,30 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         if (to.length() < from.length()) [from, to] = [to, from];
         hierarchySegments.push([from, to]);
       }
-      const particlePositions = new Float32Array(Math.max(1, Math.min(14, hierarchySegments.length)) * 3);
+      const particleCount = hierarchySegments.length ? Math.min(64, Math.max(12, hierarchySegments.length)) : 0;
+      const particlePositions = new Float32Array(Math.max(1, particleCount) * 3);
+      const particleColors = new Float32Array(Math.max(1, particleCount) * 3);
       const particleGeometry = new THREE.BufferGeometry();
       particleGeometry.setAttribute("position", new THREE.BufferAttribute(particlePositions, 3));
+      particleGeometry.setAttribute("color", new THREE.BufferAttribute(particleColors, 3));
       const particleMaterial = new THREE.PointsMaterial({
-        color: new THREE.Color(accent),
-        size: 0.55,
+        color: 0xffffff,
+        vertexColors: true,
+        size: 0.5,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.82,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         sizeAttenuation: true,
       });
       const particlePoints = new THREE.Points(particleGeometry, particleMaterial);
       scene.add(particlePoints);
-      const particles = hierarchySegments.length
-        ? Array.from({ length: Math.max(1, Math.min(14, Math.floor(hierarchySegments.length / 3))) }, (_, i) => {
-            const p = (i * 0.137 + 0.11) % 1;
-            return {
-              segment: hierarchySegments[(i * 7 + 3) % hierarchySegments.length]!,
-              t: p,
-              speed: 0.015 + (i % 5) * 0.0045,
-            };
-          })
-        : [];
+      const accentRgb = new THREE.Color(accent);
+      const particles = Array.from({ length: particleCount }, (_, i) => ({
+        segment: hierarchySegments[(i * 7 + 3) % hierarchySegments.length]!,
+        t: (i * 0.137 + 0.08) % 1,
+        speed: 0.018 + (i % 7) * 0.006,
+      }));
       const updateParticles = (dt: number) => {
         for (let i = 0; i < particles.length; i += 1) {
           const dot = particles[i]!;
@@ -230,8 +268,14 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
           particlePositions[i * 3] = from.x + (to.x - from.x) * dot.t;
           particlePositions[i * 3 + 1] = from.y + (to.y - from.y) * dot.t;
           particlePositions[i * 3 + 2] = from.z + (to.z - from.z) * dot.t;
+          // Fade from 80% toward the destination dot.
+          const fade = dot.t <= 0.8 ? 1 : Math.max(0, 1 - (dot.t - 0.8) / 0.2);
+          particleColors[i * 3] = accentRgb.r * fade;
+          particleColors[i * 3 + 1] = accentRgb.g * fade;
+          particleColors[i * 3 + 2] = accentRgb.b * fade;
         }
         particleGeometry.attributes.position.needsUpdate = true;
+        particleGeometry.attributes.color.needsUpdate = true;
       };
 
       const raycaster = new THREE.Raycaster();
@@ -262,6 +306,25 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         return hit ? (hit.object.userData.path as string) : undefined;
       };
 
+      let zoomVelocity = 0;
+      const onWheel = (event: WheelEvent) => {
+        event.preventDefault();
+        // Distance to the nearest memory dot: zoom fast when far, slower up
+        // close, with a floor so it never gets stuck; exponential damping makes
+        // the motion smooth instead of stepping per wheel notch.
+        let nearest = Infinity;
+        for (const entry of nodes) {
+          const d = camera.position.distanceTo(entry.mesh.position);
+          if (d < nearest) nearest = d;
+        }
+        if (!Number.isFinite(nearest)) nearest = framing;
+        const closeness = Math.max(0.2, Math.min(1, nearest / 55));
+        const direction = event.deltaY < 0 ? 1 : -1;
+        const notches = Math.min(2, Math.max(0.4, Math.abs(event.deltaY) / 100));
+        zoomVelocity += direction * (28 + 128 * closeness) * notches;
+      };
+      canvas.addEventListener("wheel", onWheel, { passive: false });
+
       let down: { x: number; y: number; path?: string } | null = null;
       const onPointerDown = (event: PointerEvent) => {
         if (event.button !== 0) return;
@@ -274,7 +337,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
         const path = down.path;
         down = null;
-        if (moved <= 5 && path && !path.startsWith("folder:")) onOpen(path);
+        if (moved <= 5 && path && !path.startsWith("folder:")) onOpenRef.current(path);
       };
       const onWindowPointerUp = (event: PointerEvent) => {
         if (event.button === 0) leftHeld = false;
@@ -341,6 +404,11 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         const dt = Math.min(0.1, (nowMs - lastFrame) / 1000);
         lastFrame = nowMs;
         updateParticles(dt);
+        if (Math.abs(zoomVelocity) > 0.01) {
+          camera.getWorldDirection(cameraForward);
+          camera.position.addScaledVector(cameraForward, zoomVelocity * dt);
+          zoomVelocity *= Math.exp(-6 * dt);
+        }
         // Hold left mouse + WASD: fly the camera through the memory plane.
         if (leftHeld && heldKeys.size > 0) {
           camera.getWorldDirection(cameraForward);
@@ -348,8 +416,8 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
           const move = new THREE.Vector3();
           if (heldKeys.has("w")) move.add(cameraForward);
           if (heldKeys.has("s")) move.sub(cameraForward);
-          if (heldKeys.has("d")) move.add(right);
-          if (heldKeys.has("a")) move.sub(right);
+          if (heldKeys.has("a")) move.add(right);
+          if (heldKeys.has("d")) move.sub(right);
           if (move.lengthSq() > 0) {
             move.normalize().multiplyScalar(26 * dt);
             camera.position.add(move);
@@ -366,11 +434,10 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         const box = canvas.getBoundingClientRect();
         const fadeRadius = 128;
         for (const { node, mesh } of nodes) {
-          const label = labelFor(node);
-          if (!label) continue;
           projected.copy(mesh.position).project(camera);
           if (projected.z > 1) {
-            label.style.display = "none";
+            const hidden = labelElements.get(node.path);
+            if (hidden) hidden.style.display = "none";
             continue;
           }
           const sx = ((projected.x + 1) / 2) * box.width;
@@ -387,9 +454,12 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
             }
           }
           if (opacity < 0.025) {
-            label.style.display = "none";
+            const hidden = labelElements.get(node.path);
+            if (hidden) hidden.style.display = "none";
             continue;
           }
+          const label = labelFor(node);
+          if (!label) continue;
           label.style.display = "block";
           label.style.opacity = opacity.toFixed(3);
           label.style.left = `${sx}px`;
@@ -424,6 +494,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         canvas.removeEventListener("pointerup", onPointerUp);
         canvas.removeEventListener("pointermove", onPointerMove);
         canvas.removeEventListener("pointerleave", onPointerLeave);
+        canvas.removeEventListener("wheel", onWheel);
         canvas.removeEventListener("dblclick", onDoubleClick);
         window.removeEventListener("pointerup", onWindowPointerUp);
         window.removeEventListener("keydown", onKeyDown);
@@ -439,6 +510,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         particleGeometry.dispose();
         particleMaterial.dispose();
         for (const material of Object.values(materials)) material.dispose();
+        for (const material of bucketMaterials.values()) material.dispose();
         for (const material of glowMaterials) material.dispose();
         glowMap.dispose();
         renderer.dispose();
@@ -452,7 +524,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       disposed = true;
       cleanup?.();
     };
-  }, [files, onOpen, showOrphans]);
+  }, [files, showOrphans, layoutStyle]);
 
   return (
     <div className="relative h-full w-full">

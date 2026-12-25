@@ -374,7 +374,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      <nav className="mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
+      <nav className={`${memoryOpen ? "mt-1" : "mt-3"} min-h-0 flex-1 overflow-y-auto px-2.5 pb-2`}>
         {memoryOpen ? (
           <div ref={memorySlotRef} className="flex h-full min-h-0 flex-col" />
         ) : (

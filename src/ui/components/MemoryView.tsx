@@ -436,8 +436,8 @@ export function MemoryView() {
   const editing = mode.kind === "edit" || mode.kind === "new";
 
   const sidebarControls = (
-    <div className="flex h-full min-h-0 flex-col gap-2 px-1 pb-3">
-          <div className="flex items-center gap-1 px-2.5 py-2.5">
+    <div className="flex h-full min-h-0 flex-col gap-1 px-1 pb-2">
+          <div className="flex items-center gap-1 px-2 py-1">
 
             <button
               type="button"
@@ -466,7 +466,7 @@ export function MemoryView() {
               <HistoryIcon className="h-4 w-4" />
             </button>
           </div>
-          <div className="px-2.5 pb-2">
+          <div className="px-2 pb-1.5">
             <input
               type="search"
               value={search}

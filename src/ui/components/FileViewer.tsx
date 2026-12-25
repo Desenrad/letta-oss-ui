@@ -361,7 +361,7 @@ export function FileViewer() {
     : "0 14px 44px rgba(0, 0, 0, 0.55)";
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6 backdrop-blur-xl"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6 backdrop-blur-[17px]"
       role="dialog"
       aria-modal="true"
       aria-label={viewer.name}

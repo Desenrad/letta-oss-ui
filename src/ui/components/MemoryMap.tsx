@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAppStore } from "../store";
 import { MemoryMap3D } from "./MemoryMap3D";
+import type { MemoryLayoutStyle } from "./memoryLayout";
 
 /**
  * How the memory hangs together: files as nodes, references as edges, in an
@@ -10,6 +11,7 @@ import { MemoryMap3D } from "./MemoryMap3D";
 export function MemoryMap({ onOpen }: { onOpen: (path: string) => void }) {
   const files = useAppStore((state) => state.memory?.files ?? []);
   const [showOrphans, setShowOrphans] = useState(true);
+  const [layoutStyle, setLayoutStyle] = useState<MemoryLayoutStyle>("orbital");
 
   if (files.length < 2) {
     return (
@@ -31,9 +33,22 @@ export function MemoryMap({ onOpen }: { onOpen: (path: string) => void }) {
           show unreferenced files
         </label>
         <span className="text-muted">persona at center - folder hubs - accent lines are references</span>
+        <label className="ml-auto flex items-center gap-1.5 text-muted">
+          <span>Map style</span>
+          <select
+            value={layoutStyle}
+            onChange={(event) => setLayoutStyle(event.target.value as MemoryLayoutStyle)}
+            className="field py-0.5 text-[11px]"
+            title="Try different 3D placement presets"
+          >
+            <option value="orbital">Solar orbits (flat)</option>
+            <option value="sphere">3D sphere shells</option>
+            <option value="clusters">Folder clusters (3D)</option>
+          </select>
+        </label>
       </div>
       <div className="min-h-0 flex-1">
-        <MemoryMap3D files={files} onOpen={onOpen} showOrphans={showOrphans} />
+        <MemoryMap3D files={files} onOpen={onOpen} showOrphans={showOrphans} layoutStyle={layoutStyle} />
       </div>
     </div>
   );
@@ -56,7 +71,7 @@ export function MemoryMapButton({ onOpen }: { onOpen: (path: string) => void }) 
 
       {open ? (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xl"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[17px]"
           onClick={() => setOpen(false)}
         >
           <div

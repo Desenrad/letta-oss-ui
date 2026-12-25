@@ -673,7 +673,7 @@ export function ModelPicker({
 
       {open ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-6 backdrop-blur-[17px]"
           onMouseDown={(event) => {
             // Only a press that starts and ends on the backdrop closes; a drag
             // that began inside the dialog (selecting text) must not.

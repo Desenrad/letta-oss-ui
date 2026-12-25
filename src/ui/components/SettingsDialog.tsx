@@ -1347,9 +1347,13 @@ export function SettingsDialog() {
   return (
     <Dialog.Root open={open} onOpenChange={setSettingsOpen} modal={false}>
       <Dialog.Portal>
-        <Dialog.Overlay
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xl"
-          style={{ backdropFilter: "blur(18px) saturate(120%)", WebkitBackdropFilter: "blur(18px) saturate(120%)" }}
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[80] bg-black/40"
+          style={{ backdropFilter: "blur(17px) saturate(120%)", WebkitBackdropFilter: "blur(17px) saturate(120%)" }}
+          onClick={() => {
+            if (document.documentElement.dataset.tourActive !== "1") setSettingsOpen(false);
+          }}
         />
         <Dialog.Content
           aria-describedby={undefined}

@@ -191,6 +191,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - WASD flies camera only while holding left mouse; pivot locked 22 units ahead of camera regardless of zoom.
 - Slow sparse particle dots along hierarchy; reduced glow; hovered label white/bold vs faded neighbors; larger map modal.
 
+### 3D map tuning: zoom feel, particles, buckets, styles, perf; overlays blur
+- WASD strafe corrected (A left, D right) and still only active with left mouse held; custom smooth wheel zoom: fast when far, slows near nearest dot with a floor to avoid getting stuck.
+- Spline dots increased to up to 64, fade out starting at 80% toward destination; connection lines much less visible; memory dots colored by dynamic bucket; hover labels lazily created for performance; map no longer re-inits when selecting another file (onOpenRef).
+- Bucket layout fixed: skills stays one bucket, small folders stay whole, large folders split by subfolder; ring radii account for disk sizes to stop overlapping blobs. Map style dropdown offers Solar orbits (flat), 3D sphere shells, Folder clusters.
+- Memory sidebar toolbar compacted. Settings uses custom dark blurred overlay; FileViewer/MemoryMap/ModelPicker blur reduced ~30% to 17px.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
