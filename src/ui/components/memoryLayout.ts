@@ -225,7 +225,9 @@ export function layoutMemory(
   files: MemoryFile[],
   explicitEdges: MemoryEdge[] = memoryEdges(files),
   style: MemoryLayoutStyle = "orbital",
+  orbScale = 1,
 ): MemoryLayout {
+  const radiusScale = Math.max(0.45, Math.min(2.2, Number.isFinite(orbScale) ? orbScale : 1));
   const relevant = classifyRelevance(files, explicitEdges);
 
   // Center: persona if there is one, otherwise the root memory index.
@@ -264,8 +266,8 @@ export function layoutMemory(
   const hubPositions = new Map<string, Vec3>();
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   orderedFolders.forEach((folder, index) => {
-    const extra = Math.floor(index / 5) * 10;
-    const radius = baseShell(folder) + extra;
+    const extra = Math.floor(index / 5) * 10 * radiusScale;
+    const radius = (baseShell(folder) + extra) * Math.sqrt(radiusScale);
     const angle = index * goldenAngle;
     // Flat orbital plane (XZ): a solar-system disk with persona at the center.
     hubPositions.set(folder, {
@@ -282,9 +284,10 @@ export function layoutMemory(
   const nodesByPath = new Map<string, LaidOutNode>();
 
   const pushNode = (node: LaidOutNode) => {
-    nodesByPath.set(node.path, node);
-    positions.set(node.path, node.position);
-    radii.set(node.path, node.radius);
+    const scaled = { ...node, radius: node.radius * radiusScale };
+    nodesByPath.set(scaled.path, scaled);
+    positions.set(scaled.path, scaled.position);
+    radii.set(scaled.path, scaled.radius);
   };
 
   // Persona at the center.
@@ -358,12 +361,12 @@ export function layoutMemory(
   });
   const bucketCenter = new Map<string, Vec3>();
   const ringCursor = new Map<string, number>();
-  const diskSpacing = 2.0;
+  const diskSpacing = 2.0 * radiusScale;
   bucketKeys.forEach((key, index) => {
     const top = memoryBucketTop(`${key}/_`);
     const members = bucketFiles.get(key) ?? [];
     const diskRadius = members.length <= 1 ? 2.4 : diskSpacing * Math.sqrt(members.length - 1) + 1.4;
-    const cursor = ringCursor.get(top) ?? baseShell(top);
+    const cursor = ringCursor.get(top) ?? baseShell(top) * Math.sqrt(radiusScale);
     const radius = cursor + diskRadius;
     ringCursor.set(top, radius + diskRadius + 5);
     const angle = index * goldenAngle + shellRank(top) * 0.55;

@@ -10,6 +10,8 @@ export type MapAppearance = {
   labelColor: string;
   labelOpacity: number;
   orbOpacity: number;
+  orbScale: number;
+  orbGlow: number;
   auraOpacity: number;
   blackHoleOpacity: number;
   starOpacity: number;
@@ -24,6 +26,8 @@ export const DEFAULT_MAP_APPEARANCE: MapAppearance = {
   labelColor: "",
   labelOpacity: 1,
   orbOpacity: 1,
+  orbScale: 1,
+  orbGlow: 1,
   auraOpacity: 1,
   blackHoleOpacity: 1,
   starOpacity: 0.28,
@@ -107,6 +111,7 @@ export function MemoryMap3D({
   const editingRef = useRef(editing);
   const savedOffsetsRef = useRef(savedOffsets);
   const onOffsetsChangeRef = useRef(onOffsetsChange);
+  const orbScale = Math.max(0.45, Math.min(2.2, Number.isFinite(appearance.orbScale) ? appearance.orbScale : 1));
   const beginDragRef = useRef<(key: string, event: PointerEvent) => void>(() => undefined);
   const cameraRestoreRef = useRef<{ p: [number, number, number]; q: [number, number, number, number] } | null>(null);
   useEffect(() => {
@@ -131,7 +136,7 @@ export function MemoryMap3D({
     let frame = 0;
     let cleanup: (() => void) | undefined;
 
-    const layout = layoutMemory(files, undefined, layoutStyle);
+    const layout = layoutMemory(files, undefined, layoutStyle, orbScale);
     // Apply saved bucket moves (relative to default layout) before building geometry.
     const initialOffsets = savedOffsetsRef.current ?? {};
     for (const bucket of layout.buckets) {
@@ -227,7 +232,7 @@ export function MemoryMap3D({
         return color;
       };
       const glowMap = glowTexture(THREE);
-      const glowMaterials: import("three").SpriteMaterial[] = [];
+      const glowMaterials: Array<{ material: import("three").SpriteMaterial; base: number }> = [];
 
       const addGlow = (position: import("three").Vector3, radius: number, color: string, opacity: number) => {
         const material = new THREE.SpriteMaterial({
@@ -242,7 +247,7 @@ export function MemoryMap3D({
         sprite.position.copy(position);
         sprite.scale.setScalar(radius * 4.8);
         scene.add(sprite);
-        glowMaterials.push(material);
+        glowMaterials.push({ material, base: opacity });
       };
 
       // One InstancedMesh with a fresnel rim shader replaces one Mesh per node:
@@ -282,6 +287,7 @@ export function MemoryMap3D({
           uShowOrphans: { value: 1 },
           uHoverIndex: { value: -1 },
           uOpacity: { value: 1 },
+          uGlow: { value: 1 },
           uRim: { value: new THREE.Color(accent) },
           uFogColor: { value: new THREE.Color(token("--color-surface", "#0b1016")) },
           uFogNear: { value: framing * 1.05 },
@@ -326,6 +332,7 @@ export function MemoryMap3D({
           uniform float uTime;
           uniform float uIridescence;
           uniform float uOpacity;
+          uniform float uGlow;
           varying vec3 vNormalW;
           varying vec3 vViewDir;
           varying vec3 vColor;
@@ -345,7 +352,7 @@ export function MemoryMap3D({
             float hue = sin(ndv * 6.2831 + uTime * 0.22 + vPhase * 0.65) * 0.5 + 0.5;
             vec3 iri = vec3(hue, sin(hue * 6.2831 + 2.094) * 0.5 + 0.5, sin(hue * 6.2831 + 4.188) * 0.5 + 0.5);
             rimColor = mix(rimColor, iri, uIridescence * 0.42);
-            float rim = fresnel * (1.15 + vHover * 0.95) * pulse * (1.0 + vBoost * 1.35);
+            float rim = fresnel * (1.15 + vHover * 0.95) * pulse * (1.0 + vBoost * 1.35) * uGlow;
             vec3 col = base * (1.0 + vBoost * 0.45) + rimColor * rim + vColor * vBoost * 0.12;
             col = mix(col, uFogColor, vFog * 0.62);
             gl_FragColor = vec4(col, uOpacity);
@@ -392,7 +399,8 @@ export function MemoryMap3D({
         const color = node.kind === "persona" ? new THREE.Color(accent) : bucketColor(node.path);
         auraPositions.push(position.x, position.y, position.z);
         auraColors.push(color.r, color.g, color.b);
-        auraSizes.push(node.kind === "persona" ? 2.6 : node.kind === "folder" ? 1.7 : 0.95 + node.weight * 1.7);
+        const systemBoost = node.bucket === "system" || bucketOf(node.path) === "system" ? 0.5 : 0;
+        auraSizes.push(node.radius * (node.kind === "persona" ? 4.2 : node.kind === "folder" ? 3.6 : 3.5) + systemBoost);
       }
       const auraGeometry = new THREE.BufferGeometry();
       auraGeometry.setAttribute("position", new THREE.Float32BufferAttribute(auraPositions, 3));
@@ -422,14 +430,17 @@ export function MemoryMap3D({
             vec2 p = gl_PointCoord - 0.5;
             float d = length(p) * 2.0;
             if (d > 1.0) discard;
-            float core = smoothstep(0.55, 0.0, d);
-            float ring = exp(-pow((d - 0.5) / 0.1, 2.0));
-            float alpha = (core * 0.45 + ring * 0.55) * smoothstep(1.0, 0.72, d);
-            gl_FragColor = vec4(vColor * (0.7 + core * 0.5) + vec3(ring * 0.18), alpha * 0.58 * uOpacity);
+            // Inner glow from the orb's center (no ring/halo): brightest at d=0.
+            float core = pow(max(0.0, 1.0 - d), 2.2);
+            float hot = smoothstep(0.5, 0.0, d);
+            float alpha = (core * 0.55 + hot * 0.45) * uOpacity;
+            gl_FragColor = vec4(vColor * (0.78 + hot * 0.55), alpha * 0.8);
           }
         `,
       });
+      auraMaterial.depthTest = false;
       const auraPoints = new THREE.Points(auraGeometry, auraMaterial);
+      auraPoints.renderOrder = 5;
       scene.add(auraPoints);
 
       // Edges: folder tree lines are quiet; file-to-file references glow accent.
@@ -546,7 +557,8 @@ export function MemoryMap3D({
       const shadowGeometry = new THREE.CircleGeometry(diskInner * 1.02, 96);
       const shadowMaterial = new THREE.ShaderMaterial({
         transparent: true,
-        depthWrite: false,
+        depthWrite: true,
+        side: THREE.DoubleSide,
         uniforms: { uRadius: { value: diskInner * 1.02 } },
         vertexShader: `
           varying vec2 vPos;
@@ -562,6 +574,7 @@ export function MemoryMap3D({
             float d = length(vPos) / uRadius;
             // Soft black hole shadow: solid core, heavy fade to transparent at the edge.
             float alpha = smoothstep(1.0, 0.58, d) * 0.9;
+            if (alpha < 0.01) discard;
             gl_FragColor = vec4(0.0, 0.0, 0.0, alpha);
           }
         `,
@@ -625,29 +638,76 @@ export function MemoryMap3D({
       const accretionDisk = new THREE.Mesh(diskGeometry, diskMaterial);
       accretionDisk.rotation.x = -Math.PI / 2;
       accretionDisk.position.y = -8;
-      accretionDisk.renderOrder = -12;
+      accretionDisk.renderOrder = 11;
       scene.add(accretionDisk);
 
+      // 2x starfield with varied size/brightness and occasional twinkle.
+      const STAR_COUNT = 480;
       const starPositions: number[] = [];
-      for (let i = 0; i < 240; i += 1) {
+      const starSizes: number[] = [];
+      const starPhases: number[] = [];
+      const starSpeeds: number[] = [];
+      const starTints: number[] = [];
+      for (let i = 0; i < STAR_COUNT; i += 1) {
         const azimuth = i * 2.399963;
         const elevation = Math.asin(((i * 37) % 200) / 100 - 1);
-        const radius = framing * (3.4 + ((i * 17) % 100) / 120);
+        const radius = framing * (3.0 + ((i * 17) % 100) / 130);
         starPositions.push(
           Math.cos(azimuth) * Math.cos(elevation) * radius,
           Math.sin(elevation) * radius,
           Math.sin(azimuth) * Math.cos(elevation) * radius,
         );
+        starSizes.push(0.32 + ((i * 29) % 100) / 100 * 1.15);
+        starPhases.push((i * 0.618033) % 1);
+        starSpeeds.push(0.35 + ((i * 13) % 100) / 100 * 1.8);
+        starTints.push(0.62 + ((i * 31) % 100) / 100 * 0.38);
       }
       const starGeometry = new THREE.BufferGeometry();
       starGeometry.setAttribute("position", new THREE.Float32BufferAttribute(starPositions, 3));
-      const starMaterial = new THREE.PointsMaterial({
-        color: new THREE.Color(ink),
-        size: 0.5,
+      starGeometry.setAttribute("aSize", new THREE.Float32BufferAttribute(starSizes, 1));
+      starGeometry.setAttribute("aPhase", new THREE.Float32BufferAttribute(starPhases, 1));
+      starGeometry.setAttribute("aSpeed", new THREE.Float32BufferAttribute(starSpeeds, 1));
+      starGeometry.setAttribute("aTint", new THREE.Float32BufferAttribute(starTints, 1));
+      const starMaterial = new THREE.ShaderMaterial({
         transparent: true,
-        opacity: 0.28,
         depthWrite: false,
-        sizeAttenuation: true,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uOpacity: { value: 0.28 },
+          uColor: { value: new THREE.Color(ink) },
+        },
+        vertexShader: `
+          attribute float aSize;
+          attribute float aPhase;
+          attribute float aSpeed;
+          attribute float aTint;
+          uniform float uTime;
+          varying float vTint;
+          varying float vFlicker;
+          void main() {
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            float twinkle = 0.72 + 0.28 * sin(uTime * aSpeed + aPhase * 6.2831);
+            float spark = pow(max(0.0, sin(uTime * (aSpeed * 0.6) + aPhase * 13.0)), 12.0) * 0.5;
+            vFlicker = clamp(twinkle + spark, 0.22, 1.4);
+            vTint = aTint;
+            gl_PointSize = aSize * (230.0 / max(1.0, -mv.z)) * (0.8 + 0.4 * vFlicker);
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          uniform float uOpacity;
+          uniform vec3 uColor;
+          varying float vTint;
+          varying float vFlicker;
+          void main() {
+            vec2 p = gl_PointCoord - 0.5;
+            float d = length(p) * 2.0;
+            if (d > 1.0) discard;
+            float core = pow(max(0.0, 1.0 - d), 1.8);
+            gl_FragColor = vec4(uColor * vTint * (0.75 + vFlicker * 0.25), core * uOpacity * vFlicker);
+          }
+        `,
       });
       const starPoints = new THREE.Points(starGeometry, starMaterial);
       starPoints.renderOrder = -30;
@@ -887,9 +947,12 @@ export function MemoryMap3D({
         orbMaterial.uniforms.uHoverIndex.value = nodeIndexByPath.get(hoverRef.current ?? "") ?? -1;
         orbMaterial.uniforms.uIridescence.value = orbThemeRef.current === "iridescent" ? 1 : 0;
         orbMaterial.uniforms.uOpacity.value = app.orbOpacity;
+        orbMaterial.uniforms.uGlow.value = app.orbGlow;
         auraMaterial.uniforms.uOpacity.value = app.auraOpacity;
+        for (const entry of glowMaterials) entry.material.opacity = entry.base * app.orbGlow;
         diskMaterial.uniforms.uOpacity.value = app.blackHoleOpacity;
-        starMaterial.opacity = app.starOpacity;
+        starMaterial.uniforms.uOpacity.value = app.starOpacity;
+        starMaterial.uniforms.uTime.value = nowMs / 1000;
         particleMaterial.color.set(app.dotColor);
         particleMaterial.opacity = app.dotOpacity;
         const applySplineStyle = (
@@ -1126,7 +1189,7 @@ export function MemoryMap3D({
         for (const bucketLabel of bucketLabelElements.values()) bucketLabel.remove();
         scene.remove(orbMesh);
         orbMaterial.dispose();
-        for (const material of glowMaterials) material.dispose();
+        for (const entry of glowMaterials) entry.material.dispose();
         glowMap.dispose();
         renderer.dispose();
         renderer.forceContextLoss();
@@ -1139,7 +1202,7 @@ export function MemoryMap3D({
       disposed = true;
       cleanup?.();
     };
-  }, [files, layoutStyle, offsetsVersion]);
+  }, [files, layoutStyle, offsetsVersion, orbScale]);
 
   return (
     <div className="relative h-full w-full">

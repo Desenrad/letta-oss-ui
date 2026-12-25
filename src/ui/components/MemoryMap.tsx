@@ -181,71 +181,13 @@ export function MemoryMap({
         </div>
       </div>
 
-      {showColors ? (
-        <div className="grid shrink-0 gap-2 border-b border-border bg-surface-secondary/60 px-3 py-2.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
-          <label className="grid gap-1">
-            <span className="font-medium text-ink-700">Bucket palette</span>
-            <select
-              value={appearance.palette}
-              onChange={(event) => setLook({ palette: event.target.value as MapAppearance["palette"] })}
-              className="field h-7 py-0 text-xs"
-            >
-              <option value="cosmic">Cosmic (teal/blue/purple)</option>
-              <option value="solar">Solar (gold/orange/red)</option>
-              <option value="ocean">Ocean (blue/cyan)</option>
-              <option value="neon">Neon (magenta/violet/cyan)</option>
-              <option value="mono">Mono (silver/white)</option>
-            </select>
-          </label>
-          <label className="grid gap-1">
-            <span className="font-medium text-ink-700">Spline lines</span>
-            <div className="flex items-center gap-2">
-              <input type="color" value={appearance.splineColor} onChange={(event) => setLook({ splineColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" />
-              <input type="range" min={0} max={100} value={percent(appearance.splineOpacity)} onChange={(event) => setLook({ splineOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
-              <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance.splineOpacity)}%</span>
-            </div>
-          </label>
-          <label className="grid gap-1">
-            <span className="font-medium text-ink-700">Spline dots</span>
-            <div className="flex items-center gap-2">
-              <input type="color" value={appearance.dotColor} onChange={(event) => setLook({ dotColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" />
-              <input type="range" min={0} max={100} value={percent(appearance.dotOpacity)} onChange={(event) => setLook({ dotOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
-              <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance.dotOpacity)}%</span>
-            </div>
-          </label>
-          <label className="grid gap-1">
-            <span className="font-medium text-ink-700">Group labels</span>
-            <div className="flex items-center gap-2">
-              <input type="color" value={appearance.labelColor || "#63e6d6"} onChange={(event) => setLook({ labelColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" title="Custom group-label color" />
-              <button type="button" className="chip h-7" onClick={() => setLook({ labelColor: "" })} title="Match that bucket's dot color">Match</button>
-              <input type="range" min={0} max={100} value={percent(appearance.labelOpacity)} onChange={(event) => setLook({ labelOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
-              <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance.labelOpacity)}%</span>
-            </div>
-          </label>
-          {([
-            ["orbOpacity", "Orbs"],
-            ["auraOpacity", "Aura"],
-            ["blackHoleOpacity", "Black hole"],
-            ["starOpacity", "Stars"],
-          ] as const).map(([key, label]) => (
-            <label key={key} className="grid gap-1">
-              <span className="font-medium text-ink-700">{label}</span>
-              <div className="flex items-center gap-2">
-                <input type="range" min={0} max={100} value={percent(appearance[key])} onChange={(event) => setLook({ [key]: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
-                <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance[key])}%</span>
-              </div>
-            </label>
-          ))}
-        </div>
-      ) : null}
-
       {editing ? (
         <div className="shrink-0 border-b border-border bg-surface-secondary/40 px-3 py-1.5 text-[11px] text-muted">
           Drag bucket names on the plane to move their groups. Memory files follow with jelly motion while you drag. Positions save automatically; Reset restores defaults.
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1">
         <MemoryMap3D
           files={files}
           onOpen={onOpen}
@@ -262,6 +204,90 @@ export function MemoryMap({
           }}
           onStats={setStats}
         />
+        {showColors ? (
+          <div className="absolute bottom-3 right-3 top-3 z-20 w-[300px] overflow-y-auto bg-transparent px-1 py-1 text-xs [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]">
+            <div className="grid gap-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-700">Map appearance</span>
+                <button type="button" className="text-[11px] text-muted hover:text-ink-900" onClick={() => setShowColors(false)}>
+                  Close
+                </button>
+              </div>
+              <label className="grid gap-1">
+                <span className="text-[11px] font-medium text-ink-700">Bucket palette</span>
+                <select
+                  value={appearance.palette}
+                  onChange={(event) => setLook({ palette: event.target.value as MapAppearance["palette"] })}
+                  className="field h-7 py-0 text-xs"
+                >
+                  <option value="cosmic">Cosmic</option>
+                  <option value="solar">Solar</option>
+                  <option value="ocean">Ocean</option>
+                  <option value="neon">Neon</option>
+                  <option value="mono">Mono</option>
+                </select>
+              </label>
+              <div className="grid gap-2">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Orbs</div>
+                <label className="grid gap-1">
+                  <span className="flex justify-between text-[11px] text-muted"><span>Orb size</span><span className="tabular-nums">{percent(appearance.orbScale)}%</span></span>
+                  <input type="range" min={45} max={220} value={percent(appearance.orbScale)} onChange={(event) => setLook({ orbScale: Number(event.target.value) / 100 })} className="w-full accent-[var(--color-accent)]" />
+                </label>
+                <label className="grid gap-1">
+                  <span className="flex justify-between text-[11px] text-muted"><span>Outer glow</span><span className="tabular-nums">{percent(appearance.orbGlow)}%</span></span>
+                  <input type="range" min={0} max={200} value={percent(appearance.orbGlow)} onChange={(event) => setLook({ orbGlow: Number(event.target.value) / 100 })} className="w-full accent-[var(--color-accent)]" />
+                </label>
+                <label className="grid gap-1" title="Soft inner glow from the center of every orb; visible even when orbs are fully opaque.">
+                  <span className="flex justify-between text-[11px] text-muted"><span>Inner glow (aura)</span><span className="tabular-nums">{percent(appearance.auraOpacity)}%</span></span>
+                  <input type="range" min={0} max={100} value={percent(appearance.auraOpacity)} onChange={(event) => setLook({ auraOpacity: Number(event.target.value) / 100 })} className="w-full accent-[var(--color-accent)]" />
+                </label>
+                <label className="grid gap-1">
+                  <span className="flex justify-between text-[11px] text-muted"><span>Orb opacity</span><span className="tabular-nums">{percent(appearance.orbOpacity)}%</span></span>
+                  <input type="range" min={0} max={100} value={percent(appearance.orbOpacity)} onChange={(event) => setLook({ orbOpacity: Number(event.target.value) / 100 })} className="w-full accent-[var(--color-accent)]" />
+                </label>
+              </div>
+              <div className="grid gap-2">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Lines and dots</div>
+                <label className="grid gap-1">
+                  <span className="text-[11px] text-muted">Spline color</span>
+                  <div className="flex items-center gap-2">
+                    <input type="color" value={appearance.splineColor} onChange={(event) => setLook({ splineColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" />
+                    <input type="range" min={0} max={100} value={percent(appearance.splineOpacity)} onChange={(event) => setLook({ splineOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+                    <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance.splineOpacity)}%</span>
+                  </div>
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-[11px] text-muted">Spline dots</span>
+                  <div className="flex items-center gap-2">
+                    <input type="color" value={appearance.dotColor} onChange={(event) => setLook({ dotColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" />
+                    <input type="range" min={0} max={100} value={percent(appearance.dotOpacity)} onChange={(event) => setLook({ dotOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+                    <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance.dotOpacity)}%</span>
+                  </div>
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-[11px] text-muted">Group labels</span>
+                  <div className="flex items-center gap-2">
+                    <input type="color" value={appearance.labelColor || "#63e6d6"} onChange={(event) => setLook({ labelColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" title="Custom group-label color" />
+                    <button type="button" className="chip h-7" onClick={() => setLook({ labelColor: "" })} title="Match each bucket's dot color">Match</button>
+                    <input type="range" min={0} max={100} value={percent(appearance.labelOpacity)} onChange={(event) => setLook({ labelOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+                    <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance.labelOpacity)}%</span>
+                  </div>
+                </label>
+              </div>
+              <div className="grid gap-2">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Space</div>
+                <label className="grid gap-1">
+                  <span className="flex justify-between text-[11px] text-muted"><span>Black hole</span><span className="tabular-nums">{percent(appearance.blackHoleOpacity)}%</span></span>
+                  <input type="range" min={0} max={100} value={percent(appearance.blackHoleOpacity)} onChange={(event) => setLook({ blackHoleOpacity: Number(event.target.value) / 100 })} className="w-full accent-[var(--color-accent)]" />
+                </label>
+                <label className="grid gap-1">
+                  <span className="flex justify-between text-[11px] text-muted"><span>Stars</span><span className="tabular-nums">{percent(appearance.starOpacity)}%</span></span>
+                  <input type="range" min={0} max={100} value={percent(appearance.starOpacity)} onChange={(event) => setLook({ starOpacity: Number(event.target.value) / 100 })} className="w-full accent-[var(--color-accent)]" />
+                </label>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

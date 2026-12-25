@@ -228,6 +228,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - WASD fly now eases in/out over ~0.5s (exponential velocity smoothing) instead of instant start/stop.
 - Black hole shadow fades softly at its edge; accretion disk has pronounced two-harmonic spiral swirl and heavy inner/outer fades; colors retained.
 
+### Map settings right panel, orb size/glow, inner-glow aura, twinkling stars, underside black hole
+- Map appearance panel moved to transparent right-side overlay; Orb size slider auto-adjusts layout radii/spacing/shells; Outer glow slider controls fresnel rim + glow sprites; Inner glow (aura) is a center-origin radial glow always visible over opaque orbs.
+- Starfield doubled to 480 points with varied size/brightness and per-star flicker/twinkle shader. Black hole shadow DoubleSide/depthWrite and accretion disk drawn after orbs so it renders from underneath.
+- Local app remains Windows-focused in practice (VBS launcher/Windows paths/engine managers); Electron/React core is cross-platform but packaging would need portability work.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
