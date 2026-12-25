@@ -262,6 +262,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Center black hole bowl on actual map bounds
 - Bowl/starfield center and radius now computed from node bounds after saved bucket offsets; fixes the blue bowl appearing over/beside the map when buckets were dragged far from origin.
 
+### Fix animated ring hard cutoff
+- Bowl geometry local-centered with mesh positioned at map center so ring rotation spins in place; disabled frustum culling; initial camera and double-click reset now fit/center on map bounds and map radius (desktop + mobile).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

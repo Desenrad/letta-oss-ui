@@ -143,6 +143,10 @@ export function MemoryMap3D({
 
     const layout = layoutMemory(files, undefined, layoutStyle, orbScale);
     // Apply saved bucket moves (relative to default layout) before building geometry.
+    // Filled once the node bounds are known; used by double-click reset closure.
+    let mapCenterX = 0;
+    let mapCenterZ = 0;
+    let resetFraming = 0;
     const initialOffsets = savedOffsetsRef.current ?? {};
     for (const bucket of layout.buckets) {
       const off = initialOffsets[bucket.key];
@@ -569,8 +573,8 @@ export function MemoryMap3D({
         minX = Math.min(minX, entry.position.x); maxX = Math.max(maxX, entry.position.x);
         minZ = Math.min(minZ, entry.position.z); maxZ = Math.max(maxZ, entry.position.z);
       }
-      const mapCenterX = Number.isFinite(minX) ? (minX + maxX) / 2 : 0;
-      const mapCenterZ = Number.isFinite(minZ) ? (minZ + maxZ) / 2 : 0;
+      mapCenterX = Number.isFinite(minX) ? (minX + maxX) / 2 : 0;
+      mapCenterZ = Number.isFinite(minZ) ? (minZ + maxZ) / 2 : 0;
       let mapRadius = 1;
       for (const entry of nodes) mapRadius = Math.max(mapRadius, Math.hypot(entry.position.x - mapCenterX, entry.position.z - mapCenterZ));
       const minNodeY = Math.min(0, ...nodes.map((entry) => entry.position.y - entry.radius));
@@ -589,7 +593,7 @@ export function MemoryMap3D({
           const y = rimY - bowlDepth * (1 - norm * norm);
           for (let si = 0; si <= angularSegments; si += 1) {
             const angle = (si / angularSegments) * Math.PI * 2;
-            positions.push(mapCenterX + Math.cos(angle) * radius, y, mapCenterZ + Math.sin(angle) * radius);
+            positions.push(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
           }
         }
         const stride = angularSegments + 1;
@@ -635,6 +639,8 @@ export function MemoryMap3D({
         `,
       });
       const shadowDisk = new THREE.Mesh(shadowGeometry, shadowMaterial);
+      shadowDisk.position.set(mapCenterX, 0, mapCenterZ);
+      shadowDisk.frustumCulled = false;
       shadowDisk.renderOrder = -18;
       scene.add(shadowDisk);
 
@@ -687,8 +693,17 @@ export function MemoryMap3D({
         `,
       });
       const accretionDisk = new THREE.Mesh(diskGeometry, diskMaterial);
+      accretionDisk.position.set(mapCenterX, 0, mapCenterZ);
+      accretionDisk.frustumCulled = false;
       accretionDisk.renderOrder = -17;
       scene.add(accretionDisk);
+      // Fit the initial view to the map (and its bowl) even when offsets moved it.
+      const fitDistance = mapRadius * 1.75 + 22;
+      resetFraming = fitDistance;
+      if (!cameraRestoreRef.current) {
+        camera.position.set(mapCenterX + fitDistance * 0.72, fitDistance * 0.46, mapCenterZ + fitDistance * 0.72);
+        controls.target.set(mapCenterX, 0, mapCenterZ);
+      }
 
       // 2x starfield with varied size/brightness and occasional twinkle.
       const STAR_COUNT = 480;
@@ -923,8 +938,11 @@ export function MemoryMap3D({
           camera.position.copy(target).add(new THREE.Vector3(0, 2, Math.max(4, framing * 0.18)));
           controls.update();
         } else {
-          controls.target.set(0, 0, 0);
-          camera.position.set(framing * 0.72, framing * 0.46, framing * 0.72);
+          // Reset target/position computed in the bowl block via closure below.
+          const resetTarget = { x: mapCenterX, z: mapCenterZ };
+          const resetF = Math.max(1, resetFraming);
+          controls.target.set(resetTarget.x, 0, resetTarget.z);
+          camera.position.set(resetTarget.x + resetF * 0.72, resetF * 0.46, resetTarget.z + resetF * 0.72);
           controls.update();
         }
       };
