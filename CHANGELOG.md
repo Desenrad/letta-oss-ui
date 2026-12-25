@@ -197,6 +197,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Bucket layout fixed: skills stays one bucket, small folders stay whole, large folders split by subfolder; ring radii account for disk sizes to stop overlapping blobs. Map style dropdown offers Solar orbits (flat), 3D sphere shells, Folder clusters.
 - Memory sidebar toolbar compacted. Settings uses custom dark blurred overlay; FileViewer/MemoryMap/ModelPicker blur reduced ~30% to 17px.
 
+### 3D map: bucket labels, A/D strafe fix, orbs/black hole, height + size variation
+- Camera-facing bucket name labels above each group, colored by top-level folder and fading when the mouse is near; dots colored consistently by top-level folder.
+- Fixed A/D: recenter pivot before controls.update so strafe translates camera instead of curving/panning; A=-right, D=+right; speed 34.
+- Dot size variation increased with content size; shader halo/orb layer; gentle orbital height wave; subtle accretion ring + sparse starfield backdrop; memory view file selection no longer re-inits map (onOpenRef) and lazy labels/physics pass reductions for performance; memory sidebar toolbar compacted.
+- Settings custom blurred overlay; FileViewer/MemoryMap/ModelPicker blur 17px (~30% less).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

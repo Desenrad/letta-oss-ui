@@ -40,6 +40,7 @@ export type MemoryLayout = {
   nodes: LaidOutNode[];
   edges: MemoryEdge[];
   folders: Array<{ folder: string; count: number; position: Vec3 }>;
+  buckets: Array<{ key: string; label: string; count: number; position: Vec3 }>;
   /** Radius of the relevant cluster, for framing the camera. */
   radius: number;
   /** File path at the center (persona.md when present). */
@@ -169,7 +170,7 @@ export function classifyRelevance(files: MemoryFile[], edges: MemoryEdge[]): Set
 function nodeRadius(node: Pick<LaidOutNode, "kind" | "relevant" | "weight">): number {
   if (node.kind === "persona") return 0.95;
   if (node.kind === "folder") return 0.58;
-  return node.relevant ? 0.3 + node.weight * 0.42 : 0.2;
+  return node.relevant ? 0.24 + node.weight * 0.92 : 0.16;
 }
 
 function fileRadius(relevant: boolean, weight: number): number {
@@ -706,5 +707,11 @@ export function layoutMemory(
     ...nodes.filter((node) => node.relevant && node.kind !== "folder").map((node) => Math.hypot(node.position.x, node.position.y, node.position.z)),
   );
 
-  return { nodes, edges: allEdges, folders, radius, center: centerPath };
+  const buckets = bucketKeys.map((key) => ({
+    key,
+    label: key.replace("/", " / "),
+    count: bucketFiles.get(key)?.length ?? 0,
+    position: bucketCenter.get(key) ?? { x: 0, y: 0, z: 0 },
+  }));
+  return { nodes, edges: allEdges, folders, buckets, radius, center: centerPath };
 }

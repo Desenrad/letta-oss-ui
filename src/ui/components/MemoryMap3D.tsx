@@ -104,10 +104,12 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
 
       const sphere = new THREE.SphereGeometry(1, 16, 12);
       const palette = ["#63e6d6", "#7aa7ff", "#c792ea", "#ffd166", "#ff8fab", "#8ce99a", "#ffa94d", "#74c0fc"];
+      // Dots are colored by top-level memory folder (skills/system/notes/reference/
+      // attachments), with a stable palette hash for any other folder a user has.
       const bucketOf = (path: string) => {
-        if (path.startsWith("folder:")) return path.slice(7);
-        const parts = path.split("/");
-        return parts.length > 1 ? parts.slice(0, -1).join("/") : parts[0] ?? "root";
+        const raw = path.startsWith("folder:") ? path.slice(7) : path;
+        const parts = raw.split("/").filter(Boolean);
+        return parts[0] ?? "system";
       };
       const hashString = (value: string) => {
         let hash = 0;
@@ -180,6 +182,52 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         else if (node.kind === "folder") addGlow(mesh.position, radius * 1.5, "#" + bucketColor(node.path).getHexString(), 0.10);
         return { node, mesh };
       });
+
+      // Soft shader halo/orb layer: one draw call for every node, giving dots a
+      // nicer core+ring look without adding per-node sprites.
+      const auraPositions: number[] = [];
+      const auraColors: number[] = [];
+      const auraSizes: number[] = [];
+      for (const { node, mesh } of nodes) {
+        const color = node.kind === "persona" ? new THREE.Color(accent) : bucketColor(node.path);
+        auraPositions.push(mesh.position.x, mesh.position.y, mesh.position.z);
+        auraColors.push(color.r, color.g, color.b);
+        auraSizes.push(node.kind === "persona" ? 2.6 : node.kind === "folder" ? 1.7 : 0.95 + node.weight * 1.7);
+      }
+      const auraGeometry = new THREE.BufferGeometry();
+      auraGeometry.setAttribute("position", new THREE.Float32BufferAttribute(auraPositions, 3));
+      auraGeometry.setAttribute("color", new THREE.Float32BufferAttribute(auraColors, 3));
+      auraGeometry.setAttribute("size", new THREE.Float32BufferAttribute(auraSizes, 1));
+      const auraMaterial = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          attribute float size;
+          attribute vec3 color;
+          varying vec3 vColor;
+          void main() {
+            vColor = color;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            gl_PointSize = size * (270.0 / max(1.0, -mv.z));
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vColor;
+          void main() {
+            vec2 p = gl_PointCoord - 0.5;
+            float d = length(p) * 2.0;
+            if (d > 1.0) discard;
+            float core = smoothstep(0.55, 0.0, d);
+            float ring = exp(-pow((d - 0.5) / 0.1, 2.0));
+            float alpha = (core * 0.45 + ring * 0.55) * smoothstep(1.0, 0.72, d);
+            gl_FragColor = vec4(vColor * (0.7 + core * 0.5) + vec3(ring * 0.18), alpha * 0.58);
+          }
+        `,
+      });
+      const auraPoints = new THREE.Points(auraGeometry, auraMaterial);
+      scene.add(auraPoints);
 
       // Edges: folder tree lines are quiet; file-to-file references glow accent.
       const byPath = new Map(nodes.map((entry) => [entry.node.path, entry.mesh]));
@@ -277,6 +325,76 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         particleGeometry.attributes.position.needsUpdate = true;
         particleGeometry.attributes.color.needsUpdate = true;
       };
+
+      // Subtle black-hole surroundings: a slow accretion ring below/behind the
+      // memory plane plus a sparse starfield. Two extra draw calls, no clutter.
+      const diskInner = Math.max(48, framing * 0.82);
+      const diskOuter = Math.max(80, framing * 1.18);
+      const diskGeometry = new THREE.RingGeometry(diskInner, diskOuter, 180, 1);
+      const diskMaterial = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uColor: { value: new THREE.Color(accent) },
+          uTime: { value: 0 },
+          uInner: { value: diskInner },
+          uOuter: { value: diskOuter },
+        },
+        vertexShader: `
+          varying vec2 vPos;
+          void main() {
+            vPos = position.xy;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uTime;
+          uniform float uInner;
+          uniform float uOuter;
+          varying vec2 vPos;
+          void main() {
+            float r = length(vPos);
+            float t = (r - uInner) / (uOuter - uInner);
+            float edge = smoothstep(0.0, 0.16, t) * smoothstep(1.0, 0.55, t);
+            float ang = atan(vPos.y, vPos.x);
+            float bands = 0.62 + 0.38 * sin(t * 26.0 - uTime * 0.7 + ang * 4.0);
+            float alpha = edge * bands * 0.16;
+            vec3 col = mix(uColor, vec3(0.86, 0.94, 1.0), 0.32);
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+      });
+      const blackHole = new THREE.Mesh(diskGeometry, diskMaterial);
+      blackHole.rotation.x = -Math.PI / 2;
+      blackHole.position.y = -8;
+      scene.add(blackHole);
+
+      const starPositions: number[] = [];
+      for (let i = 0; i < 240; i += 1) {
+        const azimuth = i * 2.399963;
+        const elevation = Math.asin(((i * 37) % 200) / 100 - 1);
+        const radius = framing * (3.4 + ((i * 17) % 100) / 120);
+        starPositions.push(
+          Math.cos(azimuth) * Math.cos(elevation) * radius,
+          Math.sin(elevation) * radius,
+          Math.sin(azimuth) * Math.cos(elevation) * radius,
+        );
+      }
+      const starGeometry = new THREE.BufferGeometry();
+      starGeometry.setAttribute("position", new THREE.Float32BufferAttribute(starPositions, 3));
+      const starMaterial = new THREE.PointsMaterial({
+        color: new THREE.Color(ink),
+        size: 0.5,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+        sizeAttenuation: true,
+      });
+      const starPoints = new THREE.Points(starGeometry, starMaterial);
+      scene.add(starPoints);
 
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
@@ -391,6 +509,20 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         return element;
       };
 
+      const bucketLabelElements = new Map<string, HTMLDivElement>();
+      const bucketLabelFor = (key: string, text: string) => {
+        let element = bucketLabelElements.get(key);
+        if (!element && labelHost) {
+          element = document.createElement("div");
+          element.textContent = text;
+          element.className = "pointer-events-none absolute -translate-x-1/2 -translate-y-full whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.12em]";
+          element.style.textShadow = "0 1px 3px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.85)";
+          labelHost.appendChild(element);
+          bucketLabelElements.set(key, element);
+        }
+        return element;
+      };
+
       const projected = new THREE.Vector3();
       const cameraForward = new THREE.Vector3();
       const lockPivot = () => {
@@ -404,27 +536,33 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         const dt = Math.min(0.1, (nowMs - lastFrame) / 1000);
         lastFrame = nowMs;
         updateParticles(dt);
+        diskMaterial.uniforms.uTime.value = nowMs / 1000;
+        blackHole.rotation.z = nowMs * 0.000018;
         if (Math.abs(zoomVelocity) > 0.01) {
           camera.getWorldDirection(cameraForward);
           camera.position.addScaledVector(cameraForward, zoomVelocity * dt);
           zoomVelocity *= Math.exp(-6 * dt);
         }
         // Hold left mouse + WASD: fly the camera through the memory plane.
+        // Standard FPS mapping: A strafes left (-right), D right (+right).
         if (leftHeld && heldKeys.size > 0) {
           camera.getWorldDirection(cameraForward);
           const right = new THREE.Vector3().crossVectors(cameraForward, camera.up).normalize();
           const move = new THREE.Vector3();
           if (heldKeys.has("w")) move.add(cameraForward);
           if (heldKeys.has("s")) move.sub(cameraForward);
-          if (heldKeys.has("a")) move.add(right);
-          if (heldKeys.has("d")) move.sub(right);
+          if (heldKeys.has("a")) move.sub(right);
+          if (heldKeys.has("d")) move.add(right);
           if (move.lengthSq() > 0) {
-            move.normalize().multiplyScalar(26 * dt);
+            move.normalize().multiplyScalar(34 * dt);
             camera.position.add(move);
           }
         }
+        // Re-center the pivot relative to the translated camera BEFORE controls
+        // update, otherwise OrbitControls rotates toward the old target and A/D
+        // becomes a curved pan instead of a camera strafe.
+        lockPivot();
         controls.update();
-        // Keep the orbit pivot at a set distance from the view regardless of zoom.
         lockPivot();
         const cameraDistance = camera.position.length();
         if (cameraDistance < 3) camera.position.setLength(3);
@@ -472,6 +610,34 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
             ? "0 1px 2px #000, 0 0 4px #000, 0 0 10px rgba(0,0,0,0.95)"
             : "0 1px 2px rgba(0,0,0,0.85)";
         }
+        // Bucket names: always camera-facing HTML labels above each group, fading
+        // out when the mouse is near so file names remain readable.
+        const projectedBucket = new THREE.Vector3();
+        for (const bucket of layout.buckets) {
+          const label = bucketLabelFor(bucket.key, bucket.label);
+          if (!label) continue;
+          projectedBucket.set(bucket.position.x, bucket.position.y + 3.4, bucket.position.z).project(camera);
+          if (projectedBucket.z > 1) {
+            label.style.display = "none";
+            continue;
+          }
+          const bx = ((projectedBucket.x + 1) / 2) * box.width;
+          const by = ((1 - projectedBucket.y) / 2) * box.height;
+          let opacity = 0.95;
+          if (mouse.active) {
+            const dist = Math.hypot(bx - mouse.x, by - mouse.y);
+            if (dist < 155) opacity *= Math.min(1, Math.max(0, (dist - 38) / 112));
+          }
+          if (opacity < 0.02) {
+            label.style.display = "none";
+            continue;
+          }
+          label.style.display = "block";
+          label.style.left = `${bx}px`;
+          label.style.top = `${by}px`;
+          label.style.opacity = opacity.toFixed(2);
+          label.style.color = "#" + bucketColor(bucket.key).getHexString();
+        }
         frame = requestAnimationFrame(render);
       };
       render();
@@ -509,6 +675,16 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         scene.remove(particlePoints);
         particleGeometry.dispose();
         particleMaterial.dispose();
+        scene.remove(auraPoints);
+        auraGeometry.dispose();
+        auraMaterial.dispose();
+        scene.remove(blackHole);
+        diskGeometry.dispose();
+        diskMaterial.dispose();
+        scene.remove(starPoints);
+        starGeometry.dispose();
+        starMaterial.dispose();
+        for (const bucketLabel of bucketLabelElements.values()) bucketLabel.remove();
         for (const material of Object.values(materials)) material.dispose();
         for (const material of bucketMaterials.values()) material.dispose();
         for (const material of glowMaterials) material.dispose();
