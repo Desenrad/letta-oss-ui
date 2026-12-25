@@ -543,13 +543,29 @@ export function MemoryMap3D({
       // no swirl or stacked bands.
       const diskInner = Math.max(46, framing * 0.8);
       const diskOuter = Math.max(78, framing * 1.16);
-      const shadowMaterial = new THREE.MeshBasicMaterial({
-        color: 0x000000,
+      const shadowGeometry = new THREE.CircleGeometry(diskInner * 1.02, 96);
+      const shadowMaterial = new THREE.ShaderMaterial({
         transparent: true,
-        opacity: 0.82,
         depthWrite: false,
+        uniforms: { uRadius: { value: diskInner * 1.02 } },
+        vertexShader: `
+          varying vec2 vPos;
+          void main() {
+            vPos = position.xy;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uRadius;
+          varying vec2 vPos;
+          void main() {
+            float d = length(vPos) / uRadius;
+            // Soft black hole shadow: solid core, heavy fade to transparent at the edge.
+            float alpha = smoothstep(1.0, 0.58, d) * 0.9;
+            gl_FragColor = vec4(0.0, 0.0, 0.0, alpha);
+          }
+        `,
       });
-      const shadowGeometry = new THREE.CircleGeometry(diskInner * 0.94, 96);
       const shadowDisk = new THREE.Mesh(shadowGeometry, shadowMaterial);
       shadowDisk.rotation.x = -Math.PI / 2;
       shadowDisk.position.y = -10;
@@ -586,15 +602,19 @@ export function MemoryMap3D({
           void main() {
             float r = length(vPos);
             float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
-            // Heavy fade at BOTH inner and outer ends; no swirl/stripe term.
-            float fadeIn = smoothstep(0.0, 0.34, t);
-            float fadeOut = smoothstep(1.0, 0.66, t);
-            float profile = pow(fadeIn * fadeOut, 1.35);
+            // Heavy fade at BOTH inner and outer ends so the ring never ends hard.
+            float fadeIn = pow(smoothstep(0.0, 0.42, t), 1.4);
+            float fadeOut = pow(smoothstep(1.0, 0.6, t), 1.7);
+            float profile = fadeIn * fadeOut;
             float ang = atan(vPos.y, vPos.x);
-            // Strong Doppler beaming: one side clearly brighter, slower rotation.
-            float doppler = 0.5 + 0.5 * cos(ang - 0.55 - uTime * 0.012);
-            doppler = 0.22 + 1.25 * doppler * doppler;
-            float alpha = clamp(profile * doppler * 0.95, 0.0, 0.85);
+            // Pronounced swirling spiral arms (two harmonics) instead of static bands.
+            float swirl1 = sin(ang * 3.0 + t * 20.0 - uTime * 0.85);
+            float swirl2 = sin(ang * 5.0 - t * 13.0 + uTime * 0.45);
+            float swirl = 0.62 + 0.24 * swirl1 + 0.16 * swirl2;
+            // Strong Doppler beaming: one side clearly brighter, slow rotation.
+            float doppler = 0.5 + 0.5 * cos(ang - 0.55 - uTime * 0.12);
+            doppler = 0.2 + 1.35 * doppler * doppler;
+            float alpha = clamp(profile * swirl * doppler * 1.05, 0.0, 0.88);
             vec3 warm = vec3(1.0, 0.78, 0.46);
             vec3 cool = mix(uColor, vec3(0.88, 0.95, 1.0), 0.28);
             vec3 col = mix(cool, warm, 0.28 + 0.52 * (1.0 - t));
@@ -731,6 +751,9 @@ export function MemoryMap3D({
       };
 
       let zoomVelocity = 0;
+      const flyVelocity = new THREE.Vector3();
+      const desiredFly = new THREE.Vector3();
+      const flyRight = new THREE.Vector3();
       const onWheel = (event: WheelEvent) => {
         event.preventDefault();
         // Distance to the nearest memory dot: zoom fast when far, slower up
@@ -915,21 +938,23 @@ export function MemoryMap3D({
           camera.position.addScaledVector(cameraForward, zoomVelocity * dt);
           zoomVelocity *= Math.exp(-6 * dt);
         }
-        // Hold left mouse + WASD: fly the camera through the memory plane.
+        // Hold left mouse + WASD: fly with ~0.5s ease-in/ease-out.
         // Standard FPS mapping: A strafes left (-right), D right (+right).
+        camera.getWorldDirection(cameraForward);
+        flyRight.crossVectors(cameraForward, camera.up).normalize();
+        desiredFly.set(0, 0, 0);
         if (leftHeld && heldKeys.size > 0) {
-          camera.getWorldDirection(cameraForward);
-          const right = new THREE.Vector3().crossVectors(cameraForward, camera.up).normalize();
-          const move = new THREE.Vector3();
-          if (heldKeys.has("w")) move.add(cameraForward);
-          if (heldKeys.has("s")) move.sub(cameraForward);
-          if (heldKeys.has("a")) move.sub(right);
-          if (heldKeys.has("d")) move.add(right);
-          if (move.lengthSq() > 0) {
-            move.normalize().multiplyScalar(34 * dt);
-            camera.position.add(move);
-          }
+          if (heldKeys.has("w")) desiredFly.add(cameraForward);
+          if (heldKeys.has("s")) desiredFly.sub(cameraForward);
+          if (heldKeys.has("a")) desiredFly.sub(flyRight);
+          if (heldKeys.has("d")) desiredFly.add(flyRight);
+          if (desiredFly.lengthSq() > 0) desiredFly.normalize().multiplyScalar(34);
         }
+        // Time constant ~0.16s: ~95% of target speed in about 0.48s, then eases
+        // back to rest over the same window when keys/mouse are released.
+        const flyEase = 1 - Math.exp(-dt / 0.16);
+        flyVelocity.lerp(desiredFly, flyEase);
+        if (flyVelocity.lengthSq() > 0.0001) camera.position.addScaledVector(flyVelocity, dt);
         // Re-center the pivot relative to the translated camera BEFORE controls
         // update, otherwise OrbitControls rotates toward the old target and A/D
         // becomes a curved pan instead of a camera strafe.

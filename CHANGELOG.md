@@ -224,6 +224,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Edit button: drag bucket labels on the plane; memory files/orphans follow with jelly springs, positions persist and load with camera preserved; Reset restores default layout.
 - System files/persona glow prominently (warm glow sprites + orb shader boost). Black hole: removed photon ring/white circle and swirl, heavy fades at both disk ends, stronger Doppler. Unreferenced toggle persisted. Map toolbar single 50px row aligned with file header. Colors panel: bucket palettes, spline line/dot color+opacity, group-label color/match+opacity, orbs/aura/black-hole/stars opacity, all persisted.
 
+### Smooth WASD easing + black hole swirl/fade
+- WASD fly now eases in/out over ~0.5s (exponential velocity smoothing) instead of instant start/stop.
+- Black hole shadow fades softly at its edge; accretion disk has pronounced two-harmonic spiral swirl and heavy inner/outer fades; colors retained.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
