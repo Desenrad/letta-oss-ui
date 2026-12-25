@@ -124,10 +124,22 @@ export function ModelPicker({
   useEffect(() => {
     if (!open) return;
     let live = true;
-    window.bridge.getStrataStatus().then((status) => {
-      if (live) setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
-    }).catch(() => undefined);
-    return () => { live = false; };
+    // Poll while open: the startup path can bring Strata up in the background
+    // (ensureStrataEngine), and the chip should flip to running without a click.
+    const poll = () => {
+      window.bridge
+        .getStrataStatus()
+        .then((status) => {
+          if (live) setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
+        })
+        .catch(() => undefined);
+    };
+    poll();
+    const timer = setInterval(poll, 5000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
   }, [open]);
   const [hub, setHub] = useState<HubSearchReport | null>(null);
   const [hubBusy, setHubBusy] = useState(false);

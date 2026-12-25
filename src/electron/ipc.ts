@@ -1,6 +1,5 @@
 import { BrowserWindow, clipboard, dialog, ipcMain } from "electron";
-import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { app } from "electron";import type { AppEvent, AppRequests } from "./types.js";
@@ -34,6 +33,7 @@ import {
 } from "./libs/memory.js";
 import { connectProvider, disconnectProvider, listModels, listProviders } from "./libs/providers.js";
 import { getAppearance, setZoomFactor } from "./libs/appearance.js";
+import { ensureStrata, stopStrata, STRATA_BASE_URL, STRATA_PORT } from "./libs/strata.js";
 import {
   benchmarkModel,
   getFitReport,
@@ -78,20 +78,6 @@ export function broadcast(event: AppEvent): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send("app:event", event);
   }
-}
-
-/** Spawn the Strata terminal hidden through cmd.exe so no console window flashes. */
-function runStrataHidden(args: string[]): boolean {
-  const cmd = process.env.STRATA_CMD || join(process.env.LOCALAPPDATA || "", "Strata", "terminal", "current", "bin", "strata.cmd");
-  if (!existsSync(cmd)) return false;
-  const line = [`"${cmd}"`, ...args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg))].join(" ");
-  const child = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", line], {
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
-  });
-  child.unref();
-  return true;
 }
 
 const handlers: Handlers = {
@@ -233,85 +219,35 @@ const handlers: Handlers = {
     }
   },
   connectStrata: async (): Promise<{ ok: boolean; handle?: string; model?: string; error?: string }> => {
-    const baseUrl = "http://127.0.0.1:8091/v1";
-    const probe = async (): Promise<string[]> => {
-      try {
-        const response = await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(3000) });
-        if (!response.ok) return [];
-        const body = (await response.json()) as { data?: Array<{ id?: string }> };
-        return (body.data ?? []).map((entry) => String(entry.id ?? "")).filter(Boolean);
-      } catch {
-        return [];
-      }
-    };
     try {
-      let models = await probe();
-      if (models.length === 0) {
-        // One-click toggle: launch the tuned Qwen4 Strata preset on :8091 when it is not up.
-        const cmd = process.env.STRATA_CMD || join(process.env.LOCALAPPDATA || "", "Strata", "terminal", "current", "bin", "strata.cmd");
-        if (!existsSync(cmd)) return { ok: false, error: `Strata launcher not found: ${cmd}` };
-        runStrataHidden(["launch", "--preset", "Qwen4-GSQ-IQ3_XXS-128K", "--port", "8091", "--access", "local", "--no-api-key", "--vision", "off", "--no-tui"]);
-        for (let i = 0; i < 90; i += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 2000));
-          models = await probe();
-          if (models.length > 0) break;
-        }
+      // One-click toggle: bring the tuned Qwen4 Strata preset up on :8091 and
+      // point the harness at it through the openai-compatible provider.
+      const result = await ensureStrata();
+      if (!result.ok || !result.model) {
+        return { ok: false, error: result.error ?? `Strata did not answer on ${STRATA_BASE_URL}` };
       }
-      const model = models[0];
-      if (!model) return { ok: false, error: "Strata did not answer on http://127.0.0.1:8091/v1 (check GPU memory / Strata log)" };
-      await connectProvider({ providerId: "openai-compatible", fields: { baseUrl } });
-      return { ok: true, model, handle: `openai-compatible/${model}` };
+      await connectProvider({ providerId: "openai-compatible", fields: { baseUrl: STRATA_BASE_URL } });
+      return { ok: true, model: result.model, handle: `openai-compatible/${result.model}` };
     } catch (error) {
       return { ok: false, error: describeError(error) };
     }
   },
   switchLocalEngine: async (input: { engine: "llama" | "strata" }): Promise<{ ok: boolean; engine: "llama" | "strata"; handle?: string; model?: string; detail?: string; error?: string }> => {
     const engine = input?.engine === "strata" ? "strata" : "llama";
-    const baseUrl = "http://127.0.0.1:8091/v1";
     const settings = getSettings();
-    const probeStrata = async (): Promise<string[]> => {
-      try {
-        const response = await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(3000) });
-        if (!response.ok) return [];
-        const body = (await response.json()) as { data?: Array<{ id?: string }> };
-        return (body.data ?? []).map((entry) => String(entry.id ?? "")).filter(Boolean);
-      } catch {
-        return [];
-      }
-    };
-    const strCmd = process.env.STRATA_CMD || join(process.env.LOCALAPPDATA || "", "Strata", "terminal", "current", "bin", "strata.cmd");
-    const runStrata = (args: string[]) => {
-      runStrataHidden(args);
-    };
-    const stopStrata = async () => {
-      if (!existsSync(strCmd)) return;
-      runStrata(["launch", "--stop"]);
-      for (let i = 0; i < 40; i += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        if ((await probeStrata()).length === 0) return;
-      }
-    };
     try {
       if (engine === "strata") {
         await stopAllLlamaServers();
-        let models = await probeStrata();
-        if (models.length === 0) {
-          if (!existsSync(strCmd)) return { ok: false, engine, error: `Strata launcher not found: ${strCmd}` };
-          runStrata(["launch", "--preset", "Qwen4-GSQ-IQ3_XXS-128K", "--port", "8091", "--access", "local", "--no-api-key", "--vision", "off", "--no-tui"]);
-          for (let i = 0; i < 90; i += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 2000));
-            models = await probeStrata();
-            if (models.length > 0) break;
-          }
+        const result = await ensureStrata();
+        if (!result.ok || !result.model) {
+          return { ok: false, engine, error: result.error ?? `Strata did not answer on :${STRATA_PORT}` };
         }
-        const model = models[0];
-        if (!model) return { ok: false, engine, error: "Strata did not answer on :8091 (check GPU memory / Strata log)" };
-        await connectProvider({ providerId: "openai-compatible", fields: { baseUrl } });
+        await connectProvider({ providerId: "openai-compatible", fields: { baseUrl: STRATA_BASE_URL } });
         updateSettings({
           localEngine: "strata",
           ...(settings.lastModel?.startsWith("llama.cpp/") ? { lastLlamaModel: settings.lastModel } : {}),
         });
-        return { ok: true, engine, handle: `openai-compatible/${model}`, model, detail: "Strata is ready on :8091" };
+        return { ok: true, engine, handle: `openai-compatible/${result.model}`, model: result.model, detail: `Strata is ready on :${STRATA_PORT}` };
       }
       await stopStrata();
       const installed = await listInstalledModels();

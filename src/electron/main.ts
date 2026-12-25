@@ -14,7 +14,9 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { broadcast, registerIpc } from "./ipc.js";
-import { getLoadedModels, listInstalledModels, loadModel, resolveGgufPath, unloadModel } from "./libs/fit.js";
+import { getLoadedModels, listInstalledModels, loadModel, resolveGgufPath, stopAllLlamaServers, unloadModel } from "./libs/fit.js";
+import { connectProvider } from "./libs/providers.js";
+import { ensureStrata, probeStrataModels, STRATA_BASE_URL } from "./libs/strata.js";
 import { getSettings, updateSettings } from "./libs/settings.js";
 import { disconnect, initRuntime, sendMessage, stopTurn, warmupAgent } from "./libs/runtime.js";
 import { visibleUserText } from "./libs/transcript.js";
@@ -159,6 +161,42 @@ function preloadPromptCache(): void {
       console.log(`warmup failed: ${String(error)}`);
       broadcast({ type: "model.preloading", active: false });
     });
+}
+
+/**
+ * The Strata engine is a persisted choice, so a restart has to honour it: when
+ * the engine is Strata but :8091 is down (reboot, crash, first launch), bring
+ * the preset up before the first send instead of failing into a dead endpoint.
+ * Runs in the background so a cold load never delays startup.
+ */
+async function ensureStrataEngine(): Promise<void> {
+  if (getSettings().localEngine !== "strata") return;
+  try {
+    const up = await probeStrataModels();
+    if (up.length === 0) {
+      broadcast({
+        type: "model.preloading",
+        active: true,
+        message: "Starting Strata...",
+        detail: "Loading the Qwen4 preset on :8091; the app is usable now.",
+      });
+      // Strata owns the GPU while it is the engine: a llama-server resident
+      // from an earlier session would otherwise compete for VRAM.
+      await stopAllLlamaServers();
+      const result = await ensureStrata();
+      broadcast({ type: "model.preloading", active: false });
+      if (!result.ok) {
+        console.log(`strata: ${result.error ?? "did not come up"}`);
+        return;
+      }
+    }
+    // The harness addresses Strata models through the openai-compatible
+    // provider; a restart can leave that connection missing, so re-establish it.
+    await connectProvider({ providerId: "openai-compatible", fields: { baseUrl: STRATA_BASE_URL } });
+    broadcast({ type: "models.changed" });
+  } catch (error) {
+    console.log(`strata: startup check failed: ${String(error)}`);
+  }
 }
 
 async function restoreLastModel(): Promise<void> {
@@ -664,6 +702,9 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     // After the window exists, so a cold load (minutes) never delays startup.
     void restoreLastModel();
+    // The Strata engine is a persisted choice; bring it up in the background if
+    // it is not already serving, so chats never point at a dead endpoint.
+    void ensureStrataEngine();
     // Device pairing for the phone portal: watch for requests and show the
     // small approval window when one arrives.
     setInterval(() => void pollPairing(), PAIR_POLL_MS);

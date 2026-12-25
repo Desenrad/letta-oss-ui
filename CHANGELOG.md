@@ -82,6 +82,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Added docs/HANDOFF.md turnover file (current state/in-flight work/open tasks); linked from README/AGENTS and ARCHITECTURE; updated cloud developing-oss-ui skill with Start Here onboarding and architecture guard.
 - Tested hook in temp repo: code-only change blocked; new module auto-synced/staged; clean check passes.
 
+### Shared Strata engine library + startup auto-launch
+- Added src/electron/libs/strata.ts (shared hidden launcher/probe/ensure/stop, port 8091, preset Qwen4-GSQ-IQ3_XXS-128K).
+- main.ts background ensureStrataEngine() for localEngine=strata: stops llama first if needing launch, brings Strata up, reconnects openai-compatible provider, broadcasts models.changed; restoreLastModel skips openai-compatible handles.
+- ipc.ts connectStrata/switchLocalEngine refactored onto the shared lib; ModelPicker polls Strata status every 5s while open. fit.ts left untouched (Strata excluded from loaded-model probe).
+- ARCHITECTURE.md prose + HANDOFF.md updated; module index auto-registered strata.ts. Authored by Dev Local, reviewed/committed by Dev Cloud (Wire m0042/m0043). Pre-existing lint errors in VoiceMic/markdown/tts/SettingsDialog remain out of scope.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
