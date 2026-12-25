@@ -3,6 +3,7 @@ import { EMPTY_CHAT, NEW_CHAT, selectCwd, selectModel, useAppStore } from "../st
 import { formatDuration } from "../lib/format";
 import { copyText } from "../lib/clipboard";
 import type { ChatRow, ChatToolRow } from "../types";
+import { AppearanceBar } from "./AppearanceBar";
 import { ApprovalPanel } from "./ApprovalPanel";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { Composer, FolderMenu } from "./Composer";
@@ -430,7 +431,10 @@ export function ChatView() {
   return (
     <main className="relative flex min-w-0 flex-1 bg-surface">
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-      <header className="app-drag flex h-12 shrink-0 items-center justify-center gap-2 border-b border-border px-6">
+      <header className="app-drag relative flex h-12 shrink-0 items-center justify-center gap-2 border-b border-border px-6">
+        <div className="absolute right-3 top-0 flex h-12 items-center">
+          <AppearanceBar />
+        </div>
         <TriangleLogo running={running} />
         <span className="truncate text-sm font-medium text-ink-700">
           {activeId ? title || "New chat" : "New chat"}

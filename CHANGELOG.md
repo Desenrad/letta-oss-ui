@@ -112,6 +112,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Settings save feedback
 - SettingsDialog Save button now shows Saving..., then Saved check with success background for 2.4s and a "Settings saved." status line, so saving is visibly acknowledged.
 
+### Notes pane fit + formatted default, header controls
+- NotesPane defaults to formatted Preview (async notes load no longer leaves it stuck in raw Edit view), header subtitle shortened; pane is capped below the chat header (height calc(100% - 3rem)) so it matches chat content height.
+- Hardware/zoom/theme AppearanceBar moved from fixed top-right overlay into ChatView's header right side.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

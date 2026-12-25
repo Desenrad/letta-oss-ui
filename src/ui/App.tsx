@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { AgentSettingsDialog } from "./components/AgentSettingsDialog";
-import { AppearanceBar } from "./components/AppearanceBar";
 import { CommandPalette } from "./components/CommandPalette";
 import { ChatView } from "./components/ChatView";
 import { FilePane } from "./components/FilePane";
@@ -91,7 +90,6 @@ export default function App() {
       <SettingsDialog />
       <NewAgentDialog />
       <AgentSettingsDialog />
-      <AppearanceBar />
       <CommandPalette />
       <FileViewer />
       <AudioToast />

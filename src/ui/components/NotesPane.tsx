@@ -23,7 +23,9 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
   // the component is remounted per conversation (key={activeId}), so a plain
   // useState initializer adopts each new saved text without an effect.
   const [draft, setDraft] = useState(text);
-  const [view, setView] = useState<"preview" | "edit">(() => (text.trim() ? "preview" : "edit"));
+  // Default to formatted preview; notes load asynchronously after mount, so
+  // deciding from the initial empty text left the pane stuck in raw Markdown.
+  const [view, setView] = useState<"preview" | "edit">("preview");
   const [lastSaved, setLastSaved] = useState({ conversationId, text });
   if (lastSaved.conversationId !== conversationId || lastSaved.text !== text) {
     setLastSaved({ conversationId, text });
@@ -46,17 +48,17 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
   }, [conversationId, draft, text, loadNotes]);
 
   return (
-    <>
+    <div
+      className="mt-12 flex min-h-0 shrink-0"
+      style={{ width: `${Math.round(width * 100)}%`, height: "calc(100% - 3rem)" }}
+    >
       <SplitHandle value={width} onChange={setWidth} />
-      <section
-        className="flex h-full min-h-0 flex-col border-l border-border bg-surface"
-        style={{ width: `${Math.round(width * 100)}%` }}
-      >
+      <section className="flex h-full min-w-0 min-h-0 flex-1 flex-col border-l border-border bg-surface">
         <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
           <PinIcon className="h-3.5 w-3.5 text-accent" />
           <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Notes</span>
           <span className="min-w-0 flex-1 truncate text-[10px] text-muted-light" title="Projects and unfinished tasks in this chat. One section per project; sent with every turn.">
-            projects &amp; open tasks
+            projects &amp; tasks
           </span>
           <div className="flex items-center rounded-md border border-border bg-surface-secondary p-0.5 text-[10px]">
             <button
@@ -107,6 +109,6 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
           />
         )}
       </section>
-    </>
+    </div>
   );
 }
