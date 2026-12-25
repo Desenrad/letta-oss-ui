@@ -413,6 +413,9 @@ export function ChatView() {
     return { model: chatModel, tps: Math.round(tokens / seconds), live: Boolean(live) };
   }, [chatModel, modelSpeeds, liveModelSpeeds]);
   const memoryDisabled = useAppStore((state) => state.settings?.memoryDisabled ?? false);
+  const providers = useAppStore((state) => state.providers);
+  const noProvider = providers !== null && !providers.some((provider) => provider.connections.length > 0);
+  const openSettings = useAppStore((state) => state.openSettings);
   const saveSettings = useAppStore((state) => state.saveSettings);
   const setNotice = useAppStore((state) => state.setNotice);
   const [copiedId, setCopiedId] = useState(false);
@@ -580,6 +583,19 @@ export function ChatView() {
         </div>
       </header>
 
+      {noProvider ? (
+        <div className="flex shrink-0 items-center gap-2 border-b border-warning/40 bg-warning/10 px-4 py-1.5 text-xs text-ink-800">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />
+          <span className="min-w-0 flex-1 truncate">No model provider is connected - add an API key or local server to chat.</span>
+          <button
+            type="button"
+            onClick={() => openSettings("providers")}
+            className="shrink-0 rounded-md border border-warning/50 px-2 py-0.5 text-[11px] font-medium text-warning hover:bg-warning/15"
+          >
+            Open Providers
+          </button>
+        </div>
+      ) : null}
       <div
         ref={scrollRef}
         onScroll={onScroll}

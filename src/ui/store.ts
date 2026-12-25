@@ -98,6 +98,8 @@ export type FileRef = {
 type AppState = {
   settings: AppSettings | null;
   connection: ConnectionState | null;
+  connectionRecovering: boolean;
+  connectionAttempts: number;
   agents: AgentSummary[];
   agentsLoaded: boolean;
   agentId: string | null;
@@ -560,10 +562,21 @@ function generatedTurnChars(rows: ChatRow[]): number {
   return chars;
 }
 
+let connectionRetryTimer: ReturnType<typeof setTimeout> | undefined;
+let connectionRetryAttempt = 0;
+function clearConnectionRetry(): void {
+  if (connectionRetryTimer !== undefined) {
+    clearTimeout(connectionRetryTimer);
+    connectionRetryTimer = undefined;
+  }
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   settings: null,
   pinned: readPinned(),
   connection: null,
+  connectionRecovering: false,
+  connectionAttempts: 0,
   ...CLEARED,
   drafts: readDrafts(),
   cwdOverrides: {},
@@ -640,17 +653,42 @@ export const useAppStore = create<AppState>((set, get) => ({
     switch (event.type) {
       case "connection": {
         const previous = get().connection;
-        set({ connection: event.state });
-        if (event.state.status === "ready" && previous?.status !== "ready") {
-          void get().refreshAgents();
-        } else if (event.state.status !== "ready" && previous?.status === "ready") {
+        const state = event.state;
+        if (state.status === "ready") {
+          clearConnectionRetry();
+          connectionRetryAttempt = 0;
+          set({ connection: state, connectionRecovering: false, connectionAttempts: 0 });
+          if (previous?.status !== "ready") void get().refreshAgents();
+          break;
+        }
+        const lostAfterReady = previous?.status === "ready";
+        if (lostAfterReady) {
           // Agents and conversations belong to the backend that just went away.
           set(CLEARED);
-          // The UI keeps looking usable after the backend dies, so say it out loud.
-          if (event.state.status === "error") {
-            get().setNotice("Lost the connection to the backend", "error", event.state.error);
+          if (state.status === "error") {
+            get().setNotice("Lost the connection to the backend - retrying automatically", "error", state.error);
           }
         }
+        if (state.status === "error") {
+          const attempt = connectionRetryAttempt;
+          const willRetry = attempt < 3;
+          clearConnectionRetry();
+          if (willRetry) {
+            const delay = [1500, 3500, 7000][attempt] ?? 7000;
+            connectionRetryAttempt = attempt + 1;
+            connectionRetryTimer = setTimeout(() => {
+              connectionRetryTimer = undefined;
+              void Promise.resolve(api.reconnect()).catch(() => undefined);
+            }, delay);
+          }
+          set({
+            connection: state,
+            connectionRecovering: willRetry,
+            connectionAttempts: willRetry ? attempt + 1 : attempt,
+          });
+          break;
+        }
+        set({ connection: state, connectionRecovering: true });
         break;
       }
       case "turn.started":
@@ -1752,7 +1790,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   setMemorySidebarSlot: (memorySidebarSlot) => set({ memorySidebarSlot }),
 
   reconnect: () => {
-    void api.reconnect();
+    clearConnectionRetry();
+    connectionRetryAttempt = 0;
+    set({ connectionRecovering: true, connectionAttempts: 0 });
+    void Promise.resolve(api.reconnect())
+      .catch((error: unknown) => {
+        set({ connectionRecovering: false });
+        get().setNotice("Reconnect failed", "error", error instanceof Error ? error.message : String(error));
+      });
   },
 
   pickCwd: async () => {

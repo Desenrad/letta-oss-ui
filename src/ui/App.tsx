@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AgentSettingsDialog } from "./components/AgentSettingsDialog";
 import { CommandPalette } from "./components/CommandPalette";
+import { ConnectionBanner } from "./components/ConnectionBanner";
 import { ChatView } from "./components/ChatView";
 import { FilePane } from "./components/FilePane";
 import { FileViewer } from "./components/FileViewer";
@@ -88,6 +89,7 @@ export default function App() {
         {view === "memory" ? <MemoryView key={agentId} /> : <ChatView />}
         <FilePane />
       </div>
+      <ConnectionBanner />
       <SettingsDialog />
       <NewAgentDialog />
       <AgentSettingsDialog />

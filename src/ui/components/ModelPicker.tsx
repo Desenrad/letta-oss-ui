@@ -717,6 +717,17 @@ export function ModelPicker({
               </label>
               <button
                 type="button"
+                onClick={() => {
+                  setOpen(false);
+                  openSettings("providers");
+                }}
+                className="chip h-7"
+                title="Connect an API provider or local model server (Settings > Providers)"
+              >
+                Providers
+              </button>
+              <button
+                type="button"
                 onClick={() => setOpen(false)}
                 aria-label="Close"
                 className="ml-auto rounded px-2 py-0.5 text-muted hover:bg-surface-tertiary hover:text-ink-800"

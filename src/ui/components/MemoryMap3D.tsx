@@ -600,7 +600,7 @@ export function MemoryMap3D({
       const shadowGeometry = makeBowlGeometry(0, diskInner * 1.02, 16, 120);
       const shadowMaterial = new THREE.ShaderMaterial({
         transparent: true,
-        depthWrite: true,
+        depthWrite: false,
         side: THREE.DoubleSide,
         uniforms: { uRadius: { value: diskInner * 1.02 } },
         vertexShader: `
@@ -615,14 +615,15 @@ export function MemoryMap3D({
           varying vec2 vPos;
           void main() {
             float d = length(vPos) / uRadius;
-            float alpha = (1.0 - smoothstep(0.58, 1.0, d)) * 0.9;
-            if (alpha < 0.01) discard;
+            float solid = 1.0 - smoothstep(0.46, 1.0, d);
+            float alpha = pow(max(0.0, solid), 1.55) * 0.92;
+            if (alpha < 0.008) discard;
             gl_FragColor = vec4(0.0, 0.0, 0.0, alpha);
           }
         `,
       });
       const shadowDisk = new THREE.Mesh(shadowGeometry, shadowMaterial);
-      shadowDisk.renderOrder = -20;
+      shadowDisk.renderOrder = 11;
       scene.add(shadowDisk);
 
       const diskGeometry = makeBowlGeometry(diskInner, diskOuter, 18, 160);
@@ -673,7 +674,7 @@ export function MemoryMap3D({
         `,
       });
       const accretionDisk = new THREE.Mesh(diskGeometry, diskMaterial);
-      accretionDisk.renderOrder = 11;
+      accretionDisk.renderOrder = 12;
       scene.add(accretionDisk);
 
       // 2x starfield with varied size/brightness and occasional twinkle.

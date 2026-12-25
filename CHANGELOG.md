@@ -243,6 +243,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - LettaRemote AGENT page links OPEN MEMORY MAP to /agent/memory-map, a Three.js 3D map using bundled static/three.module.js: instanced fresnel orbs with desktop palette/glow/opacity/size, inner glow aura, hierarchy lines, spline dots with speed/amount, twinkling stars, bowl black hole with edge fades, bucket labels, orbit/pinch/wheel/tap-to-read file sheet. MemFS metadata via /api/memory, file via /api/memory/file.
 - Bowl edge fades use non-reversed smoothstep. Portal and desktop restarted; verified page/static/API 200 and 621 memory files. Fresh-eyes usability audit logged to memory tasks file.
 
+### Connection recovery, provider discoverability, bowl center/fade, mobile Three core fix
+- Auto-retry connection recovery (3 attempts with backoff) + global banner with live retry status, Retry now, Settings and Copy error diagnostics.
+- Provider discoverability: persistent ChatView provider warning with Open Providers; Cookbook/ModelPicker header Providers shortcut.
+- Bowl shadow now solid dark center to ~46% then heavy edge fade; mobile map fixed by bundling `three.core.js` (Three module imports it), mobile shadow matched.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
