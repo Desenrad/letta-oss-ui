@@ -130,6 +130,13 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### API cost telemetry + Usage settings tab
 - Added usage ledger (`libs/usage.ts`): runtime records provider-reported `totalCostUsd` per turn to userData/usage-ledger.json; Settings > Usage shows month spend, budget input (default $100), 70/85/95/over warnings, projection, per-model costs and billed turns. Local engines cost $0 and are not recorded. Added usage ledger tests.
 
+### Search provider settings, preset descriptions, voice UX/speed, memory reset, dev onboarding
+- Search providers redesigned as expandable per-provider cards with their own settings panels (SearXNG URL/Detect, Brave key, no-key notes for Google/Bing/DDG/Mojeek).
+- Preset descriptions added (v3 migration) and shown in Settings > Presets and composer preset picker.
+- Voice separator `?` labels fixed to ASCII; TTS speed now works on Phonon/Piper/Pocket via ffmpeg atempo (server.py).
+- Disable memory now opens a fresh chat and notifies why earlier context is not carried over.
+- Onboarding shows every launch during development (ALWAYS_SHOW_IN_DEV=true) pending proper interactive tour research (Wire m0053).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

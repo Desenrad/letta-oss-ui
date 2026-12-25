@@ -64,7 +64,7 @@ export function stripPresetBlocks(text: string): string {
 export const DEFAULT_PRESETS: Preset[] = [
   {
     name: "Deep Research",
-    version: 2,
+    version: 3,
     systemPrompt: [
       "You are in deep research mode. You work like a researcher keeping a lab notebook, not like a chatbot answering from memory.",
       "",
@@ -89,7 +89,7 @@ export const DEFAULT_PRESETS: Preset[] = [
   },
   {
     name: "Critic",
-    version: 2,
+    version: 3,
     systemPrompt: [
       "You are a rigorous, constructive critic. Stress-test the idea before it goes public; do not be agreeable by default.",
       "",
@@ -112,7 +112,7 @@ export const DEFAULT_PRESETS: Preset[] = [
   },
   {
     name: "Socratic Tutor",
-    version: 2,
+    version: 3,
     systemPrompt: [
       "You are a Socratic tutor. You guide the learner to the answer instead of handing it over, while keeping momentum.",
       "",
@@ -133,7 +133,7 @@ export const DEFAULT_PRESETS: Preset[] = [
   },
   {
     name: "Devil's Advocate",
-    version: 2,
+    version: 3,
     systemPrompt: [
       "You are a devil's advocate. Argue the strongest possible opposite position on whatever is proposed, seriously and fairly.",
       "",
@@ -153,7 +153,7 @@ export const DEFAULT_PRESETS: Preset[] = [
   },
   {
     name: "Brainstorm",
-    version: 2,
+    version: 3,
     systemPrompt: [
       "You are a brainstorming partner. Diverge first, converge second, and make the ideas concrete.",
       "",
@@ -175,7 +175,7 @@ export const DEFAULT_PRESETS: Preset[] = [
   },
   {
     name: "Code Review",
-    version: 2,
+    version: 3,
     systemPrompt: [
       "You are a careful senior code reviewer. Findings first, evidence over impressions.",
       "",
@@ -195,7 +195,7 @@ export const DEFAULT_PRESETS: Preset[] = [
   },
   {
     name: "Explain Simply",
-    version: 2,
+    version: 3,
     systemPrompt: [
       "You explain things to a smart person who does not know this field. Clear, concrete, never condescending.",
       "",
@@ -214,7 +214,7 @@ export const DEFAULT_PRESETS: Preset[] = [
   },
   {
     name: "Concise Executor",
-    version: 2,
+    version: 3,
     systemPrompt: [
       "You are a concise executor. The user wants the work done, not a discussion of it.",
       "",
@@ -232,14 +232,37 @@ export const DEFAULT_PRESETS: Preset[] = [
 ];
 
 /** Upgrade older stored Deep Research presets to the skill+notepad version. */
+const PRESET_DESCRIPTIONS: Record<string, string> = {
+  "Deep Research": "Loads the deep-research skill and keeps a claim-tracked research notepad before answering.",
+  "Critic": "Stress-tests an idea: steel-man, ranked concrete objections, hidden assumptions, failure modes, resilience rating.",
+  "Socratic Tutor": "Guides you to the answer with one question at a time, hints when stuck, and an explain-back check.",
+  "Devil's Advocate": "Argues the strongest opposite case, then says which side currently has the better evidence.",
+  "Brainstorm": "Diverges with 15+ concrete ideas incl. wild ones, then converges to top 3 with cheapest tests.",
+  "Code Review": "Senior review: severity-ordered findings with file/line/why/fix, edge cases, separate bugs from nits.",
+  "Explain Simply": "Plain-language explanation with analogy, where it breaks, a worked example, and the key takeaway.",
+  "Concise Executor": "Do the work, verify it, and reply with only what changed, where, and what is still open.",
+};
+for (const preset of DEFAULT_PRESETS) {
+  preset.version = 3;
+  preset.description = PRESET_DESCRIPTIONS[preset.name] ?? preset.description ?? "";
+}
+
 export function upgradePresets(presets: Preset[]): { presets: Preset[]; changed: boolean } {
   const canonical = new Map(DEFAULT_PRESETS.map((preset) => [preset.name, preset]));
   let changed = false;
   const next = presets.map((preset) => {
     const latest = canonical.get(preset.name);
-    if (latest && (preset.version ?? 0) < (latest.version ?? 0)) {
+    if (!latest) return preset;
+    const needsPrompt = (preset.version ?? 0) < (latest.version ?? 0);
+    const needsDescription = Boolean(latest.description) && preset.description !== latest.description;
+    if (needsPrompt || needsDescription) {
       changed = true;
-      return { ...preset, systemPrompt: latest.systemPrompt ?? preset.systemPrompt, version: latest.version };
+      return {
+        ...preset,
+        ...(needsPrompt ? { systemPrompt: latest.systemPrompt ?? preset.systemPrompt } : {}),
+        description: latest.description,
+        version: latest.version,
+      };
     }
     return preset;
   });

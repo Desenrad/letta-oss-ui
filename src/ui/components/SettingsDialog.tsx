@@ -85,6 +85,7 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
   const [probing, setProbing] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [searxngNote, setSearxngNote] = useState("");
+  const [openProvider, setOpenProvider] = useState<string | null>("searxng");
   const [probes, setProbes] = useState<
     Array<{ id: string; ok: boolean; ms: number; results: number; detail: string }> | null
   >(null);
@@ -223,8 +224,22 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
           className="mt-1 accent-[var(--color-accent)]"
           checked={memoryOff}
           onChange={(event) => {
-            setMemoryOff(event.target.checked);
-            void saveSettings({ memoryDisabled: event.target.checked });
+            const next = event.target.checked;
+            setMemoryOff(next);
+            void saveSettings({ memoryDisabled: next }).then(() => {
+              const state = useAppStore.getState();
+              if (next) {
+                // Switching memory off starts a fresh chat: earlier conversation
+                // context must not leak into a supposedly plain local chat.
+                state.openChat(null);
+                state.setNotice(
+                  "Memory disabled - started a fresh chat so earlier context is not carried over. This chat runs without memory files, skills, mods or reflection.",
+                  "info",
+                );
+              } else {
+                state.setNotice("Memory enabled - new turns can use memory files and skills again.", "info");
+              }
+            }).catch(() => undefined);
           }}
         />
         <span>
@@ -264,75 +279,123 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
           </select>
         </Field>
         {[
-          { id: "google", label: "Google (web results)", note: "no key; searches in a hidden browser" },
+          {
+            id: "google",
+            label: "Google (web results)",
+            note: "No key needed. Searches in a hidden browser (real Chromium).",
+            detail: "No API key or signup. Results are read from Google's web page in a hidden browser, so they look like normal browsing. Google can show a consent wall or CAPTCHA; enable another provider as a fallback.",
+          },
           {
             id: "searxng",
             label: "SearXNG instance",
-            note: "needs the URL below; enable json under search.formats",
+            note: "Self-hosted metasearch; needs its URL.",
+            detail: "Point at a SearXNG base URL (for example http://127.0.0.1:8080). Its JSON output must be enabled in search.formats. No API key and no quota.",
           },
           {
             id: "brave",
             label: "Brave Search API",
-            note: "key from brave.com/search/api, card required, $5 credit is about 1,000 requests a month",
+            note: "Best quality; needs an API key (card required, $5 credit ~1,000 searches).",
+            detail: "Get a key at brave.com/search/api. Brave has no standalone free plan; every plan needs a card and includes about $5 monthly credit (about 1,000 requests).",
           },
-          { id: "bing", label: "Bing (RSS)", note: "no key needed" },
-          { id: "ddg", label: "DuckDuckGo", note: "no key; searches in a hidden browser, falls back to a fetch" },
-          { id: "mojeek", label: "Mojeek", note: "no key needed" },
-        ].map((provider) => (
-          <label key={provider.id} className="flex items-start gap-3 text-xs">
-            <input
-              type="checkbox"
-              className="mt-0.5 accent-[var(--color-accent)]"
-              checked={providers.includes(provider.id)}
-              onChange={(event) =>
-                setProviders((current) =>
-                  event.target.checked
-                    ? [...current, provider.id]
-                    : current.filter((id) => id !== provider.id),
-                )
-              }
-            />
-            <span>
-              <span className="block text-ink-900">{provider.label}</span>
-              <span className="block text-muted">{provider.note}</span>
-            </span>
-          </label>
-        ))}
-        <Field
-          label="SearXNG URL"
-          hint="A self-hosted instance, e.g. http://127.0.0.1:8080. Run one with `docker run -d -p 127.0.0.1:8080:8080 searxng/searxng` and set `search.formats` to include json."
-        >
-          <div className="flex gap-2">
-            <input
-              value={searxng}
-              onChange={(event) => setSearxng(event.target.value)}
-              placeholder="http://127.0.0.1:8080"
-              className="field min-w-0 flex-1 font-mono"
-            />
-            <button
-              type="button"
-              className="button-secondary shrink-0"
-              disabled={detecting}
-              onClick={detectSearxng}
-            >
-              {detecting ? "Looking..." : "Detect"}
-            </button>
-          </div>
-          {searxngNote && <span className="block text-xs text-muted">{searxngNote}</span>}
-        </Field>
-        <Field
-          label="Brave Search API key"
-          hint="Optional. Create one at brave.com/search/api. $5 of monthly credit covers about 1,000 searches; a card is required to activate a plan."
-        >
-          <input
-            type="password"
-            autoComplete="off"
-            value={braveKey}
-            onChange={(event) => setBraveKey(event.target.value)}
-            placeholder="BSA..."
-            className="field font-mono"
-          />
-        </Field>
+          {
+            id: "bing",
+            label: "Bing (RSS)",
+            note: "No key needed. Parses Bing RSS results.",
+            detail: "No key or signup. Uses Bing's RSS output; can be throttled under heavy use.",
+          },
+          {
+            id: "ddg",
+            label: "DuckDuckGo",
+            note: "No key needed. Hidden browser, fetch fallback.",
+            detail: "No key or signup. Uses a hidden browser and falls back to the HTML endpoint. DuckDuckGo can answer with a CAPTCHA/202 challenge when it suspects automation; keep another provider enabled as backup.",
+          },
+          {
+            id: "mojeek",
+            label: "Mojeek",
+            note: "No key needed. Independent search index.",
+            detail: "No key or signup. Uses Mojeek's public web results; a smaller independent index.",
+          },
+        ].map((provider) => {
+          const enabled = providers.includes(provider.id);
+          const expanded = openProvider === provider.id;
+          return (
+            <div key={provider.id} className="rounded-lg border border-border">
+              <div className="flex items-start gap-3 px-3 py-2">
+                <input
+                  type="checkbox"
+                  className="mt-1 accent-[var(--color-accent)]"
+                  checked={enabled}
+                  aria-label={`Enable ${provider.label}`}
+                  onChange={(event) =>
+                    setProviders((current) =>
+                      event.target.checked
+                        ? [...current, provider.id]
+                        : current.filter((id) => id !== provider.id),
+                    )
+                  }
+                />
+                <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    className="block w-full text-left text-ink-900 hover:text-accent"
+                    onClick={() => setOpenProvider(expanded ? null : provider.id)}
+                    aria-expanded={expanded}
+                  >
+                    {provider.label}
+                  </button>
+                  <span className="block text-xs text-muted">{provider.note}</span>
+                </div>
+                <button
+                  type="button"
+                  className="button-secondary shrink-0"
+                  onClick={() => setOpenProvider(expanded ? null : provider.id)}
+                >
+                  {expanded ? "Hide" : "Settings"}
+                </button>
+              </div>
+              {expanded ? (
+                <div className="grid gap-2 border-t border-border bg-surface-secondary px-3 py-2.5">
+                  <p className="text-xs text-muted">{provider.detail}</p>
+                  {provider.id === "searxng" ? (
+                    <div className="grid gap-1.5">
+                      <span className="text-xs font-medium text-ink-700">SearXNG URL</span>
+                      <div className="flex gap-2">
+                        <input
+                          value={searxng}
+                          onChange={(event) => setSearxng(event.target.value)}
+                          placeholder="http://127.0.0.1:8080"
+                          className="field min-w-0 flex-1 font-mono"
+                        />
+                        <button
+                          type="button"
+                          className="button-secondary shrink-0"
+                          disabled={detecting}
+                          onClick={detectSearxng}
+                        >
+                          {detecting ? "Looking..." : "Detect"}
+                        </button>
+                      </div>
+                      {searxngNote ? <span className="block text-xs text-muted">{searxngNote}</span> : null}
+                    </div>
+                  ) : null}
+                  {provider.id === "brave" ? (
+                    <label className="grid gap-1.5">
+                      <span className="text-xs font-medium text-ink-700">Brave Search API key</span>
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={braveKey}
+                        onChange={(event) => setBraveKey(event.target.value)}
+                        placeholder="BSA..."
+                        className="field font-mono"
+                      />
+                    </label>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
         <p className="text-xs text-muted">
           Google, Bing, DuckDuckGo and Mojeek need no signup at all. Google can serve a consent wall
           and DuckDuckGo a CAPTCHA, which is why several are enabled at once.
@@ -581,6 +644,7 @@ function PresetsPanel({ presets, onSave }: { presets: Preset[]; onSave: (p: Pres
             >
               <div className="min-w-0 flex-1">
                 <span className="block text-xs font-medium text-ink-900">{item.name}</span>
+                {item.description ? (<span className="block text-[11px] text-muted">{item.description}</span>) : null}
                 <span className="block text-[10px] text-muted">
                   {`temp ${item.temperature ?? "-"}, max ${item.maxTokens ?? "-"}${item.systemPrompt ? " · system prompt" : ""}`}
                 </span>
@@ -863,10 +927,10 @@ function VoicePanel() {
   }
 
   const loadedText = data.loading
-    ? `LOADING ? ${data.backend}`
+    ? `LOADING - ${data.backend}`
     : data.loaded
-      ? `LOADED ? ${data.backend}${data.loadedVoice ? " / " + data.loadedVoice : ""}`
-      : `NOT LOADED ? ${data.backend} / ${data.voice}`;
+      ? `LOADED - ${data.backend}${data.loadedVoice ? " / " + data.loadedVoice : ""}`
+      : `NOT LOADED - ${data.backend} / ${data.voice}`;
   const loadedDot = data.loading ? "#f4df56" : data.loaded ? "#6ee7a8" : "#7f8b93";
 
   return (
@@ -876,7 +940,7 @@ function VoicePanel() {
         <span className="font-medium text-ink-800">{loadedText}</span>
         {data.loadedBackends.length > 0 ? (
           <span className="text-muted">
-            ? loaded: {data.loadedBackends.map((item) => item.backend).join(", ")}
+            Loaded: {data.loadedBackends.map((item) => item.backend).join(", ")}
           </span>
         ) : null}
       </div>
@@ -899,13 +963,13 @@ function VoicePanel() {
         </select>
       </Field>
       <Field
-        label="Voice (language ? style)"
+        label="Voice (language - style)"
         hint={selectedVoice ? selectedVoice.language : undefined}
       >
         <select className="field" value={voice} onChange={(event) => setVoice(event.target.value)}>
           {(meta?.voices ?? []).map((item) => (
             <option key={item.name} value={item.name}>
-              {item.name} ? {item.language} ? {item.style}
+              {item.name} - {item.language} - {item.style}
             </option>
           ))}
         </select>
@@ -924,7 +988,7 @@ function VoicePanel() {
           </select>
         </Field>
       ) : null}
-      <Field label="Speed" hint="0.5x to 2.0x. Used by Kokoro and Libra's slow/fast pace; other models ignore it.">
+      <Field label="Speed" hint="0.5x to 2.0x speaking rate. Kokoro and Libra use it natively; Phonon/Piper/Pocket are adjusted with ffmpeg atempo.">
         <input
           type="number"
           min={0.5}

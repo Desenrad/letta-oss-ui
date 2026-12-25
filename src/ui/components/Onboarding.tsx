@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 
 const SEEN_KEY = "oss-ui.onboarded.v1";
+// Development: keep showing the tour every launch until the real walkthrough is built.
+// Flip to false (or remove this override) for first-run-only behavior.
+const ALWAYS_SHOW_IN_DEV = true;
 
 /** First-run tour; also reopenable from Settings via the oss-ui-onboarding event. */
 export function Onboarding() {
   const [open, setOpen] = useState(() => {
+    if (ALWAYS_SHOW_IN_DEV) return true;
     try {
       return localStorage.getItem(SEEN_KEY) !== "1";
     } catch {

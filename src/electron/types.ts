@@ -299,6 +299,8 @@ export type Preset = {
   name: string;
   /** Built-in prompt revision; bootstrap migrates older stored copies. */
   version?: number;
+  /** Short explanation shown in Settings and the composer picker. */
+  description?: string;
   temperature?: number;
   maxTokens?: number;
   systemPrompt?: string;

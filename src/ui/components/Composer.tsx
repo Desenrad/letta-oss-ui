@@ -308,6 +308,7 @@ function PresetPicker({
               >
                 <span className="w-3 shrink-0 text-accent">{on ? <CheckIcon className="h-3 w-3" /> : null}</span>
                 <span className="min-w-0 truncate">{preset.name}</span>
+                {preset.description ? <span className="block text-[10px] text-muted">{preset.description}</span> : null}
               </DropdownMenu.Item>
             );
           })}
