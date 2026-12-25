@@ -565,8 +565,8 @@ export function MemoryMap3D({
       const minNodeY = Math.min(0, ...nodes.map((entry) => entry.position.y - entry.radius));
       const rimY = minNodeY - 7;
       const bowlDepth = Math.max(14, framing * 0.18);
-      const diskInner = Math.max(42, framing * 0.72);
-      const diskOuter = Math.max(78, framing * 1.12);
+      const diskInner = Math.max(63, framing * 1.08);
+      const diskOuter = Math.max(117, framing * 1.68);
       const makeBowlGeometry = (inner: number, outer: number, radialRings: number, angularSegments: number) => {
         const positions: number[] = [];
         const indices: number[] = [];

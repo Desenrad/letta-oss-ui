@@ -248,6 +248,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Provider discoverability: persistent ChatView provider warning with Open Providers; Cookbook/ModelPicker header Providers shortcut.
 - Bowl shadow now solid dark center to ~46% then heavy edge fade; mobile map fixed by bundling `three.core.js` (Three module imports it), mobile shadow matched.
 
+### Portal Strata voice model fix, bowl 1.5x, unreferenced default off, mobile map animate fix
+- Portal `_model_override` passes Strata `openai-compatible/...` handles through, fixing mobile voice "Unknown model ... for provider llama-cpp" after desktop localEngine=strata.
+- Bowl 1.5x larger on desktop and mobile. Fresh-install Show unreferenced default is now off. Mobile 3D map no longer throws "Can't find variable: animate" (animate called inside buildScene).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

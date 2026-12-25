@@ -52,7 +52,7 @@ export function MemoryMap({
     () => allFiles.filter((file) => !/(^|\/)MEMORY\.md$/i.test(file.path)),
     [allFiles],
   );
-  const [showOrphans, setShowOrphans] = useState(() => readStored<boolean>(ORPHANS_KEY, true));
+  const [showOrphans, setShowOrphans] = useState(() => readStored<boolean>(ORPHANS_KEY, false));
   const [layoutStyle, setLayoutStyle] = useState<MemoryLayoutStyle>(() =>
     readStored<MemoryLayoutStyle>("oss-ui.map.style", "orbital", ["orbital", "sphere", "clusters"]),
   );
