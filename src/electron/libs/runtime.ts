@@ -820,6 +820,13 @@ function finishTurn(turn: Turn, error?: string, costUsd?: number): void {
     // Already closed.
   }
   if (turns.get(turn.conversationId) === turn) turns.delete(turn.conversationId);
+  // A closed app-server WebSocket leaves the cached SDK client stale; reconnect
+  // in the background so the next message works instead of requiring an app restart.
+  if (error && /app-server socket closed/i.test(error)) {
+    setTimeout(() => {
+      void reconnect().catch(() => undefined);
+    }, 250);
+  }
   emit({
     type: "turn.finished",
     conversationId: turn.conversationId,
