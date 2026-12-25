@@ -172,22 +172,42 @@ function ThinkingMenu({
 }) {
   const savedLevel = useAppStore((state) => state.settings?.reasoningLevel ?? "");
   const saveSettings = useAppStore((state) => state.saveSettings);
+  const setNotice = useAppStore((state) => state.setNotice);
+  const [applying, setApplying] = useState<string | null>(null);
   // A level is "applied" only when the served model was started with it. The
   // stored value is the request; the model has to be reloaded to honor it.
   const localLevel = savedLevel || null;
   if (!value) return null;
   const base = baseHandle(value);
-  const isLocal = base.startsWith("ollama/") || value.startsWith("ollama/");
+  const localHandle = /^(ollama|llama[.-]?cpp|openai-compatible|lmstudio)\//i;
+  const isLocal = localHandle.test(base) || localHandle.test(value);
   const variants = models.filter((model) => baseHandle(model.handle) === base);
   // Local models ship no per-level variants; they take a reasoning effort instead.
+  // llama.cpp, Ollama and Strata (openai-compatible/) all use the local level menu.
   if (!isLocal && variants.length < 2) return null;
   const localLevels = ["none", "minimal", "low", "medium", "high"];
+  const applyLevel = async (level: string) => {
+    setApplying(level);
+    try {
+      await saveSettings({ reasoningLevel: level });
+      const result = await window.bridge.applyReasoningLevel();
+      if (result.ok) {
+        setNotice(`Thinking ${level} applied - ${result.detail ?? "model reloaded"}`, "done");
+      } else {
+        setNotice("Thinking level saved, but the model reload failed", "error", result.error);
+      }
+    } catch (failure) {
+      setNotice("Could not apply thinking level", "error", failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setApplying(null);
+    }
+  };
 
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="chip" title="Reasoning effort. For local models it is applied when the model loads">
+      <DropdownMenu.Trigger className="chip" title="Reasoning effort. For local llama.cpp/Strata models this saves the level and reloads the model to apply it">
         <span className="truncate">
-          Thinking: {isLocal ? (localLevel ?? "default") : effortLabel(value)}
+          {applying ? `Thinking: reloading ${applying}...` : `Thinking: ${isLocal ? (localLevel ?? "default") : effortLabel(value)}`}
         </span>
         <ChevronDownIcon className="h-3 w-3 shrink-0" />
       </DropdownMenu.Trigger>
@@ -198,7 +218,7 @@ function ThinkingMenu({
                 <DropdownMenu.Item
                   key={level}
                   className={menuItem}
-                  onSelect={() => void saveSettings({ reasoningLevel: level })}
+                  onSelect={() => void applyLevel(level)}
                 >
                   <span className="w-4 shrink-0">
                     {localLevel === level ? <CheckIcon className="h-4 w-4 text-accent" /> : null}

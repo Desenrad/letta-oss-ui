@@ -211,6 +211,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Based on Dev Local m0065 research: replaced layered ripple disk with dark shadow disk + one smooth Doppler-brightened accretion disk (no stacked bands) + single thin photon ring + sparse starfield; renderOrder additive layers behind nodes.
 - Root-level core files group into system shell nearest persona; `REFERENCE /` stripped from nested bucket labels (PROJECTS, RESEARCH, TOPICS...); memoryLayout test updated for system count 3.
 
+### Collapsible thought rail, restored thinking level selector with auto reload, engine tour step
+- Clicking the vertical rail on an expanded Thought collapses it.
+- Thinking level selector restored for llama.cpp / Strata (openai-compatible) / Ollama handles; choosing a level saves it and reloads the active local engine (llama.cpp unload/load; Strata restart with --thinking/--effort flags).
+- Onboarding explains llama.cpp vs Strata clearly (general GGUF + disk cache vs Qwen4-tuned fast-restart pack, parked KV conversation cache, MTP drafts, one GPU at a time), plus More info and feature map update.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

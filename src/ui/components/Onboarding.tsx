@@ -37,6 +37,13 @@ const STEPS: TourStep[] = [
     body: "This chip opens the Cookbook and shows the active model. The Engine toggle switches llama.cpp (:8099) and Strata (:8091); both need the same GPU, so only one runs at a time.",
   },
   {
+    id: "engines",
+    target: '[data-tour="model-picker"]',
+    title: "Two local engines: llama.cpp vs Strata",
+    body: "Both run local models on the same 16 GB GPU, so only one can run at a time. llama.cpp (:8099) is the general GGUF engine: works with many model families and keeps prompt-cache reuse + a disk cache. Strata (:8091) is tuned specifically for Qwen4: a prepared Qwen4 pack with resident/paged experts, parked conversation KV snapshots and MTP drafts, so it boots/restarts and resumes long chats much faster. Switching engines stops the other first.",
+    more: "When to pick which:\n- Strata: best for Qwen4 long-context chats. Faster boot/restart and resume because its conversation cache parks KV snapshots instead of re-prefilling; 128K preset, int8 KV, effort flags off/low/high/xhigh.\n- llama.cpp: best for other GGUF model families. Broad compatibility, --cache-reuse + --cache-disk so prompt prefixes survive restarts; a cold load of a big/high-context model can still take minutes.\n- You cannot run both at once on the 16 GB card; the Engine toggle stops one before starting the other. The footer chip shows STRATA or the served model.\n- Thinking level is an engine start flag; choosing a local thinking level now reloads the active model automatically.",
+  },
+  {
     id: "cookbook",
     target: '[role="dialog"][aria-label="Model cookbook"]',
     title: "Cookbook: choose or load a model",
@@ -77,7 +84,7 @@ const STEPS: TourStep[] = [
 ];
 
 const FEATURE_MAP: Array<[string, string]> = [
-  ["Local engines: llama.cpp + Strata", "Toggle between llama.cpp (:8099, prompt-cache flags) and Strata (:8091, tuned Qwen4 preset with conversation cache) from the Cookbook. One GPU at a time."],
+  ["Local engines: llama.cpp + Strata", "llama.cpp (:8099): general GGUF engine, broad model compatibility + prompt disk cache. Strata (:8091): Qwen4-tuned pack with parked KV conversation snapshots, MTP drafts and fast restarts/resume. One GPU, one engine at a time."],
   ["Memory files + reflection", "Durable agent memory files with cue stubs, sectioned notes, history backups, memory map/timeline views, and background reflection turns that consolidate what was learned."],
   ["Chat notes", "Per-chat projects and next steps, one section per project, sent every turn and safely updated by section."],
   ["Presets (one-shot)", "Deep Research (forces the deep-research skill + notepad), Critic, Socratic Tutor, Devil's Advocate, Brainstorm, Code Review, Explain Simply, Concise Executor - applied to one message then cleared."],

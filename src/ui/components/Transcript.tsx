@@ -299,8 +299,17 @@ function Reasoning({ row, active }: { row: ChatTextRow; active: boolean }) {
         </div>
       ) : null}
       {open ? (
-        <div className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-ink-600">
-          {row.text}
+        <div className="relative mt-1.5">
+          <button
+            type="button"
+            aria-label="Collapse thought"
+            title="Click the vertical line to collapse this thought"
+            onClick={() => setOpen(false)}
+            className="absolute bottom-0 left-0 top-0 w-[3px] cursor-pointer rounded-full bg-border transition-colors hover:bg-accent focus:bg-accent focus:outline-none"
+          />
+          <div className="whitespace-pre-wrap break-words border-l-2 border-transparent pl-3 text-ink-600">
+            {row.text}
+          </div>
         </div>
       ) : null}
     </div>

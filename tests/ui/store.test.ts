@@ -134,6 +134,7 @@ function createBridge() {
     searchBrief: vi.fn(async () => ""),
     researchBrief: vi.fn(async () => ""),
     setReasoningEffort: vi.fn(() => ({ ok: true })),
+    applyReasoningLevel: vi.fn(async () => ({ ok: true })),
     researchStart: vi.fn(() => ({ path: "", notepad: "" })),
     researchSweep: vi.fn(async () => ({
       ok: false,

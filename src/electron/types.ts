@@ -689,6 +689,7 @@ export type AppRequests = {
   researchBrief(question: string, history?: string[]): string;
   /** Set the agent's reasoning effort: none, minimal, low, medium or high. */
   setReasoningEffort(agentId: string, level: string): { ok: boolean; error?: string };
+  applyReasoningLevel(): Promise<{ ok: boolean; detail?: string; error?: string }>;
   /** Pick files from disk and return their paths. */
   pickFiles(): string[];
   /** Read a UTF-8 text file. */

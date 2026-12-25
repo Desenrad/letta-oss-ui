@@ -168,6 +168,31 @@ const handlers: Handlers = {
   findSearxng,
   researchBrief,
   setReasoningEffort,
+  applyReasoningLevel: async (): Promise<{ ok: boolean; detail?: string; error?: string }> => {
+    const settings = getSettings();
+    const level = settings.reasoningLevel || "default";
+    try {
+      if (settings.localEngine === "strata" || settings.lastModel?.startsWith("openai-compatible/")) {
+        await stopStrata();
+        const result = await ensureStrata();
+        if (!result.ok || !result.model) {
+          return { ok: false, error: result.error ?? `Strata did not restart on :${STRATA_PORT}` };
+        }
+        await connectProvider({ providerId: "openai-compatible", fields: { baseUrl: STRATA_BASE_URL } });
+        return { ok: true, detail: `Strata restarted with thinking ${level}` };
+      }
+      const handle = settings.lastModel;
+      if (!handle?.startsWith("llama.cpp/")) {
+        return { ok: true, detail: `Thinking ${level} saved; no local llama.cpp model needs reloading` };
+      }
+      await unloadModel(handle);
+      const loaded = await loadModel(handle, settings.contextWindowLimit);
+      if (!loaded.ok) return { ok: false, error: loaded.detail ?? `Could not reload ${handle}` };
+      return { ok: true, detail: `Reloaded ${loaded.model} with thinking ${level}` };
+    } catch (error) {
+      return { ok: false, error: describeError(error) };
+    }
+  },
   researchStart,
   researchSweep,
   researchRead,

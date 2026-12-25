@@ -54,6 +54,7 @@ const METHODS = [
   "findSearxng",
   "researchBrief",
   "setReasoningEffort",
+  "applyReasoningLevel",
   "researchStart",
   "researchSweep",
   "researchRead",

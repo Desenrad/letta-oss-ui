@@ -9,6 +9,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { getSettings } from "./settings.js";
 
 /** The port Strata serves its OpenAI-compatible API on. */
 export const STRATA_PORT = 8091;
@@ -39,6 +40,17 @@ export function runStrataHidden(args: string[]): boolean {
   return true;
 }
 
+/** Map the UI's thinking level onto Strata's --thinking/--effort flags. */
+function strataReasoningArgs(): string[] {
+  const level = getSettings().reasoningLevel || "";
+  if (!level) return [];
+  if (level === "none") return ["--thinking", "off", "--effort", "off"];
+  if (level === "minimal" || level === "low") return ["--thinking", "on", "--effort", "low"];
+  if (level === "xhigh") return ["--thinking", "on", "--effort", "xhigh"];
+  // medium/high map to Strata's "high"; there is no medium tier.
+  return ["--thinking", "on", "--effort", "high"];
+}
+
 /** Launch the tuned Qwen4 preset on :8091, local access, no API key, no vision, no TUI. */
 export function launchStrataPreset(): boolean {
   return runStrataHidden([
@@ -52,6 +64,7 @@ export function launchStrataPreset(): boolean {
     "--no-api-key",
     "--vision",
     "off",
+    ...strataReasoningArgs(),
     "--no-tui",
   ]);
 }
