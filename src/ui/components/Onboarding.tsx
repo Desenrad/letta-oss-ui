@@ -64,7 +64,7 @@ const STEPS: TourStep[] = [
     id: "memory",
     target: '[data-tour="memory"]',
     title: "Why Letta memory is different",
-    body: "Memory is not just chat history: the agent owns a durable, editable filesystem of facts, projects, skills and cue stubs that persists across chats, restarts and context compaction. The agent updates it deliberately, so it keeps context about you and your projects instead of relearning it every session. It is local unless you use a cloud provider; it is not a magic omniscient profile - it is only as good as the notes the agent keeps.",
+    body: "Letta gives your agent a memory it writes and manages itself, stored as files you can open and read. Core facts stay in the agent's context; the rest is searched only when needed, so it remembers you across chats and restarts without filling the window. It lives on this computer unless you connect a cloud provider, can go stale if not kept tidy, and is not a perfect record or internet search.",
   },
 ];
 
