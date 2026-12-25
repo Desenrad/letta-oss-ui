@@ -55,6 +55,7 @@ const METHODS = [
   "researchBrief",
   "setReasoningEffort",
   "applyReasoningLevel",
+  "saveMapSettings",
   "researchStart",
   "researchSweep",
   "researchRead",

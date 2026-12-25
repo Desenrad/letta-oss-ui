@@ -238,6 +238,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Appearance panel split into Orbs / Spline lines / Spline dots (speed + amount sliders) / Group labels / Space.
 - Link inference: cross-folder inferred links now require strong overlap (0.36) while same-folder links get a bonus; skills files connect directly to persona as well as skills hub.
 
+### Mobile portal 3D memory map + shared desktop map styling
+- Desktop MemoryMap saves its appearance/style/look/bucket offsets/unreferenced setting to userData/map-settings.json via saveMapSettings IPC.
+- LettaRemote AGENT page links OPEN MEMORY MAP to /agent/memory-map, a Three.js 3D map using bundled static/three.module.js: instanced fresnel orbs with desktop palette/glow/opacity/size, inner glow aura, hierarchy lines, spline dots with speed/amount, twinkling stars, bowl black hole with edge fades, bucket labels, orbit/pinch/wheel/tap-to-read file sheet. MemFS metadata via /api/memory, file via /api/memory/file.
+- Bowl edge fades use non-reversed smoothstep. Portal and desktop restarted; verified page/static/API 200 and 621 memory files. Fresh-eyes usability audit logged to memory tasks file.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

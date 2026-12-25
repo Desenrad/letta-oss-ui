@@ -76,6 +76,17 @@ export function MemoryMap({
   useEffect(() => saveStored("oss-ui.map.look", orbTheme), [orbTheme]);
   useEffect(() => saveStored(APPEARANCE_KEY, appearance), [appearance]);
   useEffect(() => saveStored(OFFSETS_KEY, offsets), [offsets]);
+  // Mirror map styling to the shared file so the phone portal's 3D map uses the
+  // same palette, orb look, sizes, opacities, style and bucket positions.
+  useEffect(() => {
+    void window.bridge?.saveMapSettings?.({
+      appearance,
+      layoutStyle,
+      orbTheme,
+      offsets,
+      showOrphans,
+    }).catch(() => undefined);
+  }, [appearance, layoutStyle, orbTheme, offsets, showOrphans]);
 
   if (files.length < 2) {
     return (

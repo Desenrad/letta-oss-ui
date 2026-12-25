@@ -168,6 +168,15 @@ const handlers: Handlers = {
   findSearxng,
   researchBrief,
   setReasoningEffort,
+  saveMapSettings: async (payload: Record<string, unknown>): Promise<boolean> => {
+    try {
+      const target = join(app.getPath("userData"), "map-settings.json");
+      writeFileSync(target, JSON.stringify(payload ?? {}, null, 2), "utf8");
+      return true;
+    } catch {
+      return false;
+    }
+  },
   applyReasoningLevel: async (): Promise<{ ok: boolean; detail?: string; error?: string }> => {
     const settings = getSettings();
     const level = settings.reasoningLevel || "default";
