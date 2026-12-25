@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "../store";
 import { MemoryMap3D } from "./MemoryMap3D";
 import type { MemoryLayoutStyle } from "./memoryLayout";
@@ -8,6 +8,19 @@ import type { MemoryLayoutStyle } from "./memoryLayout";
  * interactive 3D space. The layout math lives in memoryLayout.ts and the
  * drawing in MemoryMap3D.tsx; this file is the button and the modal around them.
  */
+const STYLE_KEY = "oss-ui.map.style";
+const LOOK_KEY = "oss-ui.map.look";
+type OrbTheme = "cosmic" | "iridescent";
+
+function readStored<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
+  try {
+    const stored = window.localStorage.getItem(key) as T | null;
+    return stored && allowed.includes(stored) ? stored : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function MemoryMap({
   onOpen,
   expanded = false,
@@ -24,7 +37,26 @@ export function MemoryMap({
     [allFiles],
   );
   const [showOrphans, setShowOrphans] = useState(true);
-  const [layoutStyle, setLayoutStyle] = useState<MemoryLayoutStyle>("orbital");
+  const [layoutStyle, setLayoutStyle] = useState<MemoryLayoutStyle>(() =>
+    readStored<MemoryLayoutStyle>(STYLE_KEY, "orbital", ["orbital", "sphere", "clusters"]),
+  );
+  const [orbTheme, setOrbTheme] = useState<OrbTheme>(() =>
+    readStored<OrbTheme>(LOOK_KEY, "cosmic", ["cosmic", "iridescent"]),
+  );
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STYLE_KEY, layoutStyle);
+    } catch {
+      // storage unavailable
+    }
+  }, [layoutStyle]);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LOOK_KEY, orbTheme);
+    } catch {
+      // storage unavailable
+    }
+  }, [orbTheme]);
   const [stats, setStats] = useState<{ fps: number; nodes: number } | null>(null);
 
   if (files.length < 2) {
@@ -72,6 +104,18 @@ export function MemoryMap({
               <option value="clusters">Folder clusters (3D)</option>
             </select>
           </label>
+          <label className="inline-flex items-center gap-1.5 text-muted">
+            <span className="whitespace-nowrap">Look</span>
+            <select
+              value={orbTheme}
+              onChange={(event) => setOrbTheme(event.target.value as OrbTheme)}
+              className="field h-7 w-auto min-w-[135px] py-0.5 text-xs"
+              title="Orb shader style; remembered between launches"
+            >
+              <option value="cosmic">Cosmic orbs (fresnel)</option>
+              <option value="iridescent">Iridescent orbs</option>
+            </select>
+          </label>
           {onToggleExpand ? (
             <button
               type="button"
@@ -90,6 +134,7 @@ export function MemoryMap({
           onOpen={onOpen}
           showOrphans={showOrphans}
           layoutStyle={layoutStyle}
+          orbTheme={orbTheme}
           onStats={setStats}
         />
       </div>

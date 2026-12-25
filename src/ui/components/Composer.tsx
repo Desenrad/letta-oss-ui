@@ -188,6 +188,9 @@ function ThinkingMenu({
   const localLevels = ["none", "minimal", "low", "medium", "high"];
   const applyLevel = async (level: string) => {
     setApplying(level);
+    // Tell the user immediately via a notification; the selector itself keeps
+    // showing the chosen level rather than replacing its label with reload text.
+    setNotice(`Reloading model to apply thinking level: ${level}...`, "info", "This can take a moment while the engine restarts.");
     try {
       await saveSettings({ reasoningLevel: level });
       const result = await window.bridge.applyReasoningLevel();
@@ -207,7 +210,7 @@ function ThinkingMenu({
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="chip" title="Reasoning effort. For local llama.cpp/Strata models this saves the level and reloads the model to apply it">
         <span className="truncate">
-          {applying ? `Thinking: reloading ${applying}...` : `Thinking: ${isLocal ? (localLevel ?? "default") : effortLabel(value)}`}
+          Thinking: {isLocal ? (applying ?? localLevel ?? "default") : effortLabel(value)}
         </span>
         <ChevronDownIcon className="h-3 w-3 shrink-0" />
       </DropdownMenu.Trigger>

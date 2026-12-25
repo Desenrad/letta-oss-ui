@@ -7,6 +7,7 @@ type Props = {
   showOrphans: boolean;
   layoutStyle?: MemoryLayoutStyle;
   onStats?: (stats: { fps: number; nodes: number }) => void;
+  orbTheme?: "cosmic" | "iridescent";
 };
 
 /** A theme token as a css color string, read live so every theme carries over. */
@@ -38,7 +39,7 @@ function glowTexture(THREE: typeof import("three")): import("three").CanvasTextu
  * (wikilinks, markdown links, index entries, inferred topic links) add extra
  * lines. Circles are small with additive glow halos and never overlap.
  */
-export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital", onStats }: Props) {
+export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital", onStats, orbTheme = "cosmic" }: Props) {
   const host = useRef<HTMLDivElement | null>(null);
   const labels = useRef<HTMLDivElement | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -46,11 +47,13 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
   const onOpenRef = useRef(onOpen);
   const onStatsRef = useRef(onStats);
   const showOrphansRef = useRef(showOrphans);
+  const orbThemeRef = useRef(orbTheme);
   useEffect(() => {
     onOpenRef.current = onOpen;
     onStatsRef.current = onStats;
     showOrphansRef.current = showOrphans;
-  }, [onOpen, onStats, showOrphans]);
+    orbThemeRef.current = orbTheme;
+  }, [onOpen, onStats, showOrphans, orbTheme]);
 
   useEffect(() => {
     hoverRef.current = hover;
@@ -134,22 +137,6 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         }
         return color;
       };
-      const bucketMaterials = new Map<string, import("three").MeshBasicMaterial>();
-      const materialFor = (path: string) => {
-        const key = bucketOf(path);
-        let material = bucketMaterials.get(key);
-        if (!material) {
-          material = new THREE.MeshBasicMaterial({ color: bucketColor(path) });
-          bucketMaterials.set(key, material);
-        }
-        return material;
-      };
-      const materials = {
-        persona: new THREE.MeshBasicMaterial({ color: new THREE.Color(ink).lerp(new THREE.Color(accent), 0.35) }),
-        relevant: new THREE.MeshBasicMaterial({ color: accent }),
-        orphan: new THREE.MeshBasicMaterial({ color: muted, transparent: true, opacity: 0.35 }),
-        folder: new THREE.MeshBasicMaterial({ color: new THREE.Color(muted).lerp(new THREE.Color(ink), 0.4) }),
-      };
       const glowMap = glowTexture(THREE);
       const glowMaterials: import("three").SpriteMaterial[] = [];
 
@@ -169,36 +156,129 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         glowMaterials.push(material);
       };
 
-      const nodes = visible.map((node) => {
-        const material =
+      // One InstancedMesh with a fresnel rim shader replaces one Mesh per node:
+      // 600 sphere draw calls -> 1, and each dot becomes a lit energy orb.
+      const nodes = visible.map((node, index) => {
+        const position = new THREE.Vector3(node.position.x, node.position.y, node.position.z);
+        const color =
           node.kind === "persona"
-            ? materials.persona
-            : node.kind === "folder"
-              ? materialFor(node.path)
-              : node.relevant
-                ? materialFor(node.path)
-                : materials.orphan;
+            ? new THREE.Color(accent)
+            : node.relevant
+              ? bucketColor(node.path)
+              : new THREE.Color(muted);
         const radius = node.radius;
-        const mesh = new THREE.Mesh(sphere, material);
-        mesh.position.set(node.position.x, node.position.y, node.position.z);
-        mesh.scale.setScalar(radius);
-        mesh.userData = { path: node.path, radius, relevant: node.relevant, kind: node.kind };
-        scene.add(mesh);
-        // Glow sprites only on persona and folder hubs: file dots are colored by
-        // bucket and glow removal keeps 600-node maps fast.
-        if (node.kind === "persona") addGlow(mesh.position, radius * 1.4, accent, 0.22);
-        else if (node.kind === "folder") addGlow(mesh.position, radius * 1.5, "#" + bucketColor(node.path).getHexString(), 0.10);
-        return { node, mesh };
+        if (node.kind === "persona") addGlow(position, radius * 1.4, accent, 0.22);
+        else if (node.kind === "folder") addGlow(position, radius * 1.5, "#" + bucketColor(node.path).getHexString(), 0.10);
+        return { node, index, position, radius, color };
       });
+      const orbCount = Math.max(1, nodes.length);
+      const orbColors = new Float32Array(orbCount * 3);
+      const orbPhases = new Float32Array(orbCount);
+      const orbIndices = new Float32Array(orbCount);
+      const orbRelevant = new Float32Array(orbCount);
+      const orbMesh = new THREE.InstancedMesh(sphere, new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uIridescence: { value: 0 },
+          uShowOrphans: { value: 1 },
+          uHoverIndex: { value: -1 },
+          uRim: { value: new THREE.Color(accent) },
+          uFogColor: { value: new THREE.Color(token("--color-surface", "#0b1016")) },
+          uFogNear: { value: framing * 1.05 },
+          uFogFar: { value: framing * 3.1 },
+        },
+        vertexShader: `
+          attribute vec3 aColor;
+          attribute float aPhase;
+          attribute float aIndex;
+          attribute float aRelevant;
+          uniform float uShowOrphans;
+          uniform float uHoverIndex;
+          uniform float uFogNear;
+          uniform float uFogFar;
+          varying vec3 vNormalW;
+          varying vec3 vViewDir;
+          varying vec3 vColor;
+          varying float vPhase;
+          varying float vHover;
+          varying float vFog;
+          void main() {
+            if (aRelevant < 0.5 && uShowOrphans < 0.5) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+              return;
+            }
+            vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+            vNormalW = normalize(mat3(instanceMatrix) * normal);
+            vViewDir = normalize(cameraPosition - world.xyz);
+            vColor = aColor;
+            vPhase = aPhase;
+            vHover = abs(aIndex - uHoverIndex) < 0.5 ? 1.0 : 0.0;
+            vFog = smoothstep(uFogNear, uFogFar, distance(cameraPosition, world.xyz));
+            gl_Position = projectionMatrix * viewMatrix * world;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uRim;
+          uniform vec3 uFogColor;
+          uniform float uTime;
+          uniform float uIridescence;
+          varying vec3 vNormalW;
+          varying vec3 vViewDir;
+          varying vec3 vColor;
+          varying float vPhase;
+          varying float vHover;
+          varying float vFog;
+          void main() {
+            vec3 N = normalize(vNormalW);
+            vec3 V = normalize(vViewDir);
+            float ndv = max(dot(N, V), 0.0);
+            float fresnel = pow(1.0 - ndv, 2.4);
+            float topLight = max(N.y, 0.0) * 0.24;
+            vec3 base = vColor * (0.15 + topLight);
+            float pulse = 0.86 + 0.14 * sin(uTime * 1.15 + vPhase * 6.2831);
+            vec3 rimColor = mix(uRim, vColor, 0.55);
+            float hue = sin(ndv * 6.2831 + uTime * 0.22 + vPhase * 0.65) * 0.5 + 0.5;
+            vec3 iri = vec3(hue, sin(hue * 6.2831 + 2.094) * 0.5 + 0.5, sin(hue * 6.2831 + 4.188) * 0.5 + 0.5);
+            rimColor = mix(rimColor, iri, uIridescence * 0.42);
+            float rim = fresnel * (1.15 + vHover * 0.95) * pulse;
+            vec3 col = base + rimColor * rim;
+            col = mix(col, uFogColor, vFog * 0.62);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      }), orbCount);
+      const nodeMatrix = new THREE.Matrix4();
+      const nodeQuat = new THREE.Quaternion();
+      const nodeScale = new THREE.Vector3();
+      nodes.forEach((entry, i) => {
+        orbColors[i * 3] = entry.color.r;
+        orbColors[i * 3 + 1] = entry.color.g;
+        orbColors[i * 3 + 2] = entry.color.b;
+        orbPhases[i] = (i * 0.618033) % 1;
+        orbIndices[i] = i;
+        orbRelevant[i] = entry.node.relevant ? 1 : 0;
+        nodeScale.setScalar(entry.radius);
+        nodeMatrix.compose(entry.position, nodeQuat, nodeScale);
+        orbMesh.setMatrixAt(i, nodeMatrix);
+      });
+      sphere.setAttribute("aColor", new THREE.InstancedBufferAttribute(orbColors, 3));
+      sphere.setAttribute("aPhase", new THREE.InstancedBufferAttribute(orbPhases, 1));
+      sphere.setAttribute("aIndex", new THREE.InstancedBufferAttribute(orbIndices, 1));
+      sphere.setAttribute("aRelevant", new THREE.InstancedBufferAttribute(orbRelevant, 1));
+      orbMesh.instanceMatrix.needsUpdate = true;
+      orbMesh.frustumCulled = false;
+      const orbMaterial = orbMesh.material as import("three").ShaderMaterial;
+      scene.add(orbMesh);
+      const nodeIndexByPath = new Map(nodes.map((entry) => [entry.node.path, entry.index]));
 
       // Soft shader halo/orb layer: one draw call for every node, giving dots a
       // nicer core+ring look without adding per-node sprites.
       const auraPositions: number[] = [];
       const auraColors: number[] = [];
       const auraSizes: number[] = [];
-      for (const { node, mesh } of nodes) {
+      for (const { node, position } of nodes) {
         const color = node.kind === "persona" ? new THREE.Color(accent) : bucketColor(node.path);
-        auraPositions.push(mesh.position.x, mesh.position.y, mesh.position.z);
+        auraPositions.push(position.x, position.y, position.z);
         auraColors.push(color.r, color.g, color.b);
         auraSizes.push(node.kind === "persona" ? 2.6 : node.kind === "folder" ? 1.7 : 0.95 + node.weight * 1.7);
       }
@@ -238,7 +318,12 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       scene.add(auraPoints);
 
       // Edges: folder tree lines are quiet; file-to-file references glow accent.
-      const byPath = new Map(nodes.map((entry) => [entry.node.path, entry.mesh]));
+      const byPath = new Map(
+        nodes.map((entry) => [
+          entry.node.path,
+          { position: entry.position, userData: { radius: entry.radius, relevant: entry.node.relevant } },
+        ]),
+      );
       const hierarchyPoints: number[] = [];
       const referencePoints: number[] = [];
       const orphanPoints: number[] = [];
@@ -470,8 +555,15 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         const box = canvas.getBoundingClientRect();
         pointer.set(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1);
         raycaster.setFromCamera(pointer, camera);
-        const hit = raycaster.intersectObjects(nodes.filter((entry) => entry.mesh.visible).map((entry) => entry.mesh), false)[0];
-        return hit ? (hit.object.userData.path as string) : undefined;
+        const hits = raycaster.intersectObject(orbMesh, false);
+        for (const hit of hits) {
+          if (hit.instanceId === undefined) continue;
+          const entry = nodes[hit.instanceId];
+          if (!entry) continue;
+          if (!showOrphansRef.current && !entry.node.relevant) continue;
+          return entry.node.path;
+        }
+        return undefined;
       };
 
       let zoomVelocity = 0;
@@ -482,7 +574,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         // the motion smooth instead of stepping per wheel notch.
         let nearest = Infinity;
         for (const entry of nodes) {
-          const d = camera.position.distanceTo(entry.mesh.position);
+          const d = camera.position.distanceTo(entry.position);
           if (d < nearest) nearest = d;
         }
         if (!Number.isFinite(nearest)) nearest = framing;
@@ -528,7 +620,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       const onDoubleClick = (event: MouseEvent) => {
         const path = pick(event as unknown as PointerEvent);
         const entry = nodes.find((item) => item.node.path === path);
-        const target = entry?.mesh.position;
+        const target = entry?.position;
         if (entry && target) {
           controls.target.copy(target);
           camera.position.copy(target).add(new THREE.Vector3(0, 2, Math.max(4, framing * 0.18)));
@@ -595,7 +687,10 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           statStarted = nowMs;
         }
         const showOrphansNow = showOrphansRef.current;
-        for (const entry of nodes) entry.mesh.visible = showOrphansNow || entry.node.relevant;
+        orbMaterial.uniforms.uTime.value = nowMs / 1000;
+        orbMaterial.uniforms.uShowOrphans.value = showOrphansNow ? 1 : 0;
+        orbMaterial.uniforms.uHoverIndex.value = nodeIndexByPath.get(hoverRef.current ?? "") ?? -1;
+        orbMaterial.uniforms.uIridescence.value = orbThemeRef.current === "iridescent" ? 1 : 0;
         if (orphanLines) orphanLines.lines.visible = showOrphansNow;
         updateParticles(dt);
         diskMaterial.uniforms.uTime.value = nowMs / 1000;
@@ -633,13 +728,13 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         const current = hoverRef.current;
         const box = canvas.getBoundingClientRect();
         const fadeRadius = 128;
-        for (const { node, mesh } of nodes) {
-          if (!mesh.visible) {
+        for (const { node, position } of nodes) {
+          if (!showOrphansNow && !node.relevant) {
             const hidden = labelElements.get(node.path);
             if (hidden) hidden.style.display = "none";
             continue;
           }
-          projected.copy(mesh.position).project(camera);
+          projected.copy(position).project(camera);
           if (projected.z > 1) {
             const hidden = labelElements.get(node.path);
             if (hidden) hidden.style.display = "none";
@@ -760,8 +855,8 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         starGeometry.dispose();
         starMaterial.dispose();
         for (const bucketLabel of bucketLabelElements.values()) bucketLabel.remove();
-        for (const material of Object.values(materials)) material.dispose();
-        for (const material of bucketMaterials.values()) material.dispose();
+        scene.remove(orbMesh);
+        orbMaterial.dispose();
         for (const material of glowMaterials) material.dispose();
         glowMap.dispose();
         renderer.dispose();

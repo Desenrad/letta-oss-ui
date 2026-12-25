@@ -216,6 +216,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Thinking level selector restored for llama.cpp / Strata (openai-compatible) / Ollama handles; choosing a level saves it and reloads the active local engine (llama.cpp unload/load; Strata restart with --thinking/--effort flags).
 - Onboarding explains llama.cpp vs Strata clearly (general GGUF + disk cache vs Qwen4-tuned fast-restart pack, parked KV conversation cache, MTP drafts, one GPU at a time), plus More info and feature map update.
 
+### Thinking reload notification, InstancedMesh fresnel orbs, persisted map style/look
+- Thinking level change now shows a notification immediately while reload runs; selector label stays on chosen level.
+- 3D memory dots replaced with a single InstancedMesh fresnel-rim shader (600 draw calls -> 1): glowing rim-lit orbs, fake top light, breathing pulse, distance fog, hover rim boost, per-node bucket color; aura halo retained. New Look dropdown: Cosmic orbs / Iridescent orbs (hue shift); map style + look remembered in localStorage.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
