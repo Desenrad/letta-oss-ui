@@ -256,6 +256,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Desktop fullscreen map removes p-4/borders and fills the window; legend redesigned with clean mouse icons (left/right button highlighted, orbit arcs, pan cross) instead of hands.
 - Reset now requires Confirm reset and stores a backup with Undo reset. layoutMemory excludes MEMORY.md indexes everywhere and dynamically centers on persona ? human core ? system core, adding persona?core and human?hub edges; mobile map adds the same dynamic center orb.
 
+### Black hole bowl as strict background layer
+- Moved bowl shadow/accretion disk behind all map layers (depthTest false, renderOrder -18/-17) desktop + mobile; fixes the large blue/black bowl surface covering the map at low/underneath angles.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
