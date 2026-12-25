@@ -189,7 +189,7 @@ export function upgradePresets(presets: Preset[]): { presets: Preset[]; changed:
   const canonical = DEFAULT_PRESETS.find((preset) => preset.name === "Deep Research")?.systemPrompt ?? "";
   let changed = false;
   const next = presets.map((preset) => {
-    if (preset.name === "Deep Research" && canonical && !/deep-research skill/i.test(preset.systemPrompt ?? "")) {
+    if (preset.name === "Deep Research" && canonical && !/deep-research\*{0,2}\s+skill/i.test(preset.systemPrompt ?? "")) {
       changed = true;
       return { ...preset, systemPrompt: canonical };
     }

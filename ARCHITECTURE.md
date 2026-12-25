@@ -176,7 +176,7 @@ Read this first when joining the project. Deeper references:
   multi-statement write+cleanup is not labelled Delete).
 - `UpdatePlan` / `TaskCreate` / `TaskUpdate` feed the tasks panel; `TaskUpdate status=deleted`
   removes a task.
-- Presets: `DEFAULT_PRESETS` in `lib/presets.ts`; bootstrap migrates the stored Deep Research preset to the skill+notepad version (loads deep-research skill, creates reference/research/<topic>.md via memory_save).
+- Presets: `DEFAULT_PRESETS` in `lib/presets.ts`; bootstrap migrates the stored Deep Research preset to the skill+notepad version (loads the **deep-research** skill, creates reference/research/<topic>.md via memory_save).
 - Stats: per-message duration/tokens/tps persisted in `messageStats` (`localStorage`), one terminal
   marker per turn (check or X on cancel/error). Live decode speed comes from the store stream
   meter (model-generated chars / active streaming time, excludes prefill/tool waits); mid-turn
