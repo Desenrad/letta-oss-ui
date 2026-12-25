@@ -1027,6 +1027,13 @@ export async function warmupAgent(agentId?: string | null): Promise<{ ok: boolea
   }
 }
 
+/** Local model provider spelling in older conversation metadata can be the
+ * dash alias `llama-cpp/...`; the harness expects `llama.cpp/...`. */
+function normalizeModelHandle(model: string | null | undefined): string | undefined {
+  if (!model) return undefined;
+  return model.replace(/^llama[_-]cpp\//i, "llama.cpp/");
+}
+
 export async function sendMessage(input: SendMessageInput): Promise<ConversationSummary> {
   const sdk = await ensureClient();
   const text = input.text.trim();
@@ -1097,6 +1104,9 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
     session: sdk.resumeSession(conversation.id, {
       cwd: input.cwd,
       permissionMode: getPermissionMode(),
+      ...(normalizeModelHandle(input.model ?? conversation.model)
+        ? { model: normalizeModelHandle(input.model ?? conversation.model) }
+        : {}),
       ...(memoryDisabled
         ? {
             // No memory: the harness runs the session stateless (no MemFS, skills,
@@ -1115,7 +1125,6 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
                   skillSources: [],
                 }
               : {}),
-            ...(input.model ? { model: input.model } : {}),
           }),
       // The app's own web tools go in as external tools. The local agent has no
       // bundled web_search, so without this a model asked to research invents one:
