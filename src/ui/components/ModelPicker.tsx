@@ -673,6 +673,12 @@ export function ModelPicker({
           >
             <header className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2">
               <span className="text-sm font-semibold text-accent">Cookbook</span>
+              <span
+                className="rounded-full border border-border bg-surface-secondary px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted"
+                title="This catalog lists models that run on this machine (llama.cpp / Ollama / Strata). API-billed models come from connected providers/cloud backend."
+              >
+                Local only
+              </span>
               <label
                 className="ml-4 flex items-center gap-1.5 text-[11px] text-muted"
                 title="Context window llama-server is asked to serve. Caps by available VRAM, so a value too big for the card is lowered, not refused. Blank uses the automatic fit."

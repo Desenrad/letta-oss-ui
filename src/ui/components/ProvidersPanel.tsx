@@ -109,6 +109,13 @@ function ProviderForm({ provider, onDone }: { provider: ProviderSummary; onDone:
   );
 }
 
+/** Local providers run on this PC and have no per-token API bill; everything else is a billed API provider. */
+function providerKind(provider: ProviderSummary): "local" | "api" {
+  const id = provider.id.toLowerCase();
+  if (id === "ollama" || id === "lmstudio" || id === "openai-compatible" || id === "llama.cpp") return "local";
+  return "api";
+}
+
 function ProviderRow({
   provider,
   open,
@@ -148,6 +155,20 @@ function ProviderRow({
           {!open && (
             <span className="block truncate text-xs text-muted">{provider.description}</span>
           )}
+        </span>
+        <span
+          className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+            providerKind(provider) === "local"
+              ? "border-success/40 bg-success/10 text-success"
+              : "border-accent/40 bg-accent/10 text-accent"
+          }`}
+          title={
+            providerKind(provider) === "local"
+              ? "Runs on this computer - no per-token API cost"
+              : "Cloud/API provider - billed per token on your account"
+          }
+        >
+          {providerKind(provider) === "local" ? "LOCAL" : "API"}
         </span>
         {connected && (
           <span className="flex shrink-0 items-center gap-1 text-xs text-success">
@@ -214,17 +235,19 @@ export function ProvidersPanel() {
   );
   const backend = useAppStore((state) => state.connection?.backend);
   const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<"all" | "local" | "api">("all");
   const [openId, setOpenId] = useState<string | null>(null);
 
   const visible = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     return (providers ?? [])
       .filter((provider) => {
+        if (kind !== "all" && providerKind(provider) !== kind) return false;
         const haystack = `${provider.name} ${provider.id}`.toLowerCase();
         return terms.every((term) => haystack.includes(term));
       })
       .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
-  }, [providers, query]);
+  }, [providers, query, kind]);
 
   if (!available) {
     return (
@@ -247,15 +270,33 @@ export function ProvidersPanel() {
   return (
     <div className="mt-4 grid gap-3">
       <p className="text-sm text-muted">
-        Your agents send prompts to these providers. Keys are stored by the Letta runtime on the
-        machine it runs on.
+        Your agents send prompts to these providers. <strong className="text-success">LOCAL</strong>{" "}
+        providers run on this computer with no per-token API bill;{" "}
+        <strong className="text-accent">API</strong> providers bill your account per token. Keys are
+        stored by the Letta runtime on the machine it runs on.
       </p>
-      <input
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search providers"
-        className="field"
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search providers"
+          className="field min-w-[200px] flex-1"
+        />
+        <div className="flex overflow-hidden rounded-lg border border-border">
+          {([["all", "ALL"], ["local", "LOCAL"], ["api", "API"]] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setKind(value)}
+              className={`px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${
+                kind === value ? "bg-accent text-brand-content" : "text-muted hover:text-ink-800"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="max-h-[22rem] overflow-y-auto rounded-xl border border-border">
         {visible.length === 0 && (
           <div className="px-3 py-6 text-center text-sm text-muted">No providers match.</div>

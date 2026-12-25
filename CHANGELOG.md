@@ -116,6 +116,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - NotesPane defaults to formatted Preview (async notes load no longer leaves it stuck in raw Edit view), header subtitle shortened; pane is capped below the chat header (height calc(100% - 3rem)) so it matches chat content height.
 - Hardware/zoom/theme AppearanceBar moved from fixed top-right overlay into ChatView's header right side.
 
+### Local vs API provider clarity
+- ProvidersPanel now marks each provider LOCAL or API with explanatory text and ALL/LOCAL/API filter; ModelPicker Cookbook labelled "Local only". This starts the API usage/local-vs-API clarity task (full monthly cost ledger/budget warnings still open).
+- Settings Save feedback uses ASCII "Saved" (no Unicode glyph).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
