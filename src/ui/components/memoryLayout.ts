@@ -54,6 +54,12 @@ const folderOf = (path: string) => {
 
 const topFolderOf = (path: string) => path.split("/")[0] && path.includes("/") ? path.split("/")[0]! : "";
 
+/** Root-level files are core system memory; normalize them into the system group. */
+const memoryBucketTop = (path: string): string => {
+  const top = topFolderOf(path);
+  return top === "" || top === "root" ? "system" : top;
+};
+
 const labelOf = (path: string) => path.split("/").pop() ?? path;
 
 /** `[[path]]` references and relative markdown links between memory files. */
@@ -229,7 +235,7 @@ export function layoutMemory(
     null;
   const centerPath = persona?.path ?? null;
 
-  const topFolders = [...new Set(files.map((file) => topFolderOf(file.path)))].sort();
+  const topFolders = [...new Set(files.map((file) => memoryBucketTop(file.path)))].sort();
   const hubId = (folder: string) => `folder:${folder || "root"}`;
 
   // Solar-system shells: core memory near the center, skills on an inner shell
@@ -237,8 +243,8 @@ export function layoutMemory(
   // shell. Any new top-level folder gets a dynamic outer shell. Golden-angle
   // placement spreads hubs evenly around the orbital plane in 3D.
   const shellRank = (folder: string): number => {
-    if (folder === "skills") return 0;
-    if (folder === "system" || folder === "") return 1;
+    if (folder === "system" || folder === "" || folder === "root") return 0;
+    if (folder === "skills") return 1;
     if (folder === "attachments") return 2;
     if (folder === "notes") return 3;
     if (folder === "reference") return 4;
@@ -246,12 +252,12 @@ export function layoutMemory(
   };
   const orderedFolders = [...topFolders].sort((a, b) => shellRank(a) - shellRank(b) || a.localeCompare(b));
   const baseShell = (folder: string): number => {
-    if (folder === "skills") return 12;
-    if (folder === "system" || folder === "") return 17;
+    if (folder === "system" || folder === "" || folder === "root") return 7;
+    if (folder === "skills") return 15;
     if (folder === "attachments") return 22;
-    if (folder === "notes") return 28;
-    if (folder === "reference") return 41;
-    return 34;
+    if (folder === "notes") return 29;
+    if (folder === "reference") return 42;
+    return 35;
   };
   const hubPositions = new Map<string, Vec3>();
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
@@ -300,7 +306,7 @@ export function layoutMemory(
   for (const folder of topFolders) {
     const position = hubPositions.get(folder)!;
     const id = hubId(folder);
-    const members = files.filter((file) => topFolderOf(file.path) === folder);
+    const members = files.filter((file) => memoryBucketTop(file.path) === folder);
     pushNode({
       path: id,
       label: folderLabel(folder),
@@ -324,7 +330,7 @@ export function layoutMemory(
   const filesByTop = new Map<string, MemoryFile[]>();
   for (const file of files) {
     if (file.path === centerPath || !relevant.has(file.path)) continue;
-    const top = topFolderOf(file.path);
+    const top = memoryBucketTop(file.path);
     filesByTop.set(top, [...(filesByTop.get(top) ?? []), file]);
   }
   // Hidden buckets are dynamic per user: small top-level folders (and all of
@@ -344,15 +350,15 @@ export function layoutMemory(
     }
   }
   const bucketKeys = [...bucketFiles.keys()].sort((a, b) => {
-    const topA = topFolderOf(`${a}/_`);
-    const topB = topFolderOf(`${b}/_`);
+    const topA = memoryBucketTop(`${a}/_`);
+    const topB = memoryBucketTop(`${b}/_`);
     return shellRank(topA) - shellRank(topB) || a.localeCompare(b);
   });
   const bucketCenter = new Map<string, Vec3>();
   const ringCursor = new Map<string, number>();
   const diskSpacing = 2.0;
   bucketKeys.forEach((key, index) => {
-    const top = topFolderOf(`${key}/_`);
+    const top = memoryBucketTop(`${key}/_`);
     const members = bucketFiles.get(key) ?? [];
     const diskRadius = members.length <= 1 ? 2.4 : diskSpacing * Math.sqrt(members.length - 1) + 1.4;
     const cursor = ringCursor.get(top) ?? baseShell(top);
@@ -417,7 +423,7 @@ export function layoutMemory(
   }
   for (const folder of topFolders) {
     const hub = hubPositions.get(folder)!;
-    const members = files.filter((file) => topFolderOf(file.path) === folder && file.path !== centerPath);
+    const members = files.filter((file) => memoryBucketTop(file.path) === folder && file.path !== centerPath);
     for (const file of members) {
       if (relevant.has(file.path)) continue;
       orphans.push(file);
@@ -458,7 +464,7 @@ export function layoutMemory(
   }
   for (const folder of folderNodes) {
     for (const file of files) {
-      if (topFolderOf(file.path) !== folder.folder || file.path === centerPath) continue;
+      if (memoryBucketTop(file.path) !== folder.folder || file.path === centerPath) continue;
       const key = `${centerPath ?? ""}->${folder.path}`;
       const pairKey = `${folder.path}->${file.path}`;
       if (seenEdges.has(pairKey)) continue;
@@ -520,8 +526,8 @@ export function layoutMemory(
     if (!node) return null;
     if (node.kind === "folder") return node.position;
     if (node.kind === "persona") return { x: 0, y: 0, z: 0 };
-    const top = topFolderOf(path);
-    return bucketCenter.get(folderOf(path) || top || "root") ?? hubPositions.get(top) ?? null;
+    const top = memoryBucketTop(path);
+    return bucketCenter.get(folderOf(path) || top || "root") ?? bucketCenter.get(top) ?? hubPositions.get(top) ?? null;
   };
   const pullEdges = allEdges.filter((edge) => !edge.from.startsWith("folder:") && !edge.to.startsWith("folder:"));
   const clampToAnchor = (path: string, strength: number) => {
@@ -709,7 +715,8 @@ export function layoutMemory(
 
   const buckets = bucketKeys.map((key) => ({
     key,
-    label: key.replace("/", " / "),
+    // Nested reference buckets read cleaner without the redundant REFERENCE / prefix.
+    label: key.startsWith("reference/") ? key.slice("reference/".length).replace("/", " / ") : key.replace("/", " / "),
     count: bucketFiles.get(key)?.length ?? 0,
     position: bucketCenter.get(key) ?? { x: 0, y: 0, z: 0 },
   }));

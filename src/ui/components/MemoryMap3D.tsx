@@ -116,6 +116,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       const bucketOf = (path: string) => {
         const raw = path.startsWith("folder:") ? path.slice(7) : path;
         const parts = raw.split("/").filter(Boolean);
+        if (!path.includes("/") && !path.startsWith("folder:")) return "system";
         return parts[0] ?? "system";
       };
       const hashString = (value: string) => {
@@ -338,10 +339,24 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         particleGeometry.attributes.color.needsUpdate = true;
       };
 
-      // Subtle black-hole surroundings: a slow accretion ring below/behind the
-      // memory plane plus a sparse starfield. Two extra draw calls, no clutter.
-      const diskInner = Math.max(48, framing * 0.82);
-      const diskOuter = Math.max(80, framing * 1.18);
+      // Cheap black-hole tier from the research: dark shadow + ONE smooth
+      // Doppler-brightened accretion disk + a single thin photon ring + starfield.
+      // No stacked concentric bands (those read as ripples).
+      const diskInner = Math.max(46, framing * 0.8);
+      const diskOuter = Math.max(78, framing * 1.16);
+      const shadowMaterial = new THREE.MeshBasicMaterial({
+        color: 0x000000,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false,
+      });
+      const shadowGeometry = new THREE.CircleGeometry(diskInner * 0.94, 96);
+      const shadowDisk = new THREE.Mesh(shadowGeometry, shadowMaterial);
+      shadowDisk.rotation.x = -Math.PI / 2;
+      shadowDisk.position.y = -10;
+      shadowDisk.renderOrder = -20;
+      scene.add(shadowDisk);
+
       const diskGeometry = new THREE.RingGeometry(diskInner, diskOuter, 180, 1);
       const diskMaterial = new THREE.ShaderMaterial({
         transparent: true,
@@ -369,22 +384,42 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           varying vec2 vPos;
           void main() {
             float r = length(vPos);
-            float t = (r - uInner) / (uOuter - uInner);
-            float edge = smoothstep(0.0, 0.12, t) * smoothstep(1.0, 0.5, t);
+            float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
+            // One smooth radial profile (bright inner edge, soft outer falloff).
+            float profile = smoothstep(0.0, 0.1, t) * pow(1.0 - t, 1.7);
             float ang = atan(vPos.y, vPos.x);
-            float bands = 0.55 + 0.45 * sin(t * 30.0 - uTime * 0.75 + ang * 5.0);
-            float rim = exp(-pow((t - 0.045) / 0.03, 2.0));
-            float innerHaze = smoothstep(0.0, 0.25, t) * smoothstep(0.65, 0.2, t) * 0.28;
-            float alpha = clamp(edge * bands * 0.2 + rim * 0.55 + innerHaze, 0.0, 0.55);
-            vec3 col = mix(uColor, vec3(0.9, 0.96, 1.0), 0.38);
+            // Doppler beaming: one side noticeably brighter.
+            float doppler = 0.5 + 0.5 * cos(ang - 0.55 - uTime * 0.02);
+            doppler = 0.35 + 0.9 * doppler * doppler;
+            // Very gentle spiral variation, no repeated rings/stripes.
+            float swirl = 0.9 + 0.1 * sin(ang * 2.0 + t * 7.0 - uTime * 0.35);
+            float alpha = clamp(profile * doppler * swirl * 0.55, 0.0, 0.55);
+            vec3 warm = vec3(1.0, 0.82, 0.58);
+            vec3 cool = mix(uColor, vec3(0.88, 0.95, 1.0), 0.35);
+            vec3 col = mix(cool, warm, 0.22 + 0.38 * (1.0 - t));
             gl_FragColor = vec4(col, alpha);
           }
         `,
       });
-      const blackHole = new THREE.Mesh(diskGeometry, diskMaterial);
-      blackHole.rotation.x = -Math.PI / 2;
-      blackHole.position.y = -8;
-      scene.add(blackHole);
+      const accretionDisk = new THREE.Mesh(diskGeometry, diskMaterial);
+      accretionDisk.rotation.x = -Math.PI / 2;
+      accretionDisk.position.y = -8;
+      accretionDisk.renderOrder = -12;
+      scene.add(accretionDisk);
+
+      const photonMaterial = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(accent).lerp(new THREE.Color("#ffffff"), 0.55),
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const photonGeometry = new THREE.TorusGeometry(diskInner * 0.98, Math.max(0.16, diskInner * 0.006), 8, 160);
+      const photonRing = new THREE.Mesh(photonGeometry, photonMaterial);
+      photonRing.rotation.x = -Math.PI / 2;
+      photonRing.position.y = -7.6;
+      photonRing.renderOrder = -11;
+      scene.add(photonRing);
 
       const starPositions: number[] = [];
       for (let i = 0; i < 240; i += 1) {
@@ -408,6 +443,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         sizeAttenuation: true,
       });
       const starPoints = new THREE.Points(starGeometry, starMaterial);
+      starPoints.renderOrder = -30;
       scene.add(starPoints);
 
       const raycaster = new THREE.Raycaster();
@@ -563,7 +599,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         if (orphanLines) orphanLines.lines.visible = showOrphansNow;
         updateParticles(dt);
         diskMaterial.uniforms.uTime.value = nowMs / 1000;
-        blackHole.rotation.z = nowMs * 0.000018;
+        accretionDisk.rotation.z = nowMs * 0.000012;
         if (Math.abs(zoomVelocity) > 0.01) {
           camera.getWorldDirection(cameraForward);
           camera.position.addScaledVector(cameraForward, zoomVelocity * dt);
@@ -711,7 +747,13 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         scene.remove(auraPoints);
         auraGeometry.dispose();
         auraMaterial.dispose();
-        scene.remove(blackHole);
+        scene.remove(accretionDisk);
+        scene.remove(shadowDisk);
+        shadowGeometry.dispose();
+        shadowMaterial.dispose();
+        scene.remove(photonRing);
+        photonGeometry.dispose();
+        photonMaterial.dispose();
         diskGeometry.dispose();
         diskMaterial.dispose();
         scene.remove(starPoints);

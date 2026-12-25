@@ -207,6 +207,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - MEMORY.md index files excluded from map; unreferenced = orphans (not linked/mentioned by another file); toggle hides/shows them in place without resetting camera; full-screen toggle + Esc; cleaned map toolbar with consistent select/chip and live fps/dots counter.
 - Up to 256 moving particles (4x), strengthened black-hole rim/haze shader, sparse starfield; Wire m0063 sent for black-hole visual research.
 
+### Black hole research implementation + root files centered, reference prefix stripped
+- Based on Dev Local m0065 research: replaced layered ripple disk with dark shadow disk + one smooth Doppler-brightened accretion disk (no stacked bands) + single thin photon ring + sparse starfield; renderOrder additive layers behind nodes.
+- Root-level core files group into system shell nearest persona; `REFERENCE /` stripped from nested bucket labels (PROJECTS, RESEARCH, TOPICS...); memoryLayout test updated for system count 3.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
