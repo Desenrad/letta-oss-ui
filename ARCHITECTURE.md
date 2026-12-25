@@ -108,7 +108,7 @@ Read this first when joining the project. Deeper references:
     message/toast player with real Web Audio analyser; `primeAudioPlayback` stops other audio and
     resumes the graph inside the click gesture; uses `captureStream` when allowed, falls back to
     MediaElementSource, with `crossOrigin="anonymous"` and CORS-enabled `letta-media` scheme.
-  - `SettingsDialog.tsx` - tabs Connection, Presets, Permissions, Voice, Wire; Save button shows Saving... / Saved check + status line for 2.4s; `WirePanel` edits
+  - `SettingsDialog.tsx` - tabs Connection, Presets, Permissions, Voice, Wire; Save button shows Saving... / Saved (ASCII text, no raw Unicode glyph) + status line for 2.4s; `WirePanel` edits
     cloud agent/chat ids for THE WIRE.
   - `ModelPicker.tsx` - model selector + cookbook table + Engine toggle (llama.cpp :8099 / Strata :8091, persisted `localEngine`, always-on 5s Strata status poll mounted, strip STRATA/checking/strata-down states never 'cold', STRATA-LIKELY inferred filter); rows show capability estimates, hover
     swaps VRAM/Ctx/Speed/Score to measured stats (green when better); Scan/Serve/Dependencies tabs.

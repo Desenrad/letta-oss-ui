@@ -461,7 +461,7 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
           disabled={!canSave || saving}
           style={saved ? { background: "var(--color-success)", color: "#fff" } : undefined}
         >
-          {saving ? "Saving..." : saved ? "Saved ?" : "Save"}
+          {saving ? "Saving..." : saved ? "Saved" : "Save"}
         </button>
       </div>
     </form>
