@@ -33,7 +33,16 @@ export default function App() {
   // Keyed by agent so switching agents starts the memory view fresh.
   const agentId = useAppStore((state) => state.agentId);
   const buildLabel = window.bridge?.buildLabel || "";
+  const connectionStatus = useAppStore((state) => state.connection?.status);
   useNoticeChime();
+
+  // Replace the main-process splash once the renderer has bootstrapped and the
+  // backend connection settled (ready or error); main also has a fallback timer.
+  useEffect(() => {
+    if (connectionStatus === "ready" || connectionStatus === "error") {
+      window.bridge?.rendererReady?.();
+    }
+  }, [connectionStatus]);
 
   useEffect(() => {
     const { handleEvent, bootstrap, setNotice } = useAppStore.getState();

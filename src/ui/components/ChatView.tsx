@@ -399,33 +399,6 @@ export function ChatView() {
     return () => clearTimeout(timer);
   }, [turnProgress?.done, turnProgress?.ts]);
 
-  /**
-   * Tokens the current turn has produced so far. Everything after the last user
-   * message belongs to this turn: assistant text, thinking, and tool output.
-   */
-  const turnTokens = useMemo(() => {
-    let chars = 0;
-    for (let index = rows.length - 1; index >= 0; index -= 1) {
-      const row = rows[index];
-      if (!row) continue;
-      if (row.kind === "user") {
-        if (row.midTurn) continue;
-        break;
-      }
-      if (row.kind === "compaction") continue;
-      if (row.kind === "tool_call") {
-        try {
-          chars += JSON.stringify(row.toolInput ?? {}).length;
-        } catch {
-          // ignore unserializable tool input
-        }
-      } else {
-        chars += row.text.length;
-      }
-    }
-    return Math.ceil(chars / 4);
-  }, [rows]);
-
   const lastScrollTopRef = useRef(0);
   const onScroll = () => {
     const container = scrollRef.current;
@@ -674,13 +647,6 @@ export function ChatView() {
                     title="Measured generation speed for the running turn (generated tokens over active streaming time; prefill and tool waits excluded)"
                   >
                     ~{liveTps} tok/s
-                  </span>
-                ) : elapsed >= 2 && turnTokens > 0 ? (
-                  <span
-                    className="tabular-nums text-xs text-muted-light"
-                    title="Approximate tokens per second since the turn began (includes prefill and tool time while streaming speed is not yet measured)"
-                  >
-                    ~{Math.round(turnTokens / elapsed)} tok/s
                   </span>
                 ) : null}
               </div>

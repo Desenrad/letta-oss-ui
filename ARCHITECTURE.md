@@ -64,7 +64,7 @@ Read this first when joining the project. Deeper references:
 
 | File | Role |
 | --- | --- |
-| `main.ts` | App boot, single-instance lock, env overrides (`OSS_UI_USER_DATA_DIR` before lock), window creation, custom `letta-media://` streaming protocol with Range + CORS, portal host popup, model restore/warmup (skips llama restore for openai-compatible handles when `localEngine=strata`), background `ensureStrataEngine()` startup, portal bridge lifecycle |
+| `main.ts` | App boot (fast frameless splash window, main window revealed on `app:renderer-ready` with 15s fallback), single-instance lock, env overrides (`OSS_UI_USER_DATA_DIR` before lock), window creation, custom `letta-media://` streaming protocol with Range + CORS, portal host popup, model restore/warmup (skips llama restore for openai-compatible handles when `localEngine=strata`), background `ensureStrataEngine()` startup, portal bridge lifecycle |
 | `ipc.ts` | All `ipcMain` handlers: agents, conversations, history, send/stop/approval, models, memory, notes, media/attachments, search/research, voice, Wire settings, clipboard |
 | `preload.cts` -> `dist-electron/preload.cjs` | `contextBridge` exposes `window.bridge` + `window.electronFiles`; methods listed in `types.ts::AppRequests` |
 | `types.ts` | IPC contract (`AppRequests`, `AppBridge`, `AppEvent`) and shared data types (`ChatRow`, `CookbookRow`, `AppSettings`, ...) |
@@ -110,7 +110,7 @@ Read this first when joining the project. Deeper references:
     MediaElementSource, with `crossOrigin="anonymous"` and CORS-enabled `letta-media` scheme.
   - `SettingsDialog.tsx` - tabs Connection, Presets, Permissions, Voice, Wire; `WirePanel` edits
     cloud agent/chat ids for THE WIRE.
-  - `ModelPicker.tsx` - model selector + cookbook table + Engine toggle (llama.cpp :8099 / Strata :8091, persisted `localEngine`, 5s Strata status poll, STRATA-LIKELY inferred filter); rows show capability estimates, hover
+  - `ModelPicker.tsx` - model selector + cookbook table + Engine toggle (llama.cpp :8099 / Strata :8091, persisted `localEngine`, always-on 5s Strata status poll mounted, strip STRATA/checking/strata-down states never 'cold', STRATA-LIKELY inferred filter); rows show capability estimates, hover
     swaps VRAM/Ctx/Speed/Score to measured stats (green when better); Scan/Serve/Dependencies tabs.
   - `Sidebar.tsx`, `NotesPane.tsx`, `ModelPicker.tsx`, `MemoryView.tsx` + `MemoryMap*`,
     `MemoryTimeline.tsx`, `ApprovalPanel.tsx`, `ArtifactsPanel.tsx`, `NoticeStack.tsx`,
@@ -176,7 +176,7 @@ Read this first when joining the project. Deeper references:
   multi-statement write+cleanup is not labelled Delete).
 - `UpdatePlan` / `TaskCreate` / `TaskUpdate` feed the tasks panel; `TaskUpdate status=deleted`
   removes a task.
-- Presets: `DEFAULT_PRESETS` in `lib/presets.ts`; bootstrap migrates the stored Deep Research preset to the skill+notepad version (loads the **deep-research** skill, creates reference/research/<topic>.md via memory_save).
+- Presets: `DEFAULT_PRESETS` in `lib/presets.ts` (versioned, v2 redesigned: Deep Research forces skill+notepad; Critic/Socratic/Devil's Advocate/Brainstorm/Code Review/Explain Simply/Concise Executor have explicit methods and hard rules); bootstrap migrates older stored presets via Preset.version.
 - Stats: per-message duration/tokens/tps persisted in `messageStats` (`localStorage`), one terminal
   marker per turn (check or X on cancel/error). Live decode speed comes from the store stream
   meter (model-generated chars / active streaming time, excludes prefill/tool waits); mid-turn

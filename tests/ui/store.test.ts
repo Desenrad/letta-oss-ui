@@ -61,6 +61,7 @@ function createBridge() {
   return {
     platform: "darwin",
     buildLabel: "",
+    rendererReady: vi.fn(),
     onEvent: vi.fn(() => () => undefined),
     getSettings: vi.fn(async () => settings),
     updateSettings: vi.fn(async (update: SettingsUpdate) => ({ ...settings, ...update })),

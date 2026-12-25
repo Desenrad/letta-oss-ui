@@ -294,6 +294,8 @@ export type SettingsUpdate = {
 
 export type Preset = {
   name: string;
+  /** Built-in prompt revision; bootstrap migrates older stored copies. */
+  version?: number;
   temperature?: number;
   maxTokens?: number;
   systemPrompt?: string;
@@ -783,4 +785,6 @@ export type AppBridge = {
   platform: string;
   /** Optional build watermark (e.g. PREVIEW BUILD); empty in the promoted/live app. */
   buildLabel?: string;
+  /** Tell main the renderer is bootstrapped and the main window can replace the splash. */
+  rendererReady?: () => void;
 };

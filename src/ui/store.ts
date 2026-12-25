@@ -516,7 +516,7 @@ function writeLastChat(agentId: string, conversationId: string): void {
   }
 }
 
-type StreamMeter = { chars: number; last: number; activeMs: number; tps: number };
+type StreamMeter = { chars: number; baseline: number; last: number; lastDeltaAt: number; activeMs: number; tps: number };
 const streamMeters = new Map<string, StreamMeter>();
 
 /** Model-generated characters only: assistant/reasoning text + tool call arguments. */
@@ -529,6 +529,28 @@ function generatedChars(rows: ChatRow[]): number {
         chars += JSON.stringify(row.toolInput ?? {}).length;
       } catch {
         // non-serializable tool input is not generated text we can count
+      }
+    }
+  }
+  return chars;
+}
+
+/** Generated chars belonging to the current turn only (skips mid-turn user rows). */
+function generatedTurnChars(rows: ChatRow[]): number {
+  let chars = 0;
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (!row) continue;
+    if (row.kind === "user") {
+      if (row.midTurn) continue;
+      break;
+    }
+    if (row.kind === "assistant" || row.kind === "reasoning") chars += row.text.length;
+    else if (row.kind === "tool_call") {
+      try {
+        chars += JSON.stringify(row.toolInput ?? {}).length;
+      } catch {
+        // ignore
       }
     }
   }
@@ -628,6 +650,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         break;
       }
       case "turn.started":
+        {
+          const base = generatedChars(get().chats[event.conversationId]?.rows ?? []);
+          streamMeters.set(event.conversationId, { chars: base, baseline: base, last: Date.now(), lastDeltaAt: 0, activeMs: 0, tps: 0 });
+        }
         set((state) => ({
           // The search row belongs to the message that was just sent; once its
           // turn is running the conversation's own rows are the record.
@@ -644,7 +670,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         break;
       case "turn.rows": {
         const now = Date.now();
-        const existing = streamMeters.get(event.conversationId) ?? { chars: 0, last: now, activeMs: 0, tps: 0 };
+        const beforeRows = get().chats[event.conversationId]?.rows ?? [];
+        const base = generatedChars(beforeRows);
+        const existing = streamMeters.get(event.conversationId) ?? { chars: base, baseline: base, last: now, lastDeltaAt: 0, activeMs: 0, tps: 0 };
         let nextLive = existing.tps || undefined;
         set((state) =>
           patchChat(state, event.conversationId, (chat) => {
@@ -656,10 +684,14 @@ export const useAppStore = create<AppState>((set, get) => ({
               if (gap > 0 && gap < 5) existing.activeMs += gap * 1000;
               existing.chars = total;
               existing.last = now;
-              if (existing.activeMs > 0) existing.tps = Math.round((total / 4) / (existing.activeMs / 1000));
+              existing.lastDeltaAt = now;
+              const tokens = Math.max(0, (total - existing.baseline) / 4);
+              if (existing.activeMs > 0) existing.tps = Math.round(tokens / (existing.activeMs / 1000));
               nextLive = existing.tps || nextLive;
-            } else if (gap > 5) {
-              existing.last = now;
+            } else {
+              // No generated output: tool work / waiting. Do not show a frozen stale number.
+              if (now - existing.last > 3000) nextLive = undefined;
+              if (gap > 5) existing.last = now;
             }
             streamMeters.set(event.conversationId, existing);
             return { rows, liveTps: nextLive };
@@ -673,7 +705,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           set((state) => ({
             liveModelSpeeds: {
               ...state.liveModelSpeeds,
-              [model]: { tokens: existing.chars / 4, seconds: existing.activeMs / 1000 },
+              [model]: { tokens: Math.max(0, (existing.chars - existing.baseline) / 4), seconds: existing.activeMs / 1000 },
             },
           }));
         }
@@ -721,7 +753,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             }
             if (row.kind === "tool_call") tools += 1;
           }
-          const chars = meter?.chars ?? generatedChars(chat.rows);
+          const chars = meter ? Math.max(0, meter.chars - meter.baseline) : generatedTurnChars(chat.rows);
           const tokens = Math.ceil(chars / 4);
           if (seconds > 0.2 && tokens > 0) {
             const decodeSeconds = meter && meter.activeMs > 0 ? meter.activeMs / 1000 : seconds;

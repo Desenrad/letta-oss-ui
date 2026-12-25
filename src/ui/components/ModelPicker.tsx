@@ -122,7 +122,6 @@ export function ModelPicker({
   const [strataMessage, setStrataMessage] = useState("");
   const [strataBusy, setStrataBusy] = useState(false);
   useEffect(() => {
-    if (!open) return;
     let live = true;
     // Poll while open: the startup path can bring Strata up in the background
     // (ensureStrataEngine), and the chip should flip to running without a click.
@@ -140,7 +139,7 @@ export function ModelPicker({
       live = false;
       clearInterval(timer);
     };
-  }, [open]);
+  }, []);
   const [hub, setHub] = useState<HubSearchReport | null>(null);
   const [hubBusy, setHubBusy] = useState(false);
   const [hubError, setHubError] = useState("");
@@ -378,7 +377,9 @@ export function ModelPicker({
       (isServerModel(selectedName) && fileName(model.name) === selectedFile),
   );
   const strataSelected = Boolean(value?.startsWith("openai-compatible/"));
-  const strataLoaded = strataSelected && Boolean(strataStatus?.running);
+  const strataChecked = strataStatus !== null;
+  const strataLoaded = strataSelected && strataStatus?.running === true;
+  const strataDown = strataSelected && strataStatus?.running === false;
   // A model being pulled into memory: loading is not instant (11s warm on this
   // machine), and without this the chip just sat on "cold" while nothing happened.
   const [loadingModel, setLoadingModel] = useState<string | null>(null);
@@ -520,13 +521,17 @@ export function ModelPicker({
         title={
           loading
             ? "Loading into memory. Ollama reports no percentage, so the bar cannot show one."
-            : strataLoaded
-              ? `Loaded by Strata on :8091 (${strataStatus?.models[0] ?? "model"}).`
+            : strataSelected
+              ? !strataChecked
+                ? "Checking the Strata engine on :8091..."
+                : strataLoaded
+                  ? `Loaded by Strata on :8091 (${strataStatus?.models[0] ?? "model"}).`
+                  : "Strata engine is not answering on :8091. Click to start it."
               : selectedLoaded
                 ? `Loaded: ${selectedLoaded.sizeGb.toFixed(1)} GB, ${selectedLoaded.vramGb.toFixed(1)} GB on GPU.`
                 : value
-                ? "Not loaded in memory right now."
-                : "No model selected."
+                  ? "Not loaded in memory right now."
+                  : "No model selected."
         }
       >
         <button
@@ -543,8 +548,26 @@ export function ModelPicker({
           {/* The status dot doubles as the memory control: hovering a loaded
               model turns the dot into an X (unload), a cold one into a check
               (load), so neither needs an extra chip. */}
-          {strataLoaded ? (
-            <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-success" title="Running on Strata :8091" />
+          {strataSelected ? (
+            strataLoaded ? (
+              <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-success" title="Running on Strata :8091" />
+            ) : !strataChecked ? (
+              <span className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent" title="Checking Strata on :8091" />
+            ) : (
+              <button
+                type="button"
+                aria-label="Start Strata"
+                title="Strata is not running. Click to start it on :8091"
+                disabled={loading}
+                className="relative inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void load(value ?? "");
+                }}
+              >
+                <span className={`inline-block h-1.5 w-1.5 rounded-full ${strataDown ? "bg-error" : "bg-muted"}`} />
+              </button>
+            )
           ) : selectedLoaded ? (
             <button
               type="button"
@@ -617,8 +640,12 @@ export function ModelPicker({
           <span className="shrink-0 text-[9px] uppercase text-muted">
             {loading
               ? "loading…"
-              : strataLoaded
-                ? "strata"
+              : strataSelected
+                ? !strataChecked
+                  ? "checking"
+                  : strataLoaded
+                    ? "strata"
+                    : "strata down"
                 : selectedLoaded
                   ? isServerModel(selectedLoaded.name)
                     ? "served"

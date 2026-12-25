@@ -116,6 +116,7 @@ const bridge = {
   },
   platform: process.platform,
   buildLabel: process.env.OSS_UI_BUILD_LABEL || "",
+  rendererReady: () => ipcRenderer.send("app:renderer-ready"),
 } as AppBridge;
 
 contextBridge.exposeInMainWorld("bridge", bridge);

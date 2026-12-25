@@ -7,6 +7,7 @@ import {
   session,
   shell,
   type MenuItemConstructorOptions,
+  ipcMain,
 } from "electron";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -327,6 +328,9 @@ if (process.env.OSS_UI_DEBUG_PORT) {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let splashWindow: BrowserWindow | null = null;
+let mainWindowShown = false;
+let revealSplashTimer: NodeJS.Timeout | null = null;
 let quitting = false;
 // Loopback bridge the LettaRemote phone portal uses to run turns in this app's
 // own runtime (so the desktop is the live view and the phone mirrors it).
@@ -552,6 +556,49 @@ function buildMenu(): Menu {
   return Menu.buildFromTemplate(template);
 }
 
+/** Show the real window once and dismiss the splash. Idempotent. */
+function showMainWindow(): void {
+  if (mainWindowShown || !mainWindow) return;
+  mainWindowShown = true;
+  if (revealSplashTimer) {
+    clearTimeout(revealSplashTimer);
+    revealSplashTimer = null;
+  }
+  if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close();
+  splashWindow = null;
+  mainWindow.maximize();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+/** Immediate lightweight loading window shown while Electron/Vite/backend boot. */
+function createSplash(): void {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>OSS-UI</title><style>
+    html,body{margin:0;height:100%;overflow:hidden;background:#0b1f1e;color:#e7f0ee;font-family:Segoe UI,system-ui,sans-serif;-webkit-app-region:drag}
+    .wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(120% 100% at 20% 0%,#183633 0%,#0b1f1e 65%)}
+    .mark{font-size:12px;letter-spacing:.28em;text-transform:uppercase;color:#6fb5a9;font-weight:700}
+    .title{font-size:30px;font-weight:800;letter-spacing:.06em}
+    .bar{width:210px;height:3px;border-radius:99px;background:#17302d;overflow:hidden}
+    .bar i{display:block;width:38%;height:100%;border-radius:99px;background:#3fd0bd;animation:slide 1.1s ease-in-out infinite}
+    .sub{font-size:12px;color:#8aa7a2;letter-spacing:.04em}
+    @keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+  </style></head><body><div class="wrap"><div class="mark">Local agent workspace</div><div class="title">OSS-UI</div><div class="bar"><i></i></div><div class="sub" id="s">Starting Letta...</div></div><script>const steps=['Starting Letta...','Connecting backend...','Loading agents...','Almost ready...'];let i=0;setInterval(()=>{i=(i+1)%steps.length;document.getElementById('s').textContent=steps[i];},1400);</script></body></html>`;
+  splashWindow = new BrowserWindow({
+    width: 440,
+    height: 260,
+    frame: false,
+    resizable: false,
+    movable: true,
+    show: true,
+    center: true,
+    skipTaskbar: true,
+    backgroundColor: "#0b1f1e",
+    webPreferences: { contextIsolation: true, nodeIntegration: false },
+  });
+  splashWindow.on("closed", () => { splashWindow = null; });
+  void splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -590,10 +637,9 @@ function createWindow(): void {
   });
 
   mainWindow.once("ready-to-show", () => {
-    // Open full size: this is a chat-and-tools app, and a 1200x800 box wastes the
-    // screen. Side-by-side panels and the artifact drawer need the room.
-    mainWindow?.maximize();
-    mainWindow?.show();
+    // Window is revealed by showMainWindow() after the renderer reports ready
+    // (replacing the splash); fallback timer guarantees it never stays hidden.
+    if (!splashWindow) showMainWindow();
   });
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -699,7 +745,10 @@ if (!app.requestSingleInstanceLock()) {
         broadcast({ type: "portal.open", conversationId: event.conversationId });
       }
     });
+    ipcMain.on("app:renderer-ready", () => showMainWindow());
+    createSplash();
     createWindow();
+    revealSplashTimer = setTimeout(() => showMainWindow(), 15_000);
     // After the window exists, so a cold load (minutes) never delays startup.
     void restoreLastModel();
     // The Strata engine is a persisted choice; bring it up in the background if

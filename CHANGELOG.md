@@ -100,6 +100,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Deep Research preset prompt now explicitly requires loading the deep-research skill and creating/updating a memory notepad at reference/research/<topic>.md before searching (chat notes only short status). Existing stored Deep Research presets are migrated on bootstrap (upgradePresets).
 - Footer per-model avg now folds liveModelSpeeds (current turn tokens/active streaming seconds) into the stored model average while a turn runs and updates during thinking/tool/write; commits to modelSpeeds at turn end.
 
+### Preset redesign, fast splash launch, Strata chip safeguards, live speed meter fixes
+- All built-in presets redesigned (v2) with explicit methodology, hard rules and output shape; versioned migration replaces older stored presets.
+- Added frameless fast splash window shown immediately; main window stays hidden until renderer reports ready (or 15s fallback), then splash closes and main maximizes/shows.
+- ModelPicker polls Strata status on mount/always (not only when open); Strata-selected chip now shows checking / STRATA / strata down instead of false cold; click starts Strata.
+- Stream meter baseline fixed to exclude prior chat history (no 3k start, no 470 end); stale live speed clears after 3s without generated output (tool waits); footer average blends live model sample while running.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
