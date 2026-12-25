@@ -68,6 +68,7 @@ export function FolderMenu({ cwd }: { cwd: string }) {
             <FolderIcon className="h-4 w-4 shrink-0 text-muted" />
             Choose folder...
           </DropdownMenu.Item>
+          <div className="mt-1 border-t border-border px-3 py-1.5 text-[10px] text-muted">One-shot: clears after you send this message.</div>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -280,6 +281,7 @@ function PresetPicker({
       <DropdownMenu.Trigger
         ref={triggerRef}
         className={`chip ${active.length > 0 ? "bg-accent text-brand-content" : ""}`}
+        data-tour="presets"
         title="Pick how the agent should work; several can be on at once"
       >
         Presets{active.length > 0 ? ` ${active.length}` : ""}
@@ -831,6 +833,7 @@ export function Composer({ disabled }: { disabled: boolean }) {
           rows={1}
           value={draft}
           disabled={disabled}
+          data-tour="composer"
           placeholder={
             disabled
               ? "Connect to Letta to start"

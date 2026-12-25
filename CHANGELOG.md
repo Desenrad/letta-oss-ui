@@ -137,6 +137,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Disable memory now opens a fresh chat and notifies why earlier context is not carried over.
 - Onboarding shows every launch during development (ALWAYS_SHOW_IN_DEV=true) pending proper interactive tour research (Wire m0053).
 
+### Guided onboarding tour from research (m0054)
+- Replaced info-only onboarding with a short spotlit tour using `data-tour` anchors: Welcome -> Settings/providers (local vs API) -> ModelPicker/engine -> Start chatting (composer, presets, notes/memory); skippable Feature Map screen covers presets, notes, memory, files, voice, iPhone/Tailscale, usage/budget.
+- Accessibility: role dialog, aria-live, focus moves to tooltip without trapping, Esc closes, ArrowLeft/Right navigate; step state persisted; replay via Settings > Connection Tour; ALWAYS_SHOW_IN_DEV still true during development. No new dependency (hand-rolled overlay).
+- Added one-shot preset footnote in composer picker.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

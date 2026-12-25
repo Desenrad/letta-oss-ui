@@ -429,6 +429,7 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
   return (
     <button
       type="button"
+      data-tour="voice"
       aria-label="Voice mode"
       aria-pressed={uiMode !== "off"}
       title={title}

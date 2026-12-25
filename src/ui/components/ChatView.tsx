@@ -465,6 +465,7 @@ export function ChatView() {
         {activeId ? (
           <button
             type="button"
+            data-tour="notes"
             onClick={() => void toggleNotes(activeId)}
             title="Notes for this chat: kept per conversation and sent to the agent every turn"
             className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${

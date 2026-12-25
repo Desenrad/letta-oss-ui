@@ -517,6 +517,7 @@ export function ModelPicker({
   return (
     <>
       <span
+        data-tour="model-picker"
         className={`chip min-w-0 max-w-[22rem] ${className ?? ""}`}
         title={
           loading

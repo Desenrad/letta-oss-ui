@@ -326,6 +326,7 @@ export function Sidebar() {
         <button
           type="button"
           disabled={!agentId}
+          data-tour="memory"
           onClick={openMemory}
           aria-pressed={memoryOpen}
           className={`mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${memoryOpen ? "bg-ink-900/8 text-ink-900" : "text-ink-800 hover:bg-ink-900/5"}`}
@@ -405,6 +406,7 @@ export function Sidebar() {
         <ConnectionBadge connection={connection} />
         <button
           type="button"
+          data-tour="settings"
           onClick={() => openSettings("connection")}
           aria-label="Settings"
           title="Settings"
