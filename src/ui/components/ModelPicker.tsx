@@ -126,8 +126,13 @@ export function ModelPicker({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
     };
+    const onCloseRequest = () => setOpen(false);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("oss-ui-close-model-picker", onCloseRequest);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("oss-ui-close-model-picker", onCloseRequest);
+    };
   }, [open]);
   useEffect(() => {
     let live = true;

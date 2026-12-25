@@ -1,6 +1,7 @@
 import { memo, useRef, useState } from "react";
 import { describeToolCallParts, firstSentence } from "../lib/format";
 import { parseAttachments } from "../lib/attachments";
+import { copyText } from "../lib/clipboard";
 import MDContent from "../render/markdown";
 import type { ChatCompactionRow, ChatRow, ChatTextRow, ChatToolRow } from "../types";
 import { ChevronRightIcon, Spinner } from "./icons";
@@ -43,7 +44,7 @@ const UserMessage = ({ row }: { row: ChatTextRow }) => {
               type="button"
               className="hover:text-ink-800"
               title="Copy the text exactly as written"
-              onClick={() => void navigator.clipboard.writeText(text)}
+              onClick={() => void copyText(text)}
             >
               copy
             </button>

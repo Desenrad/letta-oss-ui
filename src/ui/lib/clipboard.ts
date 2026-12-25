@@ -1,6 +1,11 @@
 /** Copy text with a DOM fallback because Electron/Chromium can reject the async clipboard. */
 export async function copyText(text: string): Promise<boolean> {
   try {
+    if (window.bridge?.copyText && (await window.bridge.copyText(text))) return true;
+  } catch {
+    // fall through to navigator/DOM copy
+  }
+  try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
       return true;

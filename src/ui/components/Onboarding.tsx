@@ -174,7 +174,7 @@ export function Onboarding() {
       if (state.settingsOpen) state.setSettingsOpen(false);
       if (state.view === "memory") state.openChat(state.activeId);
       window.setTimeout(() => {
-        document.querySelector<HTMLElement>('[data-tour="model-picker"] button')?.click();
+        visibleTarget('[data-tour="model-picker"]')?.querySelector<HTMLElement>("button")?.click();
       }, 180);
     } else if (id === "memory") {
       state.openMemory();
@@ -187,7 +187,7 @@ export function Onboarding() {
     }
     return () => {
       if (id === "cookbook") {
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        window.dispatchEvent(new Event("oss-ui-close-model-picker"));
       }
       if (id === "settings") useAppStore.getState().setSettingsOpen(false);
       if (id === "memory" && useAppStore.getState().view === "memory") {
@@ -220,9 +220,11 @@ export function Onboarding() {
     } catch {
       // storage unavailable
     }
+    window.dispatchEvent(new Event("oss-ui-close-model-picker"));
     const state = useAppStore.getState();
     if (state.settingsOpen) state.setSettingsOpen(false);
     if (state.view === "memory") state.openChat(state.activeId);
+    delete document.documentElement.dataset.tourActive;
     setOpen(false);
   };
 
@@ -333,18 +335,23 @@ export function Onboarding() {
   const roomRight = window.innerWidth - anchorRight;
   const tipHeightGuess = current.more ? (showMore ? 470 : 250) : 230;
   const tipLeft =
-    !rect
-      ? Math.round(window.innerWidth / 2 - tipWidth / 2)
-      : current.id === "composer"
-        ? Math.max(12, Math.min(window.innerWidth - tipWidth - 12, Math.round(rect.left + rect.width / 2 - tipWidth / 2)))
-        : roomRight > tipWidth + 16
-          ? anchorRight + 8
-          : Math.max(12, Math.min(window.innerWidth - tipWidth - 12, rect.left));
-  const tipTop = rect
-    ? current.id === "composer"
-      ? Math.max(12, rect.top - tipHeightGuess - 16)
-      : Math.max(12, Math.min(window.innerHeight - tipHeightGuess - 12, rect.top))
-    : Math.max(12, Math.round(window.innerHeight / 2 - tipHeightGuess / 2));
+    current.id === "cookbook"
+      ? Math.max(12, window.innerWidth - tipWidth - 16)
+      : !rect
+        ? Math.round(window.innerWidth / 2 - tipWidth / 2)
+        : current.id === "composer"
+          ? Math.max(12, Math.min(window.innerWidth - tipWidth - 12, Math.round(rect.left + rect.width / 2 - tipWidth / 2)))
+          : roomRight > tipWidth + 16
+            ? anchorRight + 8
+            : Math.max(12, Math.min(window.innerWidth - tipWidth - 12, rect.left));
+  const tipTop =
+    current.id === "cookbook"
+      ? Math.max(12, window.innerHeight - tipHeightGuess - 16)
+      : rect
+        ? current.id === "composer"
+          ? Math.max(12, rect.top - tipHeightGuess - 16)
+          : Math.max(12, Math.min(window.innerHeight - tipHeightGuess - 12, rect.top))
+        : Math.max(12, Math.round(window.innerHeight / 2 - tipHeightGuess / 2));
   const tipStyle: React.CSSProperties = { width: tipWidth, left: tipLeft, top: tipTop };
   const imageWidth = 360;
   const imageLeft = tipLeft - imageWidth - 14 >= 12 ? tipLeft - imageWidth - 14 : Math.min(window.innerWidth - imageWidth - 12, tipLeft + tipWidth + 14);

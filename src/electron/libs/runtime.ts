@@ -1101,7 +1101,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
 
   const plainMode = getMemoryDisabled();
   const targetAgentId = plainMode
-    ? await ensurePlainAgent(sdk, normalizeModelHandle(input.model) ?? undefined)
+    ? await ensurePlainAgent(sdk, normalizeModelHandle(input.model ?? getSettings().lastModel) ?? undefined)
     : input.agentId;
   let conversation: ConversationSummary;
   if (input.conversationId) {
@@ -1140,7 +1140,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   conversations.set(conversation.id, conversation);
 
   const memoryDisabled = getMemoryDisabled();
-  const effectiveModel = normalizeModelHandle(input.model ?? conversation.model);
+  const effectiveModel = normalizeModelHandle(input.model ?? conversation.model ?? getSettings().lastModel);
   const turn: Turn = {
     conversationId: conversation.id,
     accumulator: createTranscriptAccumulator(),

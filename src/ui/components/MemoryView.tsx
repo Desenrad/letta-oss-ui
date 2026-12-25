@@ -30,13 +30,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const FOLDER_INFO: Record<string, string> = {
-  system: "Core memory, always loaded in the model's context every turn. Keep it small - aim for under ~15k tokens (about 10% of the context budget).",
-  reference: "Long-term reference library, searched and read on demand (not always in context).",
-  notes: "Working notes for in-flight work and investigation logs; read when resuming an active task. Settled facts belong in reference/.",
-  skills: "Procedures the agent can load when relevant; not always loaded into context.",
-};
-
 function FileList({
   files,
   selected,
@@ -61,13 +54,18 @@ function FileList({
       // memfs-v2 keeps core memory at the memory root; present those files in a
       // collapsible system/ group. Nested folders under reference/, notes/, skills/
       // stay in their top-level group so each is one clear folder.
-      const group = directory === "" ? "system" : directory.split("/")[0] || "system";
+      const group =
+        directory === ""
+          ? file.kind === "image"
+            ? "attachments"
+            : "system"
+          : directory.split("/")[0] || "system";
       byDirectory.set(group, [...(byDirectory.get(group) ?? []), file]);
     }
     return {
       rootIndex: indexFiles,
       groups: [...byDirectory.entries()].sort(([a], [b]) => {
-        const order = ["system", "reference", "notes", "skills"];
+        const order = ["system", "reference", "notes", "skills", "attachments"];
         const ai = order.indexOf(a);
         const bi = order.indexOf(b);
         if (ai !== -1 || bi !== -1) return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
@@ -117,26 +115,22 @@ function FileList({
               <ChevronRightIcon
                 className={`h-3 w-3 shrink-0 transition-transform ${isCollapsed ? "" : "rotate-90"}`}
               />
-              <span className="min-w-0 flex-1 truncate">{directory}/</span>
+              <span className="min-w-0 flex-1 truncate font-semibold text-ink-700">
+                {directory}/ ({group.length})
+              </span>
               {directory === "system" ? (
                 <span
                   className={`shrink-0 text-[10px] tabular-nums ${
-                    Math.ceil(group.reduce((sum, item) => sum + item.content.length, 0) / 4) > 15000
+                    Math.ceil(group.filter((item) => item.kind !== "image").reduce((sum, item) => sum + item.content.length, 0) / 4) > 15000
                       ? "text-error"
                       : "text-muted-light"
                   }`}
-                  title="Estimated core memory tokens (about 4 characters per token; keep under ~15k tokens / 10% context)"
+                  title="Estimated core memory tokens (about 4 characters per token; keep under ~15k tokens ~10% context)"
                 >
-                  ~{Math.round((group.reduce((sum, item) => sum + item.content.length, 0) / 4) / 100) / 10}k tok
+                  ~{Math.round((group.filter((item) => item.kind !== "image").reduce((sum, item) => sum + item.content.length, 0) / 4) / 100) / 10}k tok
                 </span>
               ) : null}
-              <span className="shrink-0 text-[10px] tabular-nums text-muted-light">
-                {group.length}
-              </span>
             </button>
-            {FOLDER_INFO[directory] ? (
-              <p className="px-5 pb-1.5 text-[10px] leading-snug text-muted-light">{FOLDER_INFO[directory]}</p>
-            ) : null}
             {!isCollapsed && (
               <div className="ml-2 flex flex-col gap-0.5 border-l border-border pl-1.5">
                 {visible.map(fileButton)}

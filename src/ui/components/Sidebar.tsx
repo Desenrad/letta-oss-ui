@@ -8,6 +8,7 @@ import { ChatMedia } from "./ChatMedia";
 import {
   CheckIcon,
   ChevronDownIcon,
+  CloseIcon,
   MemoryIcon,
   MoreIcon,
   PlusIcon,
@@ -287,6 +288,9 @@ export function Sidebar() {
   const openMemory = useAppStore((state) => state.openMemory);
   const openSettings = useAppStore((state) => state.openSettings);
   const memoryOpen = useAppStore((state) => state.view === "memory");
+  const memoryDisabled = useAppStore((state) => state.settings?.memoryDisabled ?? false);
+  const saveSettings = useAppStore((state) => state.saveSettings);
+  const setNotice = useAppStore((state) => state.setNotice);
   const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
   const [resuming, setResuming] = useState<ConversationSummary | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -326,33 +330,57 @@ export function Sidebar() {
           New chat
           <kbd className="ml-auto font-sans text-xs text-muted-light">{isMac ? "⌘N" : "Ctrl+N"}</kbd>
         </button>
-        <button
-          type="button"
-          disabled={!agentId}
-          data-tour="memory"
-          onClick={openMemory}
-          aria-pressed={memoryOpen}
-          className={`mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${memoryOpen ? "bg-ink-900/8 text-ink-900" : "text-ink-800 hover:bg-ink-900/5"}`}
-        >
-          <MemoryIcon className="h-4 w-4" />
-          Memory
-        </button>
+        <div className="relative mt-1">
+          <button
+            type="button"
+            disabled={!agentId}
+            data-tour="memory"
+            onClick={openMemory}
+            aria-pressed={memoryOpen}
+            className={`flex w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-sm font-medium text-ink-800 transition-colors hover:bg-surface-tertiary disabled:cursor-not-allowed disabled:opacity-50 ${memoryOpen ? "bg-surface-tertiary" : ""}`}
+          >
+            <MemoryIcon className="h-4 w-4" />
+            Memory
+          </button>
+          {memoryDisabled ? (
+            <button
+              type="button"
+              title="Memory is off - click to enable memory"
+              aria-label="Enable memory"
+              onClick={(event) => {
+                event.stopPropagation();
+                void saveSettings({ memoryDisabled: false }).then(() => {
+                  setNotice("Memory enabled - new turns can use memory files and skills again.", "info");
+                });
+              }}
+              className="absolute right-2 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded-full border border-border bg-surface-secondary text-muted hover:text-ink-900"
+            >
+              <CloseIcon className="h-3 w-3" />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <nav className="mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
-        <div className="mb-2 flex overflow-hidden rounded-lg border border-border">
-          {(["recent", "archived"] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setListFilter(value)}
-              className={`flex-1 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wide transition-colors ${
-                listFilter === value ? "bg-accent text-brand-content" : "text-muted hover:bg-surface-tertiary hover:text-ink-800"
-              }`}
-            >
-              {value === "recent" ? `Recent (${recentConversations.length})` : `Archived (${archivedConversations.length})`}
-            </button>
-          ))}
+        <div className="mb-2 flex items-center gap-2">
+          {(["recent", "archived"] as const).map((value) => {
+            const active = listFilter === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setListFilter(value)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide transition-all ${
+                  active
+                    ? "border-accent/55 text-white shadow-[0_0_10px_rgba(154,245,220,0.18)]"
+                    : "border-border text-muted shadow-[0_0_6px_rgba(154,245,220,0.06)] hover:border-accent/40 hover:text-ink-800"
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${active ? "bg-accent" : "bg-muted-light"}`} />
+                {value === "recent" ? `Recent (${recentConversations.length})` : `Archived (${archivedConversations.length})`}
+              </button>
+            );
+          })}
         </div>
         {listFilter === "recent" && agentId && conversationsLoaded && recentConversations.length === 0 && (
           <p className="px-2.5 py-3 text-xs text-muted">No chats yet.</p>

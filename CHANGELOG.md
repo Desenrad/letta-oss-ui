@@ -158,6 +158,15 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Disable memory now uses hidden memory-free plain agent (no MemFS/memory/notes/skills), fixing stateless model error and leaking memory.
 - Spline continues to Responding dot with aligned text; composer blur starts lower; voice speed accepts 0.5 and works on Phonon/Piper/Pocket via atempo; voice test note cleaned.
 
+### Tour Cookbook fix, memory polish, buttons/settings/copy fixes, 3D map legend
+- Tour: Cookbook tooltip bottom-right; next no longer closes tour (custom close-picker event instead of Escape); provider links in search settings; all steps audited.
+- Memory: folder count inline `folder/ (n)`, removed folder prose from pane (kept in tour More info), root image (profile.png) grouped under attachments/, system token estimate kept; Memory search highlight/dim already in.
+- Sidebar Recent/Archived restyled as separate glow pills; cursor/active text; memory-off X on memory button (matching New chat style); composer memory-off chip with red glow and X to re-enable; old chats explain memory-free restriction.
+- Settings matches file-viewer blur/dim, tabs wrap (no vertical scroll), provider API docs/key links.
+- Copy: error notices selectable/copyable; user message copy uses bridge fallback.
+- MemoryMap3D mouse legend added; Wire m0061 sent for 3D memory map visual research.
+- Plain memory-free agent falls back to lastModel to avoid placeholder OpenAI key error.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

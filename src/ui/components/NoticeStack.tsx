@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { copyText } from "../lib/clipboard";
 import type { AppNotice } from "../types";
 import { useAppStore } from "../store";
 import { CloseIcon } from "./icons";
@@ -42,6 +43,7 @@ const NOTICE_LABEL: Record<AppNotice["kind"], string> = {
 function Toast({ notice }: { notice: AppNotice }) {
   const dismissNotice = useAppStore((state) => state.dismissNotice);
   const timer = useRef<number | undefined>(undefined);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     window.clearTimeout(timer.current);
@@ -56,15 +58,15 @@ function Toast({ notice }: { notice: AppNotice }) {
       role={notice.kind === "error" ? "alert" : "status"}
       className={`pointer-events-auto flex w-full animate-[toast_0.18s_ease-out] motion-reduce:animate-none items-start gap-3 rounded-[9px] border bg-[#1d222b] px-[11px] py-[9px] text-white shadow-elevated ${NOTICE_TONE[notice.kind]}`}
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 select-text">
         {NOTICE_LABEL[notice.kind] ? (
           <div className="text-[9px] font-semibold uppercase tracking-wide text-white/45">
             {NOTICE_LABEL[notice.kind]}
           </div>
         ) : null}
-        <div className="text-xs leading-snug break-words">{notice.message}</div>
+        <div className="whitespace-pre-wrap break-words text-xs leading-snug">{notice.message}</div>
         {notice.detail ? (
-          <div className="mt-0.5 truncate text-[11px] text-white/55" title={notice.detail}>
+          <div className="mt-0.5 break-words text-[11px] text-white/55" title={notice.detail}>
             {notice.detail}
           </div>
         ) : null}
@@ -85,6 +87,22 @@ function Toast({ notice }: { notice: AppNotice }) {
           </div>
         ) : null}
       </div>
+      <button
+        type="button"
+        aria-label="Copy notice text"
+        title="Copy this message"
+        className="shrink-0 text-[10px] text-white/50 hover:text-white"
+        onClick={() => {
+          const full = notice.detail ? `${notice.message}\n${notice.detail}` : notice.message;
+          void copyText(full).then((ok) => {
+            if (!ok) return;
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1200);
+          });
+        }}
+      >
+        {copied ? "copied" : "copy"}
+      </button>
       <button
         type="button"
         aria-label="Dismiss"

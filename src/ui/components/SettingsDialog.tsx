@@ -288,36 +288,42 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
             label: "Google (web results)",
             note: "No key needed. Searches in a hidden browser (real Chromium).",
             detail: "No API key or signup. Results are read from Google's web page in a hidden browser, so they look like normal browsing. Google can show a consent wall or CAPTCHA; enable another provider as a fallback.",
+            keyUrl: "https://developers.google.com/custom-search/v1/overview",
           },
           {
             id: "searxng",
             label: "SearXNG instance",
             note: "Self-hosted metasearch; needs its URL.",
             detail: "Point at a SearXNG base URL (for example http://127.0.0.1:8080). Its JSON output must be enabled in search.formats. No API key and no quota.",
+            keyUrl: "https://docs.searxng.org/admin/installation.html",
           },
           {
             id: "brave",
             label: "Brave Search API",
             note: "Best quality; needs an API key (card required, $5 credit ~1,000 searches).",
-            detail: "Get a key at brave.com/search/api. Brave has no standalone free plan; every plan needs a card and includes about $5 monthly credit (about 1,000 requests).",
+            detail: "Brave has no standalone free plan; every plan needs a card and includes about $5 monthly credit (about 1,000 requests). Grab a key from the Brave Search API dashboard.",
+            keyUrl: "https://brave.com/search/api/",
           },
           {
             id: "bing",
             label: "Bing (RSS)",
             note: "No key needed. Parses Bing RSS results.",
-            detail: "No key or signup. Uses Bing's RSS output; can be throttled under heavy use.",
+            detail: "No key or signup. Uses Bing's RSS output; can be throttled under heavy use. An optional Bing Web Search API key can be stored below.",
+            keyUrl: "https://www.microsoft.com/en-us/bing/apis/bing-web-search-api",
           },
           {
             id: "ddg",
             label: "DuckDuckGo",
             note: "No key needed. Hidden browser, fetch fallback.",
             detail: "No key or signup. Uses a hidden browser and falls back to the HTML endpoint. DuckDuckGo can answer with a CAPTCHA/202 challenge when it suspects automation; keep another provider enabled as backup.",
+            keyUrl: "",
           },
           {
             id: "mojeek",
             label: "Mojeek",
             note: "No key needed. Independent search index.",
-            detail: "No key or signup. Uses Mojeek's public web results; a smaller independent index.",
+            detail: "No key or signup. Uses Mojeek's public web results; a smaller independent index. An optional Mojeek API key can be stored below.",
+            keyUrl: "https://www.mojeek.com/services/search/web-search-api",
           },
         ].map((provider) => {
           const enabled = providers.includes(provider.id);
@@ -360,6 +366,16 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
               {expanded ? (
                 <div className="grid gap-2 border-t border-border bg-surface-secondary px-3 py-2.5">
                   <p className="text-xs text-muted">{provider.detail}</p>
+                  {provider.keyUrl ? (
+                    <a
+                      className="text-xs text-accent underline underline-offset-2 hover:opacity-80"
+                      href={provider.keyUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {provider.id === "searxng" ? "SearXNG setup docs" : "Get an API key / docs"}
+                    </a>
+                  ) : null}
                   {provider.id === "searxng" ? (
                     <div className="grid gap-1.5">
                       <span className="text-xs font-medium text-ink-700">SearXNG URL</span>
@@ -1330,7 +1346,7 @@ export function SettingsDialog() {
   return (
     <Dialog.Root open={open} onOpenChange={setSettingsOpen} modal={false}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xl" />
         <Dialog.Content
           aria-describedby={undefined}
           className="fixed left-1/2 top-1/2 z-[85] flex max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-elevated focus:outline-none"
@@ -1356,7 +1372,7 @@ export function SettingsDialog() {
               <CloseIcon className="h-4 w-4" />
             </Dialog.Close>
           </div>
-          <div role="tablist" className="mt-3 flex gap-1 overflow-x-auto border-b border-border whitespace-nowrap">
+          <div role="tablist" className="mt-3 flex flex-wrap gap-1 border-b border-border">
             {TABS.map((item) => (
               <button
                 key={item.id}

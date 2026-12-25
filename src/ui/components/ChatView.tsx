@@ -393,6 +393,9 @@ export function ChatView() {
     if (seconds <= 0 || tokens <= 0) return null;
     return { model: chatModel, tps: Math.round(tokens / seconds), live: Boolean(live) };
   }, [chatModel, modelSpeeds, liveModelSpeeds]);
+  const memoryDisabled = useAppStore((state) => state.settings?.memoryDisabled ?? false);
+  const saveSettings = useAppStore((state) => state.saveSettings);
+  const setNotice = useAppStore((state) => state.setNotice);
   const [copiedId, setCopiedId] = useState(false);
   useEffect(() => {
     if (!turnProgress?.done) return;
@@ -741,7 +744,30 @@ export function ChatView() {
             </span>
           ) : null}
         </div>
-        <ModelPicker value={model} models={models} onChange={setModel} className="shrink-0" />
+        <div className="flex shrink-0 items-center gap-2">
+          <ModelPicker value={model} models={models} onChange={setModel} className="shrink-0" />
+          {memoryDisabled ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-error/40 bg-surface-secondary px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-white shadow-[0_0_8px_rgba(239,68,68,0.45)]"
+              style={{ textShadow: "0 0 6px rgba(239,68,68,0.85)" }}
+            >
+              memory off
+              <button
+                type="button"
+                title="Memory is off - click to enable memory"
+                aria-label="Enable memory"
+                onClick={() => {
+                  void saveSettings({ memoryDisabled: false }).then(() => {
+                    setNotice("Memory enabled - new turns can use memory files and skills again.", "info");
+                  });
+                }}
+                className="grid h-3.5 w-3.5 place-items-center rounded-full text-white/80 hover:text-white"
+              >
+                <CloseIcon className="h-3 w-3" />
+              </button>
+            </span>
+          ) : null}
+        </div>
         <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
           {lastSources.length > 0 ? (
             <span className="min-w-0 truncate text-[10px] text-muted">

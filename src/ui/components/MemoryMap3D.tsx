@@ -330,10 +330,41 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       {hover ? (
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-surface/90 px-2 py-1 text-[11px] text-ink-600">
           {hover.startsWith("folder:")
-            ? `${hover.slice(7)} folder ? double-click to focus`
-            : `${hover} ? click to open`}
+            ? `${hover.slice(7)} folder - double-click to focus`
+            : `${hover} - click to open`}
         </div>
       ) : null}
+      <div className="pointer-events-none absolute bottom-2 right-2 flex items-center gap-4 rounded-xl border border-border bg-surface/85 px-3 py-2 text-[10px] text-muted backdrop-blur">
+        <div className="flex items-center gap-2">
+          <svg width="34" height="38" viewBox="0 0 34 38" fill="none" aria-hidden="true">
+            <path d="M12 8.5V5.5a2 2 0 0 1 4 0v6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="M16 11V4.5a2 2 0 0 1 4 0V11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="M20 11V6.5a2 2 0 0 1 4 0V17c0 4-2.5 7-6.5 7h-3.7c-2.6 0-4-1.2-5.2-3.4L6 15.5a2 2 0 0 1 3.5-1.8L11 17V8.5a2 2 0 0 1 4 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M12 5.5a2 2 0 0 1 4 0V11H12z" fill="var(--color-accent)" opacity="0.85" />
+            <path d="M4 20a13 13 0 0 1 5-9.5M4 20l-1.5-4M4 20l4-1.2" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
+            <path d="M30 20a13 13 0 0 1-5 9.5M30 20l1.5-4M30 20l-4-1.2" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
+            <path d="M8 31a13 13 0 0 0 18 0" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
+          </svg>
+          <div>
+            <div className="font-semibold text-ink-700">Left drag</div>
+            <div>Orbit view</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <svg width="34" height="38" viewBox="0 0 34 38" fill="none" aria-hidden="true">
+            <path d="M12 8.5V5.5a2 2 0 0 1 4 0v6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="M16 11V4.5a2 2 0 0 1 4 0V11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="M20 11V6.5a2 2 0 0 1 4 0V17c0 4-2.5 7-6.5 7h-3.7c-2.6 0-4-1.2-5.2-3.4L6 15.5a2 2 0 0 1 3.5-1.8L11 17V8.5a2 2 0 0 1 4 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M20 6.5a2 2 0 0 1 4 0v5h-4z" fill="var(--color-accent)" opacity="0.85" />
+            <path d="M17 33V25M17 25l-3 3M17 25l3 3M11 29h12M11 29l3-3M11 29l3 3M23 29l-3-3M23 29l-3 3" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
+          </svg>
+          <div>
+            <div className="font-semibold text-ink-700">Right drag</div>
+            <div>Pan view</div>
+          </div>
+        </div>
+        <div className="text-muted-light">Wheel: zoom - Double-click: focus / reset</div>
+      </div>
     </div>
   );
 }
