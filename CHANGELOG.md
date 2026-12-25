@@ -167,6 +167,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - MemoryMap3D mouse legend added; Wire m0061 sent for 3D memory map visual research.
 - Plain memory-free agent falls back to lastModel to avoid placeholder OpenAI key error.
 
+### Tour placement/notes/photo preview + tok/s spike fix
+- Cookbook/voice tour bubbles anchored bottom/right above 72px taskbar-safe margin; composer bubble anchored above highlight; Notes step opens newest chat so Notes button exists; voice phone image is a second clickable bubble with full-screen preview; no overlap with voice button.
+- Stream meter only counts measured streaming intervals; first chunk after prefill (>5s gap) excluded from numerator/time, preventing 3k tok/s spikes and slowing decay.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

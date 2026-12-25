@@ -123,6 +123,7 @@ export function Onboarding() {
   const [rect, setRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const [phase, setPhase] = useState<"steps" | "phone-ask" | "phone-guide" | "map">("steps");
   const [showMore, setShowMore] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState(false);
   const tipRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -180,7 +181,22 @@ export function Onboarding() {
       state.openMemory();
     } else if (id === "notes") {
       if (state.view === "memory") state.openChat(state.activeId);
-      if (state.activeId && !state.notesOpen[state.activeId]) void state.toggleNotes(state.activeId);
+      let targetChat = state.activeId;
+      let openedForTour = false;
+      if (!targetChat) {
+        const latest = state.conversations.find((item) => !item.archived);
+        if (latest) {
+          targetChat = latest.id;
+          openedForTour = true;
+          state.openChat(latest.id);
+        }
+      }
+      if (targetChat) {
+        window.setTimeout(() => {
+          const current = useAppStore.getState();
+          if (current.activeId && !current.notesOpen[current.activeId]) void current.toggleNotes(current.activeId);
+        }, openedForTour ? 180 : 0);
+      }
     } else {
       if (state.settingsOpen) state.setSettingsOpen(false);
       if (state.view === "memory") state.openChat(state.activeId);
@@ -188,6 +204,12 @@ export function Onboarding() {
     return () => {
       if (id === "cookbook") {
         window.dispatchEvent(new Event("oss-ui-close-model-picker"));
+      }
+      if (id === "notes") {
+        const current = useAppStore.getState();
+        if (current.view === "chat" && current.activeId && current.notesOpen[current.activeId]) {
+          void current.toggleNotes(current.activeId);
+        }
       }
       if (id === "settings") useAppStore.getState().setSettingsOpen(false);
       if (id === "memory" && useAppStore.getState().view === "memory") {
@@ -247,6 +269,10 @@ export function Onboarding() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
+        if (photoPreview) {
+          setPhotoPreview(false);
+          return;
+        }
         close();
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
@@ -333,28 +359,33 @@ export function Onboarding() {
   const tipWidth = 380;
   const anchorRight = rect ? rect.left + rect.width + pad : 0;
   const roomRight = window.innerWidth - anchorRight;
+  const SAFE_BOTTOM = 72; // clear the Windows taskbar even when the app window is borderless
   const tipHeightGuess = current.more ? (showMore ? 470 : 250) : 230;
-  const tipLeft =
-    current.id === "cookbook"
-      ? Math.max(12, window.innerWidth - tipWidth - 16)
-      : !rect
-        ? Math.round(window.innerWidth / 2 - tipWidth / 2)
-        : current.id === "composer"
-          ? Math.max(12, Math.min(window.innerWidth - tipWidth - 12, Math.round(rect.left + rect.width / 2 - tipWidth / 2)))
-          : roomRight > tipWidth + 16
-            ? anchorRight + 8
-            : Math.max(12, Math.min(window.innerWidth - tipWidth - 12, rect.left));
-  const tipTop =
-    current.id === "cookbook"
-      ? Math.max(12, window.innerHeight - tipHeightGuess - 16)
-      : rect
-        ? current.id === "composer"
-          ? Math.max(12, rect.top - tipHeightGuess - 16)
-          : Math.max(12, Math.min(window.innerHeight - tipHeightGuess - 12, rect.top))
-        : Math.max(12, Math.round(window.innerHeight / 2 - tipHeightGuess / 2));
-  const tipStyle: React.CSSProperties = { width: tipWidth, left: tipLeft, top: tipTop };
   const imageWidth = 360;
-  const imageLeft = tipLeft - imageWidth - 14 >= 12 ? tipLeft - imageWidth - 14 : Math.min(window.innerWidth - imageWidth - 12, tipLeft + tipWidth + 14);
+  let tipStyle: React.CSSProperties;
+  if (current.id === "cookbook") {
+    // Bottom-right, above the taskbar, never covering the Cookbook's model table.
+    tipStyle = { width: tipWidth, right: 16, bottom: SAFE_BOTTOM };
+  } else if (current.id === "voice") {
+    // Above the composer on the right, with the phone image as a second bubble to its left.
+    tipStyle = { width: tipWidth, right: 16, bottom: 118 };
+  } else if (current.id === "composer" && rect) {
+    tipStyle = {
+      width: tipWidth,
+      left: Math.max(12, Math.min(window.innerWidth - tipWidth - 12, Math.round(rect.left + rect.width / 2 - tipWidth / 2))),
+      bottom: Math.max(SAFE_BOTTOM, window.innerHeight - rect.top + 12),
+    };
+  } else if (rect) {
+    const left = roomRight > tipWidth + 16 ? anchorRight + 8 : Math.max(12, Math.min(window.innerWidth - tipWidth - 12, rect.left));
+    const maxTop = window.innerHeight - tipHeightGuess - SAFE_BOTTOM;
+    tipStyle = { width: tipWidth, left, top: Math.max(12, Math.min(maxTop, rect.top)) };
+  } else {
+    tipStyle = { width: tipWidth, left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
+  }
+  const imageStyle: React.CSSProperties =
+    current.id === "voice"
+      ? { width: imageWidth, right: tipWidth + 30, bottom: 118 }
+      : { width: imageWidth, left: 16, bottom: SAFE_BOTTOM };
 
   return (
     <div className="fixed inset-0 z-[95] pointer-events-auto" style={{ pointerEvents: "auto" }} role="dialog" aria-modal="false" aria-label="Welcome tour" onPointerDown={(event) => event.stopPropagation()}>
@@ -413,10 +444,38 @@ export function Onboarding() {
       {current.image ? (
         <div
           className="absolute rounded-2xl border border-border bg-surface p-2.5 shadow-2xl"
-          style={{ width: imageWidth, left: Math.max(12, imageLeft), top: tipTop }}
+          style={imageStyle}
         >
-          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Mobile voice view</div>
-          <img src={current.image} alt="Phone voice mode preview" className="max-h-64 w-full rounded-xl border border-border object-contain" />
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Mobile voice view</span>
+            <span className="text-[9px] text-muted-light">click to enlarge</span>
+          </div>
+          <button
+            type="button"
+            className="block w-full cursor-zoom-in rounded-xl focus:outline-none focus:ring-1 focus:ring-accent"
+            onClick={() => setPhotoPreview(true)}
+            title="Open preview"
+          >
+            <img src={current.image} alt="Phone voice mode preview" className="max-h-64 w-full rounded-xl border border-border object-contain" />
+          </button>
+        </div>
+      ) : null}
+      {photoPreview && current.image ? (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-8 backdrop-blur-xl"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile voice preview"
+          onClick={() => setPhotoPreview(false)}
+        >
+          <img src={current.image} alt="Mobile voice mode preview enlarged" className="max-h-[88vh] max-w-[92vw] rounded-xl border border-border object-contain shadow-2xl" />
+          <button
+            type="button"
+            className="absolute right-5 top-5 rounded-full border border-border bg-surface/90 px-3 py-1.5 text-xs text-ink-800"
+            onClick={() => setPhotoPreview(false)}
+          >
+            Close
+          </button>
         </div>
       ) : null}
     </div>

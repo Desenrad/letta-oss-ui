@@ -516,7 +516,7 @@ function writeLastChat(agentId: string, conversationId: string): void {
   }
 }
 
-type StreamMeter = { chars: number; baseline: number; last: number; lastDeltaAt: number; activeMs: number; tps: number };
+type StreamMeter = { chars: number; baseline: number; countedChars: number; last: number; lastDeltaAt: number; activeMs: number; tps: number };
 const streamMeters = new Map<string, StreamMeter>();
 
 /** Model-generated characters only: assistant/reasoning text + tool call arguments. */
@@ -652,7 +652,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       case "turn.started":
         {
           const base = generatedChars(get().chats[event.conversationId]?.rows ?? []);
-          streamMeters.set(event.conversationId, { chars: base, baseline: base, last: Date.now(), lastDeltaAt: 0, activeMs: 0, tps: 0 });
+          streamMeters.set(event.conversationId, { chars: base, baseline: base, countedChars: 0, last: Date.now(), lastDeltaAt: 0, activeMs: 0, tps: 0 });
         }
         set((state) => ({
           // The search row belongs to the message that was just sent; once its
@@ -672,7 +672,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         const now = Date.now();
         const beforeRows = get().chats[event.conversationId]?.rows ?? [];
         const base = generatedChars(beforeRows);
-        const existing = streamMeters.get(event.conversationId) ?? { chars: base, baseline: base, last: now, lastDeltaAt: 0, activeMs: 0, tps: 0 };
+        const existing = streamMeters.get(event.conversationId) ?? { chars: base, baseline: base, countedChars: 0, last: now, lastDeltaAt: 0, activeMs: 0, tps: 0 };
         let nextLive = existing.tps || undefined;
         set((state) =>
           patchChat(state, event.conversationId, (chat) => {
@@ -681,13 +681,23 @@ export const useAppStore = create<AppState>((set, get) => ({
             const delta = total - existing.chars;
             const gap = Math.max(0, (now - existing.last) / 1000);
             if (delta > 0) {
-              if (gap > 0 && gap < 5) existing.activeMs += gap * 1000;
+              // First chunk after prefill/tool wait arrives with an unknown
+              // generation duration (gap > 5s): do not charge its tokens to a
+              // tiny subsequent interval, which caused 3k tok/s spikes.
+              const measurable = gap > 0 && gap < 5;
+              if (measurable) {
+                existing.activeMs += gap * 1000;
+                existing.countedChars += delta;
+              }
               existing.chars = total;
               existing.last = now;
               existing.lastDeltaAt = now;
-              const tokens = Math.max(0, (total - existing.baseline) / 4);
-              if (existing.activeMs > 0) existing.tps = Math.round(tokens / (existing.activeMs / 1000));
-              nextLive = existing.tps || nextLive;
+              if (measurable && existing.activeMs > 0 && existing.countedChars > 0) {
+                existing.tps = Math.round((existing.countedChars / 4) / (existing.activeMs / 1000));
+                nextLive = existing.tps;
+              } else if (!measurable) {
+                nextLive = undefined;
+              }
             } else {
               // No generated output: tool work / waiting. Do not show a frozen stale number.
               if (now - existing.last > 3000) nextLive = undefined;
@@ -705,7 +715,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           set((state) => ({
             liveModelSpeeds: {
               ...state.liveModelSpeeds,
-              [model]: { tokens: Math.max(0, (existing.chars - existing.baseline) / 4), seconds: existing.activeMs / 1000 },
+              [model]: { tokens: Math.max(0, existing.countedChars / 4), seconds: existing.activeMs / 1000 },
             },
           }));
         }
@@ -757,10 +767,11 @@ export const useAppStore = create<AppState>((set, get) => ({
           const tokens = Math.ceil(chars / 4);
           if (seconds > 0.2 && tokens > 0) {
             const decodeSeconds = meter && meter.activeMs > 0 ? meter.activeMs / 1000 : seconds;
-            const tps = meter && meter.tps > 0 ? meter.tps : Math.round(tokens / Math.max(0.1, decodeSeconds));
+            const measuredTokens = meter && meter.countedChars > 0 ? meter.countedChars / 4 : tokens;
+            const tps = meter && meter.tps > 0 ? meter.tps : Math.round(measuredTokens / Math.max(0.1, decodeSeconds));
             const rounded = Math.round(seconds * 10) / 10;
             finishedTurn = { tokens, seconds: rounded, tools };
-            get().recordTurnSpeed(event.conversationId, tokens, decodeSeconds);
+            get().recordTurnSpeed(event.conversationId, measuredTokens, decodeSeconds);
             finishedTurnTps = tps;
           }
         }
@@ -1410,7 +1421,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         delete chats[conversationId];
         return {
           chats,
-          conversations: state.conversations.filter((item) => item.id !== conversationId),
+          conversations: state.conversations.map((item) =>
+            item.id === conversationId ? { ...item, archived: true } : item,
+          ),
           activeId: state.activeId === conversationId ? null : state.activeId,
         };
       });
