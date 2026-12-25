@@ -46,3 +46,23 @@ See memory notes `letta-self-development-plan-draft.md` for the complete plan.
 3. Integration test harness with temp userData/backend/ports + disposable test agent.
 4. Path-guard permission policy + approvals (no separate Windows user).
 5. Cost telemetry.
+
+## Harness implemented (Dec 25 2026)
+`C:\Users\PC\Documents\LettaLocalHarness`:
+- `preview-env.psd1` ? paths/ports for stable `E:\letta-oss-ui`, preview clone `E:\letta-preview`,
+  state `E:\letta-preview-state` (backend/userData/logs), ports 5273/9433/9981/9891.
+- `start-backend.ps1` ? starts the preview Letta app-server on ws://127.0.0.1:9891 with isolated
+  `LETTA_LOCAL_BACKEND_DIR`, writes `backend-preview.json` handshake (pid/port/version), refuses duplicates.
+- `launch-preview.ps1` ? seeds safe preview settings (no secrets), transpiles preview Electron, starts
+  external backend + Vite 5273, launches preview Electron with isolated userData/CDP/bridge, reuses
+  stable llama 8099, waits for CDP 9433. Repairs missing Electron dist from stable after bun install.
+- `stop-preview.ps1` ? stops only preview processes/backend; verified stable app/portal keep running.
+- `promote-preview.ps1 -Approve` ? runs `bun run check` in preview, commits/pushes preview, stops stable,
+  backs up stable source + OSS-UI app data, swaps preview into stable, creates a fresh preview clone,
+  seeds next preview state, relaunches stable; records `backups/promotion-*.json`.
+- `rollback-preview.ps1 -Approve [Backup]` ? stops stable, restores a `backups/stable-*` clone, relaunches.
+- `README.md` ? commands and isolation table.
+
+Verified Dec 25: fresh side-by-side launch worked (stable on 9333/5173/9880/9881/8099, preview on
+9433/5273/9891 with preview userData and no agent yet because preview backend is fresh); stop-preview
+left stable untouched. Promote/rollback scripts syntax-checked; actual promotion awaits user approval.

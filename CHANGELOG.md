@@ -37,6 +37,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Added OSS_UI_VITE_PORT support (dev electron/app URL follows env) for isolated preview Vite ports.
 - Added docs/SELF-DEVELOPMENT.md with verified architecture, env contract, two-clone preview->stable workflow, port plan and next stages.
 
+### LettaLocalHarness preview environment
+- Created C:\Users\PC\Documents\LettaLocalHarness with preview-env config, start-backend, launch-preview, stop-preview, stop-stable, promote-preview (-Approve) and rollback-preview (-Approve) scripts plus README.
+- Created preview clone E:\letta-preview from stable E:\letta-oss-ui (own node_modules/Electron binary, origin GitHub).
+- Verified fresh side-by-side preview launch: external backend 9891, Vite 5273, CDP 9433, own userData E:\letta-preview-state\oss-ui; stable 9333/5173/9880/9881/8099 stayed up; stop-preview cleaned only preview.
+- Promote/rollback scripts syntax-checked; not executed. Portal backend.py respects LETTA_LOCAL_BACKEND_DIR (outside repo).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
