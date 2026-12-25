@@ -3,8 +3,10 @@
 // One panel per conversation: switching chats switches notes.
 import { useEffect, useState } from "react";
 import { useAppStore } from "../store";
+import MDContent from "../render/markdown";
 import { CloseIcon, PinIcon } from "./icons";
 import { SplitHandle } from "./SplitHandle";
+import { obsidianToMarkdown } from "../lib/notesFormat";
 
 /** How long typing pauses before the notes are written to disk. */
 const SAVE_DELAY_MS = 600;
@@ -21,6 +23,7 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
   // the component is remounted per conversation (key={activeId}), so a plain
   // useState initializer adopts each new saved text without an effect.
   const [draft, setDraft] = useState(text);
+  const [view, setView] = useState<"preview" | "edit">(() => (text.trim() ? "preview" : "edit"));
   const [lastSaved, setLastSaved] = useState({ conversationId, text });
   if (lastSaved.conversationId !== conversationId || lastSaved.text !== text) {
     setLastSaved({ conversationId, text });
@@ -55,6 +58,24 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
           <span className="min-w-0 flex-1 truncate text-[10px] text-muted-light" title="Sent with every turn in this chat">
             sent with every turn
           </span>
+          <div className="flex items-center rounded-md border border-border bg-surface-secondary p-0.5 text-[10px]">
+            <button
+              type="button"
+              onClick={() => setView("preview")}
+              className={`rounded px-1.5 py-0.5 ${view === "preview" ? "bg-accent/15 font-medium text-accent" : "text-muted hover:text-ink-800"}`}
+              title="Formatted notes preview"
+            >
+              Preview
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("edit")}
+              className={`rounded px-1.5 py-0.5 ${view === "edit" ? "bg-accent/15 font-medium text-accent" : "text-muted hover:text-ink-800"}`}
+              title="Edit markdown source"
+            >
+              Edit
+            </button>
+          </div>
           <button
             type="button"
             className="rounded p-0.5 text-muted hover:text-ink-800"
@@ -65,13 +86,26 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
             <CloseIcon className="h-3.5 w-3.5" />
           </button>
         </header>
-        <textarea
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder={"Scratch space for this chat.\nKept per conversation and sent to the agent every turn:\nfindings, decisions, todo items, anything worth not re-deriving."}
-          spellCheck={false}
-          className="min-h-0 flex-1 resize-none bg-transparent px-3 py-2 font-mono text-[12px] leading-5 text-ink-800 outline-none placeholder:text-muted-light"
-        />
+        {view === "preview" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[13px] leading-relaxed text-ink-800">
+            {draft.trim() ? (
+              <MDContent text={obsidianToMarkdown(draft)} />
+            ) : (
+              <p className="text-xs text-muted">
+                No notes yet. Click <strong>Edit</strong> to write notes in Markdown (headings, bullets,
+                checklists, tables, [[wiki links]] and Obsidian callouts).
+              </p>
+            )}
+          </div>
+        ) : (
+          <textarea
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            placeholder={"Scratch space for this chat.\nKept per conversation and sent to the agent every turn:\nheadings, bullets, checklists, tables, findings, decisions, todos."}
+            spellCheck={false}
+            className="min-h-0 flex-1 resize-none bg-transparent px-3 py-2 font-mono text-[12px] leading-5 text-ink-800 outline-none placeholder:text-muted-light"
+          />
+        )}
       </section>
     </>
   );

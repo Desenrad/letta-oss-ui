@@ -543,12 +543,18 @@ describe("sending", () => {
     expect(state().chats["conv-1"]).toMatchObject({ running: false, rows: [] });
   });
 
-  it("does not send while the chat is still working, or when the text is blank", async () => {
+  it("sends a mid-turn message while the chat is working, but ignores blank text", async () => {
+    bridge.sendMessage.mockResolvedValue(conversation("conv-1"));
     useAppStore.setState({ activeId: "conv-1" });
     state().handleEvent({ type: "turn.started", conversationId: "conv-1" });
     await state().send("again");
     await state().send("   ");
-    expect(bridge.sendMessage).not.toHaveBeenCalled();
+    expect(bridge.sendMessage).toHaveBeenCalledTimes(1);
+    expect(bridge.sendMessage.mock.calls[0]?.[0]).toMatchObject({
+      conversationId: "conv-1",
+      text: expect.stringContaining("again"),
+    });
+    expect(state().chats["conv-1"]?.rows).toHaveLength(1);
   });
 
   it("keeps dropped media per chat, copied into the app's data first", async () => {

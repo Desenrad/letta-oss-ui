@@ -32,6 +32,7 @@ export const REPLY_STYLE = [
   "  with a final line that says Recommended.",
   "- Use a fenced code block for anything that is code or a command.",
   "- Do not pad: no restating the question, no closing summary of what you just said.",
+  "- Long reports/research answers: open with a 2-4 bullet executive summary, then `##` sections, put comparisons in tables, use checklists for next steps, and put warnings in `> ` blockquotes. Never return a wall of text; the reader should be able to scan headings and tables and still find the key answer.",
 ].join("\n");
 
 /** The text the agent receives: what the user (or the search wrapper) wrote, plus style. */

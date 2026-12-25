@@ -1092,9 +1092,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     const busy = activeId
       ? (state.chats[activeId]?.running ?? false)
       : state.pendingFirstMessage !== null;
-    if (busy) {
-      // Queue instead of dropping it: the turn keeps running, and the queued text
-      // goes out the moment it finishes.
+    const midTurn = busy && Boolean(activeId);
+    if (busy && !activeId) {
+      // No active conversation yet (first message still starting): queue until
+      // the conversation id exists, then send immediately.
       set((current) => {
         const drafts = { ...current.drafts };
         delete drafts[key];
@@ -1134,9 +1135,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         ...clearComposer(activeId)(current),
         ...patchChat(current, activeId, (chat) => ({
           rows: upsertRows(chat.rows, [userRow]),
-          running: true,
-          error: null,
-          activity: "Starting",
+          ...(midTurn
+            ? {}
+            : { running: true, error: null, activity: "Starting", startedAt: Date.now() }),
         })),
       }));
     } else {
@@ -1227,8 +1228,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ...(activeId
           ? patchChat(current, activeId, (chat) => ({
               rows: chat.rows.filter((row) => rowIdentity(row) !== rowIdentity(userRow)),
-              running: false,
-              activity: null,
+              ...(midTurn ? {} : { running: false, activity: null }),
             }))
           : { pendingFirstMessage: null }),
       }));

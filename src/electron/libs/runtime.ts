@@ -960,6 +960,11 @@ async function runTurn(turn: Turn, text: string, otid: string): Promise<void> {
         case "loop_status":
           if (message.status in ACTIVITY) setActivity(turn, activityFor(turn, message.status));
           break;
+        case "queue_update":
+          // Harness accepted a message queued mid-turn; it will be delivered
+          // as a user message in this same stream. The UI already drew the
+          // optimistic bubble, so this control event has no transcript row.
+          break;
         default:
           // Anything on the default branch is the model answering: text, a
           // tool call, or the summary of a compaction. From here on a send is a
@@ -1027,7 +1032,19 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   const text = input.text.trim();
   if (!text) throw new Error("Message is empty.");
   if (input.conversationId && turns.has(input.conversationId)) {
-    throw new Error("This chat is still working. Stop it or wait for it to finish.");
+    // Mid-turn steering: send through the active SDK session; the harness queues
+    // the message and delivers it to the model without waiting for the turn to end.
+    const activeTurn = turns.get(input.conversationId)!;
+    try {
+      await activeTurn.session.send(withMedia(input.conversationId, withNotes(input.conversationId, text)), {
+        otid: input.otid,
+      });
+    } catch (error) {
+      throw new Error(`Could not queue mid-turn message: ${describeError(error)}`);
+    }
+    const existing = conversations.get(input.conversationId);
+    if (existing) return existing;
+    return toConversationSummary(await sdk.conversations.retrieve(input.conversationId));
   }
 
   let conversation: ConversationSummary;

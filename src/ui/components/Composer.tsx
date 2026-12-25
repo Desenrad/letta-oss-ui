@@ -615,7 +615,9 @@ export function Composer({ disabled }: { disabled: boolean }) {
     if (!disabled) inputRef.current?.focus();
   }, [key, disabled]);
 
-  const canSend = !disabled && !running && (draft.trim().length > 0 || attached.length > 0);
+  // Sending is allowed while a turn runs: the store queues it mid-turn through the
+  // active session so the agent can adapt before finishing.
+  const canSend = !disabled && (draft.trim().length > 0 || attached.length > 0);
   const searchMode = useAppStore((state) => state.searchMode);
   const setSearchMode = useAppStore((state) => state.setSearchMode);
   // Presets are per chat: the unsent chat keeps its own set until it is sent.
@@ -828,7 +830,13 @@ export function Composer({ disabled }: { disabled: boolean }) {
           rows={1}
           value={draft}
           disabled={disabled}
-          placeholder={disabled ? "Connect to Letta to start" : "Ask your agent to do something"}
+          placeholder={
+            disabled
+              ? "Connect to Letta to start"
+              : running
+                ? "Send a mid-turn message to steer the agent..."
+                : "Ask your agent to do something"
+          }
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             // Enter sends; Shift+Enter and IME composition insert a newline.
@@ -928,23 +936,24 @@ export function Composer({ disabled }: { disabled: boolean }) {
               type="button"
               onClick={stop}
               aria-label="Stop"
-              title="Stop"
+              title="Stop (End turn)"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink-900 text-surface hover:opacity-80 transition-opacity"
             >
               <StopIcon className="h-4 w-4" />
             </button>
-          ) : (
+          ) : null}
+          {(!running || !activeId || draft.trim().length > 0 || attached.length > 0) ? (
             <button
               type="button"
               onClick={() => void submit()}
               disabled={!canSend}
               aria-label="Send"
-              title="Send (Enter)"
+              title={running && activeId ? "Send mid-turn (Enter) ? agent gets it while working" : "Send (Enter)"}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-brand-content transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
             >
               <ArrowUpIcon className="h-4 w-4" />
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

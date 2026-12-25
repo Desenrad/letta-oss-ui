@@ -82,7 +82,7 @@ export function notesTool(conversationId: string) {
     label: "Chat notes",
     name: "setNotes",
     description:
-      "Read or rewrite the notes kept for this chat. The notes ride along with every turn, so keep them short: what a long task established, what is still open, what not to re-derive. An empty string clears them.",
+      "Read or rewrite the notes kept for this chat. The notes ride along with every turn, so keep them short: what a long task established, what is still open, what not to re-derive. Write structured Markdown for the notes pane: short `##` headings, bullets, checklists, tables for comparisons, **bold** key terms, and Obsidian-style `[[path]]` links or `> [!note]` callouts where useful; avoid a wall of plain text. An empty string clears them.",
     parameters: {
       type: "object",
       properties: {
