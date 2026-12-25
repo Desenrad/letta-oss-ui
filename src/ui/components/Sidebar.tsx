@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef,
+} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { relativeTime } from "../lib/format";
@@ -290,6 +291,13 @@ export function Sidebar() {
   const openSettings = useAppStore((state) => state.openSettings);
   const memoryOpen = useAppStore((state) => state.view === "memory");
   const memoryDisabled = useAppStore((state) => state.settings?.memoryDisabled ?? false);
+  const setMemorySidebarSlot = useAppStore((state) => state.setMemorySidebarSlot);
+  const memorySlotRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!memoryOpen) return;
+    setMemorySidebarSlot(memorySlotRef.current);
+    return () => setMemorySidebarSlot(null);
+  }, [memoryOpen, setMemorySidebarSlot]);
   const saveSettings = useAppStore((state) => state.saveSettings);
   const setNotice = useAppStore((state) => state.setNotice);
   const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
@@ -367,6 +375,10 @@ export function Sidebar() {
       </div>
 
       <nav className="mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
+        {memoryOpen ? (
+          <div ref={memorySlotRef} className="flex h-full min-h-0 flex-col" />
+        ) : (
+        <>
         <div className="mb-2 flex items-center gap-2">
           {(["recent", "archived"] as const).map((value) => {
             const active = listFilter === value;
@@ -464,9 +476,11 @@ export function Sidebar() {
             />
           ))}
         </div>
+        </>
+        )}
       </nav>
 
-      <ChatMedia />
+      {!memoryOpen ? <ChatMedia /> : null}
 
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3.5 py-2.5">
         <ConnectionBadge connection={connection} />

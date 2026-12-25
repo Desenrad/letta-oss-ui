@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import { relativeTime } from "../lib/format";
 import { directoryOf, fileName, isIndexFile, withHeader } from "../lib/memory";
@@ -226,6 +227,7 @@ export function MemoryView() {
   const agent = useAppStore((state) => state.agents.find((item) => item.id === state.agentId));
   const activeId = useAppStore((state) => state.activeId);
   const openChat = useAppStore((state) => state.openChat);
+  const memorySidebarSlot = useAppStore((state) => state.memorySidebarSlot);
   const memory = useAppStore((state) => state.memory);
   const loadMemory = useAppStore((state) => state.loadMemory);
   const saveMemoryFile = useAppStore((state) => state.saveMemoryFile);
@@ -433,24 +435,8 @@ export function MemoryView() {
 
   const editing = mode.kind === "edit" || mode.kind === "new";
 
-  return (
-    <main className="flex min-w-0 flex-1 flex-col bg-surface">
-      <header className="app-drag relative flex h-12 shrink-0 items-center justify-center border-b border-border px-6">
-        <span className="truncate text-sm font-medium text-ink-700">
-          {agent ? `${agent.name}'s memory` : "Memory"}
-        </span>
-        <button
-          type="button"
-          onClick={() => openChat(activeId)}
-          className="absolute right-4 rounded-lg border border-border bg-surface-secondary px-2 py-1 text-[11px] text-muted hover:text-ink-900"
-          title="Back to chat history"
-        >
-          Back to chat
-        </button>
-      </header>
-
-      <div className="flex min-h-0 flex-1">
-        <div className="flex w-1/2 min-w-0 shrink-0 flex-col border-r border-border">
+  const sidebarControls = (
+    <div className="flex h-full min-h-0 flex-col gap-2 px-1 pb-3">
           <div className="flex items-center gap-1 px-2.5 py-2.5">
 
             <button
@@ -490,9 +476,9 @@ export function MemoryView() {
               className="field w-full py-1.5 text-xs"
             />
           </div>
-          <div className="max-h-44 shrink-0 overflow-y-auto border-b border-border px-2.5 pb-2">
+          <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
             {searchedFiles.length === 0 && query ? (
-              <p className="px-2 py-4 text-xs text-muted">No memory files match ?{search.trim()}?.</p>
+              <p className="px-2 py-4 text-xs text-muted">No memory files match "{search.trim()}".</p>
             ) : (
               <FileList
                 files={searchedFiles}
@@ -514,6 +500,29 @@ export function MemoryView() {
             </p>
           )}
 
+    </div>
+  );
+
+  return (
+    <main className="flex min-w-0 flex-1 flex-col bg-surface">
+      <header className="app-drag relative flex h-12 shrink-0 items-center justify-center border-b border-border px-6">
+        <span className="truncate text-sm font-medium text-ink-700">
+          {agent ? `${agent.name}'s memory` : "Memory"}
+        </span>
+        <button
+          type="button"
+          onClick={() => openChat(activeId)}
+          className="absolute right-4 rounded-lg border border-border bg-surface-secondary px-2 py-1 text-[11px] text-muted hover:text-ink-900"
+          title="Back to chat history"
+        >
+          Back to chat
+        </button>
+      </header>
+
+      {memorySidebarSlot ? createPortal(sidebarControls, memorySidebarSlot) : null}
+
+      <div className="flex min-h-0 flex-1">
+        <div className="flex w-1/2 min-w-0 shrink-0 flex-col border-r border-border">
         {showTimeline && agentId ? (
           <MemoryTimeline agentId={agentId} refreshKey={timelineRefresh} />
         ) : (

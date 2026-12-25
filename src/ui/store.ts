@@ -129,6 +129,9 @@ type AppState = {
   notes: Record<string, string>;
   /** Width of the notes panel, as a fraction of the chat area, dragged by the user. */
   notesWidth: number;
+  /** DOM slot in the sidebar where MemoryView portals its file tree/search controls. */
+  memorySidebarSlot: HTMLElement | null;
+  setMemorySidebarSlot: (slot: HTMLElement | null) => void;
   setNotesWidth: (width: number) => void;
   /** Open or close the notes panel for a chat, remembering the choice. */
   toggleNotes: (conversationId: string) => Promise<void>;
@@ -574,6 +577,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   notesOpen: {},
   notes: {},
   notesWidth: readNotesWidth(),
+  memorySidebarSlot: null,
   media: {},
   lastSources: [],
   preloading: null,
@@ -1745,6 +1749,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   openSettings: (tab) => set({ settingsOpen: true, settingsTab: tab }),
+  setMemorySidebarSlot: (memorySidebarSlot) => set({ memorySidebarSlot }),
 
   reconnect: () => {
     void api.reconnect();

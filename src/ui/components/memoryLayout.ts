@@ -165,13 +165,6 @@ export function classifyRelevance(files: MemoryFile[], edges: MemoryEdge[]): Set
   return relevant;
 }
 
-function fibonacciDirection(index: number, count: number): Vec3 {
-  const golden = Math.PI * (3 - Math.sqrt(5));
-  const y = count <= 1 ? 0 : 1 - ((index + 0.5) / count) * 2;
-  const ring = Math.sqrt(Math.max(0, 1 - y * y));
-  const theta = golden * index;
-  return { x: Math.cos(theta) * ring, y, z: Math.sin(theta) * ring };
-}
 
 function nodeRadius(node: Pick<LaidOutNode, "kind" | "relevant" | "weight">): number {
   if (node.kind === "persona") return 0.95;
@@ -259,10 +252,10 @@ export function layoutMemory(files: MemoryFile[], explicitEdges: MemoryEdge[] = 
     const extra = Math.floor(index / 5) * 10;
     const radius = baseShell(folder) + extra;
     const angle = index * goldenAngle;
-    const tilt = folder === "skills" ? 0.06 : 0.22;
+    // Flat orbital plane (XZ): a solar-system disk with persona at the center.
     hubPositions.set(folder, {
       x: Math.cos(angle) * radius,
-      y: Math.sin(angle * 1.7) * radius * tilt,
+      y: 0,
       z: Math.sin(angle) * radius,
     });
   });
@@ -314,16 +307,45 @@ export function layoutMemory(files: MemoryFile[], explicitEdges: MemoryEdge[] = 
     folderNodes.push({ folder, path: id, count: members.length, position });
   }
 
-  // Files cluster around their top-level folder hub, split into hidden dynamic
-  // buckets by subfolder (reference/projects, reference/research, notes/debugging
-  // ...) so large folders become sub-clusters instead of one dense blob.
+  // Flat solar-system layout: hidden dynamic buckets are derived from folder
+  // paths (work/projects, notes/debugging, reference/research, skills, ...).
+  // Each bucket sits on its own orbit ring around the persona; its files spread
+  // as a flat golden-angle disk around the bucket center. No hard-coded topics,
+  // so any user's folder structure gets sensible buckets automatically.
   const orphans: MemoryFile[] = [];
-  const placeCluster = (filesInCluster: MemoryFile[], origin: Vec3, baseRadius: number) => {
-    const count = filesInCluster.length;
-    const clusterRadius = count <= 1 ? baseRadius : baseRadius + 2.9 * Math.cbrt(count);
-    filesInCluster.forEach((file, index) => {
-      const direction = fibonacciDirection(index, count);
-      const radiusAt = count === 1 ? baseRadius : clusterRadius * Math.cbrt((index + 0.5) / count);
+  const bucketFiles = new Map<string, MemoryFile[]>();
+  for (const file of files) {
+    if (file.path === centerPath || !relevant.has(file.path)) continue;
+    const top = topFolderOf(file.path);
+    const key = folderOf(file.path) || top || "root";
+    bucketFiles.set(key, [...(bucketFiles.get(key) ?? []), file]);
+  }
+  const bucketKeys = [...bucketFiles.keys()].sort((a, b) => {
+    const topA = topFolderOf(`${a}/_`);
+    const topB = topFolderOf(`${b}/_`);
+    return shellRank(topA) - shellRank(topB) || a.localeCompare(b);
+  });
+  const bucketCenter = new Map<string, Vec3>();
+  const bucketSubIndex = new Map<string, number>();
+  bucketKeys.forEach((key, index) => {
+    const top = topFolderOf(`${key}/_`);
+    const subIndex = bucketSubIndex.get(top) ?? 0;
+    bucketSubIndex.set(top, subIndex + 1);
+    const radius = baseShell(top) + subIndex * 6.4;
+    const angle = index * goldenAngle + shellRank(top) * 0.55;
+    bucketCenter.set(key, {
+      x: Math.cos(angle) * radius,
+      y: 0,
+      z: Math.sin(angle) * radius,
+    });
+  });
+  for (const key of bucketKeys) {
+    const center = bucketCenter.get(key)!;
+    const members = bucketFiles.get(key) ?? [];
+    const spacing = 2.25;
+    members.forEach((file, index) => {
+      const radiusAt = members.length === 1 ? 0 : spacing * Math.sqrt(index + 0.35);
+      const angle = index * goldenAngle;
       const radius = fileRadius(true, weightOf(file));
       pushNode({
         path: file.path,
@@ -331,41 +353,19 @@ export function layoutMemory(files: MemoryFile[], explicitEdges: MemoryEdge[] = 
         folder: folderOf(file.path),
         relevant: true,
         position: {
-          x: origin.x + direction.x * radiusAt,
-          y: origin.y + direction.y * radiusAt,
-          z: origin.z + direction.z * radiusAt,
+          x: center.x + Math.cos(angle) * radiusAt,
+          y: 0,
+          z: center.z + Math.sin(angle) * radiusAt,
         },
         weight: weightOf(file),
         kind: "file",
         radius,
       });
     });
-  };
+  }
   for (const folder of topFolders) {
     const hub = hubPositions.get(folder)!;
     const members = files.filter((file) => topFolderOf(file.path) === folder && file.path !== centerPath);
-    const clustered = members.filter((file) => relevant.has(file.path));
-    const subGroups = new Map<string, MemoryFile[]>();
-    for (const file of clustered) {
-      const key = folderOf(file.path) || folder || "root";
-      subGroups.set(key, [...(subGroups.get(key) ?? []), file]);
-    }
-    if (subGroups.size <= 1) {
-      placeCluster(clustered, hub, clustered.length <= 1 ? 4.6 : 5.6);
-    } else {
-      const keys = [...subGroups.keys()].sort();
-      const subHubRadius = 9 + 3.1 * Math.cbrt(clustered.length);
-      keys.forEach((key, subIndex) => {
-        const dir = fibonacciDirection(subIndex, keys.length);
-        const lift = 0.55 + (subIndex % 8) * 0.09;
-        const subHub: Vec3 = {
-          x: hub.x + dir.x * subHubRadius * lift,
-          y: hub.y + dir.y * subHubRadius * lift,
-          z: hub.z + dir.z * subHubRadius * lift,
-        };
-        placeCluster(subGroups.get(key) ?? [], subHub, 3.2);
-      });
-    }
     for (const file of members) {
       if (relevant.has(file.path)) continue;
       orphans.push(file);
@@ -541,6 +541,8 @@ export function layoutMemory(files: MemoryFile[], explicitEdges: MemoryEdge[] = 
         b.z += nz * push;
       }
     }
+    // Keep the layout a flat disk (solar-system plane); only XZ separation matters.
+    for (const point of positions.values()) point.y *= 0.35;
     // Keep persona exactly centered (if it is a persona, not a regular file).
     if (centerPath && nodesByPath.get(centerPath)?.kind === "persona") positions.set(centerPath, { x: 0, y: 0, z: 0 });
   }
@@ -555,12 +557,12 @@ export function layoutMemory(files: MemoryFile[], explicitEdges: MemoryEdge[] = 
     }
     const shellRadius = maxRelevant + 12;
     orphans.forEach((file, index) => {
-      const dir = fibonacciDirection(index, orphans.length);
-      const radius = shellRadius + (orphans.length > 1 ? (index % 4) * 1.2 : 0);
+      const angle = index * goldenAngle;
+      const radius = shellRadius + (orphans.length > 1 ? Math.floor(index / 8) * 3.2 : 0);
       positions.set(file.path, {
-        x: dir.x * radius,
-        y: dir.y * radius,
-        z: dir.z * radius,
+        x: Math.cos(angle) * radius,
+        y: 0,
+        z: Math.sin(angle) * radius,
       });
     });
   }
@@ -616,9 +618,13 @@ export function layoutMemory(files: MemoryFile[], explicitEdges: MemoryEdge[] = 
         moved = true;
       }
     }
+    for (const point of positions.values()) point.y *= 0.35;
     if (centerPath && nodesByPath.get(centerPath)?.kind === "persona") positions.set(centerPath, { x: 0, y: 0, z: 0 });
     if (!moved) break;
   }
+  if (centerPath && nodesByPath.get(centerPath)?.kind === "persona") positions.set(centerPath, { x: 0, y: 0, z: 0 });
+  // Flatten residual vertical drift so the map reads as a flat orbital plane.
+  for (const point of positions.values()) point.y = Math.max(-1.5, Math.min(1.5, point.y));
 
   const nodeList: LaidOutNode[] = [...nodesByPath.values()].map((node) => {
     const position = positions.get(node.path) ?? node.position;

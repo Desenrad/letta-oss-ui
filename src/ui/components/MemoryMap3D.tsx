@@ -238,6 +238,22 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       const pointer = new THREE.Vector2();
       const canvas = renderer.domElement;
       const mouse = { x: 0, y: 0, active: false };
+      const heldKeys = new Set<string>();
+      let leftHeld = false;
+      const onKeyDown = (event: KeyboardEvent) => {
+        const target = event.target as HTMLElement | null;
+        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+        const key = event.key.toLowerCase();
+        if (key === "w" || key === "a" || key === "s" || key === "d") heldKeys.add(key);
+      };
+      const onKeyUp = (event: KeyboardEvent) => heldKeys.delete(event.key.toLowerCase());
+      const clearKeys = () => {
+        heldKeys.clear();
+        leftHeld = false;
+      };
+      window.addEventListener("keydown", onKeyDown);
+      window.addEventListener("keyup", onKeyUp);
+      window.addEventListener("blur", clearKeys);
       const pick = (event: PointerEvent) => {
         const box = canvas.getBoundingClientRect();
         pointer.set(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1);
@@ -249,15 +265,21 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       let down: { x: number; y: number; path?: string } | null = null;
       const onPointerDown = (event: PointerEvent) => {
         if (event.button !== 0) return;
+        leftHeld = true;
         down = { x: event.clientX, y: event.clientY, path: pick(event) };
       };
       const onPointerUp = (event: PointerEvent) => {
         if (event.button !== 0 || !down) return;
+        leftHeld = false;
         const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
         const path = down.path;
         down = null;
         if (moved <= 5 && path && !path.startsWith("folder:")) onOpen(path);
       };
+      const onWindowPointerUp = (event: PointerEvent) => {
+        if (event.button === 0) leftHeld = false;
+      };
+      window.addEventListener("pointerup", onWindowPointerUp);
       const onPointerMove = (event: PointerEvent) => {
         const box = canvas.getBoundingClientRect();
         mouse.x = event.clientX - box.left;
@@ -319,6 +341,20 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         const dt = Math.min(0.1, (nowMs - lastFrame) / 1000);
         lastFrame = nowMs;
         updateParticles(dt);
+        // Hold left mouse + WASD: fly the camera through the memory plane.
+        if (leftHeld && heldKeys.size > 0) {
+          camera.getWorldDirection(cameraForward);
+          const right = new THREE.Vector3().crossVectors(cameraForward, camera.up).normalize();
+          const move = new THREE.Vector3();
+          if (heldKeys.has("w")) move.add(cameraForward);
+          if (heldKeys.has("s")) move.sub(cameraForward);
+          if (heldKeys.has("d")) move.add(right);
+          if (heldKeys.has("a")) move.sub(right);
+          if (move.lengthSq() > 0) {
+            move.normalize().multiplyScalar(26 * dt);
+            camera.position.add(move);
+          }
+        }
         controls.update();
         // Keep the orbit pivot at a set distance from the view regardless of zoom.
         lockPivot();
@@ -389,6 +425,10 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         canvas.removeEventListener("pointermove", onPointerMove);
         canvas.removeEventListener("pointerleave", onPointerLeave);
         canvas.removeEventListener("dblclick", onDoubleClick);
+        window.removeEventListener("pointerup", onWindowPointerUp);
+        window.removeEventListener("keydown", onKeyDown);
+        window.removeEventListener("keyup", onKeyUp);
+        window.removeEventListener("blur", clearKeys);
         controls.dispose();
         sphere.dispose();
         hierarchyLines?.geometry.dispose();
@@ -454,7 +494,10 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
             <div>Pan view</div>
           </div>
         </div>
-        <div className="text-muted-light">Wheel: zoom - Double-click: focus / reset</div>
+        <div className="text-muted-light">
+          Wheel: zoom - Double-click: focus / reset
+          <span className="block">Hold left click + WASD: fly</span>
+        </div>
       </div>
     </div>
   );

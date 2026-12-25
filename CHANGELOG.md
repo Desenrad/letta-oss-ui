@@ -185,6 +185,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Memory view restructured: tree/search/controls above the left-half file viewer; 3D memory map always visible at right half; Back to chat button + sidebar Memory toggle returns to last chat.
 - Settings dialog backdrop now darkens/blurs via inline backdrop-filter; Apple-style fades extended to Settings tabs, ModelPicker, memory file content.
 
+### Flat-plane orbital memory map, sidebar memory tree, WASD fly, pivot lock
+- Flat XZ solar-system layout: persona at center; hidden dynamic buckets from folder/subfolder paths sit on concentric orbit rings; files spread as golden-angle flat disks; skills inner shell, reference outer; orphan files outer flat ring.
+- Memory tree/search/buttons now portal into the sidebar replacing the conversation list in Memory view; main area is left file viewer + right always-visible 3D map; Back to chat + sidebar Memory toggle.
+- WASD flies camera only while holding left mouse; pivot locked 22 units ahead of camera regardless of zoom.
+- Slow sparse particle dots along hierarchy; reduced glow; hovered label white/bold vs faded neighbors; larger map modal.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
