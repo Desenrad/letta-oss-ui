@@ -38,6 +38,7 @@ import {
   setAgentId,
 } from "./settings.js";
 import { describeError, mergeHistory, projectHistory, toChatRow } from "./transcript.js";
+import { recordUsage } from "./usage.js";
 import { fetchPageText, webSearch, configureSearch } from "./search.js";
 import { getNotes, notesTool } from "./notes.js";
 import { getSearchConfig } from "./settings.js";
@@ -213,6 +214,10 @@ type Turn = {
   firstTurn: boolean;
   /** Something already came back this turn: a later send is a continuation, not a boot. */
   responded: boolean;
+  /** Effective model handle for usage accounting. */
+  model?: string;
+  /** Provider-reported cost for this turn (API models). */
+  costUsd?: number;
 };
 
 const ROW_FLUSH_MS = 40;
@@ -789,9 +794,19 @@ function noteCompactionForMemory(conversationId: string): void {
   );
 }
 
-function finishTurn(turn: Turn, error?: string): void {
+function finishTurn(turn: Turn, error?: string, costUsd?: number): void {
   if (turn.finished) return;
   turn.finished = true;
+  const usageCost = costUsd ?? turn.costUsd;
+  if (usageCost !== undefined && usageCost > 0) {
+    turn.costUsd = usageCost;
+    recordUsage({
+      ts: Date.now(),
+      conversationId: turn.conversationId,
+      model: turn.model ?? conversations.get(turn.conversationId)?.model ?? "unknown",
+      costUsd: usageCost,
+    });
+  }
   flushRows(turn);
   // The accumulator's rows are the turn's transcript, and a compaction shows up
   // there as a row (the same projection the UI uses to reset its context ring).
@@ -811,6 +826,7 @@ function finishTurn(turn: Turn, error?: string): void {
     conversationId: turn.conversationId,
     ...(turn.cancelled ? { cancelled: true } : {}),
     ...(error && !turn.interrupted ? { error } : {}),
+    ...(usageCost !== undefined && usageCost > 0 ? { costUsd: usageCost } : {}),
   });
 
   const conversation = conversations.get(turn.conversationId);
@@ -926,6 +942,7 @@ function withMedia(conversationId: string, text: string): string {
 
 async function runTurn(turn: Turn, text: string, otid: string): Promise<void> {
   let failure: string | undefined;
+  let costUsd: number | undefined;
   try {
     // A conversation left waiting on an approval (for example, the app quit
     // mid-turn) stays wedged until the runtime re-drives it through canUseTool.
@@ -939,6 +956,7 @@ async function runTurn(turn: Turn, text: string, otid: string): Promise<void> {
           failure = describeError(message.errorDetail ?? message.message);
           break;
         case "result":
+          if (typeof message.totalCostUsd === "number") costUsd = (costUsd ?? 0) + message.totalCostUsd;
           failure = message.success
             ? undefined
             : (failure ??
@@ -977,7 +995,7 @@ async function runTurn(turn: Turn, text: string, otid: string): Promise<void> {
   } catch (error) {
     failure = describeError(error);
   } finally {
-    finishTurn(turn, failure);
+    finishTurn(turn, failure, costUsd);
   }
 }
 
@@ -1088,6 +1106,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   conversations.set(conversation.id, conversation);
 
   const memoryDisabled = getMemoryDisabled();
+  const effectiveModel = normalizeModelHandle(input.model ?? conversation.model);
   const turn: Turn = {
     conversationId: conversation.id,
     accumulator: createTranscriptAccumulator(),
@@ -1101,12 +1120,11 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
     finished: false,
     firstTurn: !input.conversationId,
     responded: false,
+    model: effectiveModel,
     session: sdk.resumeSession(conversation.id, {
       cwd: input.cwd,
       permissionMode: getPermissionMode(),
-      ...(normalizeModelHandle(input.model ?? conversation.model)
-        ? { model: normalizeModelHandle(input.model ?? conversation.model) }
-        : {}),
+      ...(effectiveModel ? { model: effectiveModel } : {}),
       ...(memoryDisabled
         ? {
             // No memory: the harness runs the session stateless (no MemFS, skills,

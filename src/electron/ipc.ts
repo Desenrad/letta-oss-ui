@@ -34,6 +34,7 @@ import {
 import { connectProvider, disconnectProvider, listModels, listProviders } from "./libs/providers.js";
 import { getAppearance, setZoomFactor } from "./libs/appearance.js";
 import { ensureStrata, stopStrata, STRATA_BASE_URL, STRATA_PORT } from "./libs/strata.js";
+import { getUsageSummary } from "./libs/usage.js";
 import {
   benchmarkModel,
   getFitReport,
@@ -333,6 +334,7 @@ const handlers: Handlers = {
       return false;
     }
   },
+  getUsageSummary: (budgetUsd?: number) => getUsageSummary(budgetUsd ?? getSettings().monthlyBudgetUsd ?? 100),
   copyRichText: async (html: string, text: string): Promise<boolean> => {
     try {
       await clipboard.write([

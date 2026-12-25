@@ -69,6 +69,7 @@ const METHODS = [
   "writeTextFile",
   "copyText",
   "copyRichText",
+  "getUsageSummary",
   "getStrataStatus",
   "connectStrata",
   "switchLocalEngine",

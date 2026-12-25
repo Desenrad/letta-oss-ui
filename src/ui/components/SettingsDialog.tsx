@@ -10,6 +10,7 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "permissions", label: "Permissions" },
   { id: "voice", label: "Voice" },
   { id: "wire", label: "Wire" },
+  { id: "usage", label: "Usage" },
 ];
 
 /** Tools worth a saved answer. Anything else still asks. */
@@ -954,6 +955,142 @@ function VoicePanel() {
   );
 }
 
+type UsageSummaryView = {
+  month: string;
+  monthUsd: number;
+  todayUsd: number;
+  budgetUsd: number;
+  percent: number;
+  level: "ok" | "warn70" | "warn85" | "warn95" | "over";
+  projectedUsd: number;
+  turns: number;
+  byModel: Array<{ model: string; costUsd: number; turns: number }>;
+  recent: Array<{ ts: number; conversationId: string; model: string; costUsd: number }>;
+};
+
+const USAGE_LEVELS: Record<string, { text: string; color: string }> = {
+  ok: { text: "Within budget", color: "text-success" },
+  warn70: { text: "70% of monthly API budget used", color: "text-warning" },
+  warn85: { text: "85% of monthly API budget used", color: "text-warning" },
+  warn95: { text: "95% of monthly API budget used", color: "text-error" },
+  over: { text: "Monthly API budget exceeded", color: "text-error" },
+};
+
+/** Monthly API usage; local models cost $0 and are not recorded. */
+function UsagePanel({ budget, onBudget }: { budget: number; onBudget: (next: number) => void }) {
+  const [summary, setSummary] = useState<UsageSummaryView | null>(null);
+  const [budgetText, setBudgetText] = useState(String(budget));
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async (limit = budget) => {
+    try {
+      setError(null);
+      setSummary((await window.bridge.getUsageSummary(limit)) as UsageSummaryView);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
+
+  useEffect(() => {
+    void load(budget);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [budget]);
+
+  const saveBudget = () => {
+    const next = Math.max(0, Number(budgetText) || 0);
+    onBudget(next);
+    void load(next);
+  };
+
+  const level = USAGE_LEVELS[summary?.level ?? "ok"] ?? USAGE_LEVELS.ok;
+  const dollars = (value: number) => `$${value.toFixed(2)}`;
+
+  return (
+    <div className="mt-4 grid gap-4 text-sm">
+      <p className="text-xs text-muted">
+        API providers report a dollar cost per turn; those turns are recorded here. Local models
+        (llama.cpp, Strata, Ollama) cost $0 and are not billed.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="grid gap-1">
+          <span className="text-xs font-medium text-ink-700">Monthly budget (USD)</span>
+          <input
+            type="number"
+            min={0}
+            step={5}
+            value={budgetText}
+            onChange={(event) => setBudgetText(event.target.value)}
+            className="field w-32 font-mono"
+          />
+        </label>
+        <button type="button" className="button-secondary" onClick={saveBudget}>
+          Save budget
+        </button>
+        <button type="button" className="button-secondary" onClick={() => void load()}>
+          Refresh
+        </button>
+      </div>
+      {error ? <p className="text-xs text-error">{error}</p> : null}
+      {!summary ? (
+        <div className="flex items-center gap-2 text-xs text-muted"><Spinner className="h-4 w-4" /> Loading usage...</div>
+      ) : (
+        <>
+          <div className="rounded-xl border border-border bg-surface-secondary p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="text-lg font-semibold tabular-nums text-ink-900">
+                {dollars(summary.monthUsd)} <span className="text-xs font-normal text-muted">of {dollars(summary.budgetUsd)} this month ({summary.month})</span>
+              </div>
+              <span className={`text-xs font-medium ${level.color}`}>{level.text}</span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-tertiary">
+              <div
+                className={`h-full rounded-full transition-[width] duration-300 ${summary.level === "ok" ? "bg-success" : summary.level === "over" ? "bg-error" : "bg-warning"}`}
+                style={{ width: `${Math.max(0, Math.min(100, summary.percent))}%` }}
+              />
+            </div>
+            <div className="mt-2 flex flex-wrap gap-4 text-xs text-muted">
+              <span>{summary.percent.toFixed(1)}% used</span>
+              <span>Today: {dollars(summary.todayUsd)}</span>
+              <span>Projected month: {dollars(summary.projectedUsd)}</span>
+              <span>{summary.turns} billed turn{summary.turns === 1 ? "" : "s"}</span>
+            </div>
+            {summary.level !== "ok" ? (
+              <p className={`mt-2 text-xs ${summary.level === "over" || summary.level === "warn95" ? "text-error" : "text-warning"}`}>
+                {summary.level === "over"
+                  ? "Budget exceeded - consider switching to a local model until next month."
+                  : "Approaching the monthly API budget. Check Settings > Providers for a local option."}
+              </p>
+            ) : null}
+          </div>
+          {summary.byModel.length > 0 ? (
+            <div>
+              <div className="mb-1 text-xs font-medium text-ink-700">Cost by model</div>
+              <div className="overflow-hidden rounded-xl border border-border">
+                <table className="w-full text-xs">
+                  <thead className="bg-surface-secondary text-left text-muted">
+                    <tr><th className="px-3 py-1.5">Model</th><th className="px-3 py-1.5 text-right">Turns</th><th className="px-3 py-1.5 text-right">Cost</th></tr>
+                  </thead>
+                  <tbody>
+                    {summary.byModel.map((row) => (
+                      <tr key={row.model} className="border-t border-border">
+                        <td className="break-all px-3 py-1.5 font-mono">{row.model}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{row.turns}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{dollars(row.costUsd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-muted">No billed API turns recorded this month.</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Where Dev Local's THE WIRE messages are sent in the cloud. */
 function WirePanel() {
   const [agentId, setAgentId] = useState("");
@@ -1114,6 +1251,12 @@ export function SettingsDialog() {
           )}
           {open && tab === "voice" && <VoicePanel />}
           {open && tab === "wire" && <WirePanel />}
+          {open && tab === "usage" && settings && (
+            <UsagePanel
+              budget={settings.monthlyBudgetUsd ?? 100}
+              onBudget={(monthlyBudgetUsd) => void saveSettings({ monthlyBudgetUsd })}
+            />
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

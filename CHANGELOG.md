@@ -127,6 +127,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Added first-run Onboarding dialog (chat/models+engine, notes/memory, one-shot presets, iPhone Tailscale access); reopenable from Settings > Connection -> Tour.
 - Added upgradePresets migration test (old stored presets -> v2; idempotent).
 
+### API cost telemetry + Usage settings tab
+- Added usage ledger (`libs/usage.ts`): runtime records provider-reported `totalCostUsd` per turn to userData/usage-ledger.json; Settings > Usage shows month spend, budget input (default $100), 70/85/95/over warnings, projection, per-model costs and billed turns. Local engines cost $0 and are not recorded. Added usage ledger tests.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

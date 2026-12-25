@@ -45,6 +45,8 @@ export type AppSettings = {
   searchPreferred: string;
   /** The model picked last; empty when none was ever chosen. */
   lastModel: string;
+  /** Monthly API spend budget in USD for usage warnings (default 100). */
+  monthlyBudgetUsd: number;
   /** Persisted engine choice for local models: llama.cpp or Strata. */
   localEngine: "llama" | "strata";
   /** Last llama.cpp handle before switching to Strata. */
@@ -287,6 +289,7 @@ export type SettingsUpdate = {
   searchProviders?: string[];
   searchPreferred?: string;
   lastModel?: string;
+  monthlyBudgetUsd?: number;
   localEngine?: "llama" | "strata";
   lastLlamaModel?: string;
   reasoningLevel?: string;
@@ -529,7 +532,7 @@ export type AppEvent =
       done?: boolean;
       ts?: number;
     }
-  | { type: "turn.finished"; conversationId: string; error?: string; cancelled?: boolean }
+  | { type: "turn.finished"; conversationId: string; error?: string; cancelled?: boolean; costUsd?: number }
   | { type: "approval.requested"; conversationId: string; request: ApprovalRequest }
   | { type: "approval.resolved"; conversationId: string; requestId: string }
   | { type: "conversation.updated"; conversation: ConversationSummary }
@@ -686,6 +689,7 @@ export type AppRequests = {
   /** Copy a dropped file next to the app's data so media survives a move or delete. */
   copyText(text: string): boolean;
   copyRichText(html: string, text: string): Promise<boolean>;
+  getUsageSummary(budgetUsd?: number): import("./libs/usage.js").UsageSummary;
   getStrataStatus(): { ok: boolean; running: boolean; url: string; models: string[]; error?: string };
   connectStrata(): { ok: boolean; handle?: string; model?: string; error?: string };
   switchLocalEngine(input: { engine: "llama" | "strata" }): {

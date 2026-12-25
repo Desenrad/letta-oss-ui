@@ -48,6 +48,7 @@ type StoredSettings = {
   /** The model picked last, so the picker still lists it while nothing serves
    *  it and the app can bring llama-server back up on launch. */
   lastModel?: string;
+  monthlyBudgetUsd?: number;
   localEngine?: "llama" | "strata";
   lastLlamaModel?: string;
   /** Reasoning level for local models; llama-server reads it as a chat
@@ -148,6 +149,7 @@ export function getSettings(): AppSettings {
     searchProviders: stored.searchProviders ?? [],
     searchPreferred: stored.searchPreferred ?? "",
     lastModel: stored.lastModel ?? "",
+    monthlyBudgetUsd: stored.monthlyBudgetUsd ?? 100,
     localEngine: stored.localEngine === "strata" ? "strata" : "llama",
     lastLlamaModel: stored.lastLlamaModel,
     reasoningLevel: stored.reasoningLevel ?? "",
@@ -182,6 +184,7 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
   if (update.searchProviders !== undefined) next.searchProviders = update.searchProviders;
   if (update.searchPreferred !== undefined) next.searchPreferred = update.searchPreferred;
   if (update.lastModel !== undefined) next.lastModel = update.lastModel.trim();
+  if (update.monthlyBudgetUsd !== undefined) next.monthlyBudgetUsd = Math.max(0, Number(update.monthlyBudgetUsd) || 0);
   if (update.localEngine === "llama" || update.localEngine === "strata") next.localEngine = update.localEngine;
   if (update.lastLlamaModel !== undefined) next.lastLlamaModel = update.lastLlamaModel.trim();
   if (update.reasoningLevel !== undefined) next.reasoningLevel = update.reasoningLevel.trim();
