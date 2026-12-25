@@ -71,6 +71,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - ModelPicker active engine now comes from persisted `localEngine` (not inferred from model handle); engine buttons stay open, show switching status and do not silently revert. Cookbook row click respects active engine: under Strata Qwen4 rows select the Strata handle; under llama.cpp they load llama.
 - Strata chip displays loaded/STRATA status (no cold checkmark/load attempt); clicking load on an openai-compatible handle routes to switchLocalEngine("strata") instead of llama fit.loadModel. Verified via CDP: chip showed STRATA, Qwen4 click kept STRATA, reopened picker still Active: strata.
 
+### Chat notes redesign: section updates, overwrite refusal, history backups; per-model tok/s
+- notesTool now uses operations: read, replace_section, append_section, append, replace_all (requires confirm_replace_all=true). A text-only write without operation is refused with existing section headings, preventing whole-notepad wipes. Every write backs up previous notes into notes-history/ (last 80). withNotes prompt and NotesPane wording updated to projects/open tasks, updated per section before ending a turn.
+- Recovered Main chat's lost Window AC notes from transcript history and merged with current research notes; backup saved in notes-history.
+- Footer tok/s average now uses per-model/engine measured averages (modelSpeeds), normalized across llama.cpp/llama-cpp/openai-compatible prefixes, instead of all-time chat average (which kept showing ~16 from llama after switching to Strata).
+- Tests: notes section/guard/backup tests added (9 pass).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

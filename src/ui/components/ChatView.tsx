@@ -362,23 +362,29 @@ export function ChatView() {
   }, [chat.rows, chat.loading]);
 
   const elapsed = useElapsed(chat.startedAt, running);
-  const speed = useAppStore((state) =>
-    state.activeId ? state.turnSpeeds[state.activeId] : undefined,
-  );
-  const averageSpeed = speed && speed.seconds > 0 ? Math.round(speed.tokens / speed.seconds) : null;
   const turnProgress = useAppStore((state) => state.turnProgress);
   const preloading = useAppStore((state) => state.preloading);
   const lastSources = useAppStore((state) => state.lastSources);
-  // The model this chat runs on, for the per-model speed line in the footer.
-  const chatModel = useAppStore((state) =>
-    state.activeId ? state.conversations.find((item) => item.id === state.activeId)?.model : undefined,
-  );
+  // The model/engine this chat runs on, for the per-model speed line in the footer.
+  const chatModel = useAppStore((state) => {
+    const base = state.activeId
+      ? state.conversations.find((item) => item.id === state.activeId)?.model
+      : undefined;
+    return (
+      state.modelOverrides[state.activeId ?? NEW_CHAT] ??
+      state.settings?.lastModel ??
+      base ??
+      undefined
+    );
+  });
   const perModelSpeed = useAppStore((state) => {
-    const key = chatModel ? Object.keys(state.turnSpeeds).find((id) => id === chatModel) : undefined;
-    const speed = key ? state.turnSpeeds[key] : undefined;
-    return speed && speed.seconds > 0
-      ? { model: chatModel ?? "", tps: Math.round(speed.tokens / speed.seconds) }
-      : null;
+    if (!chatModel) return null;
+    const norm = (value: string) =>
+      value.replace(/^(?:llama\.cpp|llama-cpp|ollama|openai-compatible)\//i, "").replace(/\.gguf$/i, "").toLowerCase();
+    const target = norm(chatModel);
+    const entry = Object.entries(state.modelSpeeds).find(([name]) => norm(name) === target)?.[1];
+    if (!entry || entry.seconds <= 0) return null;
+    return { model: chatModel, tps: Math.round(entry.tokens / entry.seconds) };
   });
   const [copiedId, setCopiedId] = useState(false);
   useEffect(() => {
@@ -724,23 +730,17 @@ export function ChatView() {
       <div className="pointer-events-auto mx-auto flex w-full max-w-[1400px] shrink-0 items-center gap-2 px-6 pb-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <FolderMenu cwd={cwd} />
-          {averageSpeed ? (
-            <span className="text-[10px] tabular-nums text-muted" title="Average of this chat's turns">
-              ~{averageSpeed} tok/s avg
+          {perModelSpeed ? (
+            <span
+              className="text-[10px] tabular-nums text-muted"
+              title={`Average of turns run on this model/engine (${perModelSpeed.model})`}
+            >
+              ~{perModelSpeed.tps} tok/s avg
             </span>
           ) : null}
         </div>
         <ModelPicker value={model} models={models} onChange={setModel} className="shrink-0" />
         <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-          {perModelSpeed ? (
-            <span
-              className="shrink-0 text-[10px] tabular-nums text-muted"
-              title="Average across every chat in this app that used this model"
-            >
-              {perModelSpeed.model.split("/").pop()?.replace(/^ollama\//, "")} ~
-              {perModelSpeed.tps} tok/s
-            </span>
-          ) : null}
           {lastSources.length > 0 ? (
             <span className="min-w-0 truncate text-[10px] text-muted">
               search gave:{" "}

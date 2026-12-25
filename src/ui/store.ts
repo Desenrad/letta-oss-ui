@@ -1,5 +1,7 @@
 import { create } from "zustand";
-import { addModelSpeed } from "./lib/format";
+import { addModelSpeed,
+  readModelSpeeds,
+} from "./lib/format";
 import { DEFAULT_PRESETS, presetBlock } from "./lib/presets";
 import { parseAttachments } from "./lib/attachments";
 import { mergeHistory, optimisticUserRow, rowIdentity, upsertRows } from "./lib/rows";
@@ -221,6 +223,7 @@ type AppState = {
   sidebarHidden: boolean;
   toggleSidebar: () => void;
   turnSpeeds: Record<string, { tokens: number; seconds: number }>;
+  modelSpeeds: Record<string, { tokens: number; seconds: number; turns?: number }>;
   /** Per-final-output turn stats, keyed `${conversationId}:${rowKey}`, persisted. */
   messageStats: Record<string, { tokens: number; seconds: number }>;
   recordTurnSpeed: (conversationId: string, tokens: number, seconds: number) => void;
@@ -538,6 +541,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   })(),
   turnSpeeds: readTurnSpeeds(),
+  modelSpeeds: readModelSpeeds(),
   messageStats: readMessageStats(),
   references: [],
   notices: [],
@@ -1522,6 +1526,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // speed measured in one conversation is the same model's speed everywhere.
       const model = state.modelOverrides[conversationId ?? NEW_CHAT] ?? readLastModel();
       if (model) addModelSpeed(model, tokens, seconds);
+      const nextModelSpeeds = readModelSpeeds();
       const previous = state.turnSpeeds[conversationId] ?? { tokens: 0, seconds: 0 };
       const next = {
         ...state.turnSpeeds,
@@ -1535,7 +1540,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       } catch {
         // Storage is best effort; the live number still shows.
       }
-      return { turnSpeeds: next };
+      return { turnSpeeds: next, modelSpeeds: nextModelSpeeds };
     });
   },
 

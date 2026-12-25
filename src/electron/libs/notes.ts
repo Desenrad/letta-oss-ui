@@ -7,7 +7,7 @@
 // backend has not materialized yet has no folder, and a cloud backend has none
 // at all, so the app's data folder is the fallback - per conversation either way.
 import { app } from "electron";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { NotesPins } from "../types.js";
 
@@ -51,21 +51,126 @@ export function getNotes(conversationId: string): string {
   }
 }
 
+/** Archive the previous notes before every write so an overwrite is recoverable. */
+function backupNotes(conversationId: string, current: string): void {
+  if (!current.trim()) return;
+  try {
+    const path = notesPath(conversationId);
+    const dir = join(path, "..", "notes-history");
+    mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    writeFileSync(join(dir, `notes-${stamp}.md`), current, "utf8");
+    const old = readdirSync(dir)
+      .filter((name) => name.startsWith("notes-") && name.endsWith(".md"))
+      .map((name) => ({ name, mtime: statSync(join(dir, name)).mtimeMs }))
+      .sort((a, b) => b.mtime - a.mtime);
+    for (const entry of old.slice(80)) rmSync(join(dir, entry.name), { force: true });
+  } catch {
+    // backups are best effort; never block the write itself
+  }
+}
+
 export function setNotes(conversationId: string, text: string): { ok: boolean; error?: string } {
   try {
     const path = notesPath(conversationId);
     mkdirSync(join(path, ".."), { recursive: true });
+    const current = getNotes(conversationId);
+    if (current && current !== text) backupNotes(conversationId, current);
     // An emptied notepad leaves no file behind: a blank notes.md would ride
     // along into every turn as context for nothing.
     if (text.trim().length === 0) {
       rmSync(path, { force: true });
       return { ok: true };
     }
-    writeFileSync(path, text);
+    writeFileSync(path, text, "utf8");
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+type NoteSection = { title: string; body: string };
+function splitNoteSections(text: string): { preamble: string; sections: NoteSection[] } {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const preamble: string[] = [];
+  const sections: NoteSection[] = [];
+  let current: NoteSection | null = null;
+  for (const line of lines) {
+    const match = /^##\s+(.+?)\s*$/.exec(line);
+    if (match) {
+      if (current) sections.push(current);
+      current = { title: match[1], body: "" };
+    } else if (current) {
+      current.body += (current.body ? "\n" : "") + line;
+    } else {
+      preamble.push(line);
+    }
+  }
+  if (current) sections.push(current);
+  return { preamble: preamble.join("\n").replace(/\n+$/, ""), sections };
+}
+
+function joinNoteSections(preamble: string, sections: NoteSection[]): string {
+  const parts: string[] = [];
+  if (preamble.trim()) parts.push(preamble.trim());
+  for (const section of sections) {
+    parts.push(`## ${section.title}\n${section.body.trim()}`.trimEnd());
+  }
+  return parts.join("\n\n").trimEnd() + "\n";
+}
+
+export type NotesUpdate = {
+  operation?: string;
+  section?: string;
+  text?: string;
+  confirm_replace_all?: boolean;
+};
+export function updateNotes(conversationId: string, args: NotesUpdate): { ok: boolean; content?: string; headings?: string[]; error?: string } {
+  const operation = String(args.operation || "").trim().toLowerCase();
+  const current = getNotes(conversationId);
+  const parsed = splitNoteSections(current);
+  const headings = parsed.sections.map((s) => s.title);
+  if (operation === "read") return { ok: true, content: current, headings };
+  if (!operation) {
+    return { ok: false, error: `Refusing to overwrite notes without an operation. Existing sections: ${headings.join(", ") || "(none)"}. Use operation replace_section / append_section / append, or replace_all with confirm_replace_all=true.`, headings };
+  }
+  const text = String(args.text ?? "").trim();
+  const sectionName = String(args.section ?? "").trim();
+  if (operation !== "replace_all" && operation !== "append" && !sectionName) {
+    return { ok: false, error: "section is required for replace_section / append_section", headings };
+  }
+  if (operation !== "read" && operation !== "replace_all" && !text) {
+    return { ok: false, error: "text is required", headings };
+  }
+  let next = current;
+  if (operation === "replace_all") {
+    if (current.trim() && args.confirm_replace_all !== true) {
+      return { ok: false, error: `Refusing to replace all ${current.length} chars of notes. Preserve other projects: use replace_section for one section or append_section/append. Only pass confirm_replace_all=true for an intentional full rewrite.`, headings };
+    }
+    next = text + "\n";
+  } else if (operation === "append") {
+    next = `${current.trimEnd()}\n\n${text}\n`;
+  } else if (operation === "replace_section" || operation === "append_section") {
+    const index = parsed.sections.findIndex((s) => s.title.toLowerCase() === sectionName.toLowerCase() || s.title.toLowerCase().includes(sectionName.toLowerCase()));
+    if (operation === "replace_section") {
+      if (index >= 0) {
+        parsed.sections[index] = { title: parsed.sections[index].title, body: text };
+      } else {
+        parsed.sections.push({ title: sectionName, body: text });
+      }
+    } else if (index >= 0) {
+      const existing = parsed.sections[index];
+      parsed.sections[index] = { title: existing.title, body: `${existing.body.trimEnd()}\n${text}`.trim() };
+    } else {
+      parsed.sections.push({ title: sectionName, body: text });
+    }
+    next = joinNoteSections(parsed.preamble, parsed.sections);
+  } else {
+    return { ok: false, error: `Unknown operation: ${operation}. Use read, replace_section, append_section, append, replace_all.`, headings };
+  }
+  const saved = setNotes(conversationId, next);
+  if (!saved.ok) return { ok: false, error: saved.error, headings };
+  return { ok: true, content: next, headings: splitNoteSections(next).sections.map((s) => s.title) };
 }
 
 export type { NotesPins };
@@ -82,43 +187,46 @@ export function notesTool(conversationId: string) {
     label: "Chat notes",
     name: "setNotes",
     description:
-      "Read or rewrite the chat notes kept for this conversation. These are the live working notes shown in the notes pane: current objective, recent work/progress, next steps, and open questions for what is happening in this chat right now. Keep them short (roughly under 2 KB) and structured Markdown (headings, bullets, checklists). Do NOT use chat notes as a research notepad or durable memory: deep-research notepads belong in memory files (e.g. reference/research/<topic>.md) and lasting facts in memory. An empty string clears them.",
+      "Read or update the chat notes: this conversation's long-lived working notes for projects and unfinished tasks, shown in the notes pane. Notes are organized as `##` sections (one per project/thread). NEVER overwrite the whole notepad to add or update one project. Use operation=read first, then replace_section or append_section for the relevant section (preserves all other sections), append for a quick log line, or replace_all only with confirm_replace_all=true when you truly intend to wipe it (a backup is still saved). Before ending a turn, update the sections for your current project: objective, what changed/progress, next steps/open questions. Keep it concise Markdown. Research notepads/durable facts belong in memory files, not here.",
     parameters: {
       type: "object",
       properties: {
+        operation: {
+          type: "string",
+          enum: ["read", "replace_section", "append_section", "append", "replace_all"],
+          description: "read | replace_section | append_section | append | replace_all (requires confirm_replace_all=true)",
+        },
+        section: {
+          type: "string",
+          description: "## heading of the project/thread section to update (required for replace_section / append_section)",
+        },
         text: {
           type: "string",
-          description:
-            "The full new notes text (markdown), replacing what is there. Omit to only read them. Empty string clears them.",
+          description: "Content for the operation. replace_section replaces only that section body; append_section appends to it; append adds to the end; empty replace_all clears.",
+        },
+        confirm_replace_all: {
+          type: "boolean",
+          description: "Must be true to allow replace_all to wipe existing notes.",
         },
       },
-      required: [],
+      required: ["operation"],
     },
     execute: async (_toolCallId: string, args: unknown) => {
-      const text = (args as { text?: unknown } | null)?.text;
-      if (typeof text !== "string") {
-        const current = getNotes(conversationId);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: current.trim() ? current : "The notes are empty.",
-            },
-          ],
-        };
-      }
-      const result = setNotes(conversationId, text);
+      const result = updateNotes(conversationId, (args as NotesUpdate | null) ?? {});
       if (!result.ok) {
         return {
-          content: [{ type: "text" as const, text: result.error ?? "Could not save the notes." }],
+          content: [{ type: "text" as const, text: result.error ?? "Could not update the notes." }],
           isError: true,
         };
       }
+      const headings = result.headings?.length ? `\nSections: ${result.headings.join(", ")}` : "\nSections: (none)";
       return {
         content: [
           {
             type: "text" as const,
-            text: text.trim() ? "Notes saved." : "Notes cleared.",
+            text: result.content !== undefined && (args as NotesUpdate)?.operation === "read"
+              ? result.content || "The notes are empty."
+              : `Notes updated.${headings}\n${result.content ?? ""}`.trim(),
           },
         ],
       };

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -83,33 +83,53 @@ describe("notes", () => {
 });
 
 describe("notes tool", () => {
-  /** What a tool result's first text block says. */
   const textOf = (result: unknown) =>
     ((result as { content: Array<{ text: string }> }).content[0]?.text ?? "").trim();
 
-  it("writes this chat's notes and stays on this chat", async () => {
+  it("refuses a text-only overwrite and explains section operations", async () => {
     backendConversation("local-conv-1");
+    notes.setNotes("local-conv-1", "## AC project\nkeep me");
+    const result = await notes.notesTool("local-conv-1").execute("call-1", { text: "new stuff" });
+    expect(textOf(result)).toContain("Refusing to overwrite");
+    expect(notes.getNotes("local-conv-1")).toBe("## AC project\nkeep me");
+  });
+
+  it("updates one section and preserves other projects", async () => {
     backendConversation("local-conv-2");
-    const tool = notes.notesTool("local-conv-1");
-    const result = await tool.execute("call-1", { text: "keep the weld cap decision" });
-    expect(textOf(result)).toBe("Notes saved.");
-    expect(notes.getNotes("local-conv-1")).toBe("keep the weld cap decision");
-    expect(notes.getNotes("local-conv-2")).toBe("");
+    notes.setNotes("local-conv-2", "## AC project\nkeep me\n\n## Research\nold");
+    const result = await notes.notesTool("local-conv-2").execute("call-2", {
+      operation: "replace_section",
+      section: "Research",
+      text: "new research notes",
+    });
+    expect(textOf(result)).toContain("Notes updated");
+    expect(notes.getNotes("local-conv-2")).toContain("## AC project\nkeep me");
+    expect(notes.getNotes("local-conv-2")).toContain("## Research\nnew research notes");
   });
 
-  it("reads the notes back when no text is given", async () => {
+  it("reads notes and clears only with explicit replace_all", async () => {
     backendConversation("local-conv-3");
-    notes.setNotes("local-conv-3", "open question: which filler metal");
-    const result = await notes.notesTool("local-conv-3").execute("call-2", {});
-    expect(textOf(result)).toBe("open question: which filler metal");
-    expect(notes.getNotes("local-conv-3")).toBe("open question: which filler metal");
+    notes.setNotes("local-conv-3", "open question");
+    const readBack = await notes.notesTool("local-conv-3").execute("call-3", { operation: "read" });
+    expect(textOf(readBack)).toBe("open question");
+    const refused = await notes.notesTool("local-conv-3").execute("call-4", { operation: "replace_all", text: "" });
+    expect(textOf(refused)).toContain("Refusing to replace all");
+    const cleared = await notes.notesTool("local-conv-3").execute("call-5", {
+      operation: "replace_all",
+      text: "",
+      confirm_replace_all: true,
+    });
+    expect(textOf(cleared)).toContain("Notes updated");
+    expect(notes.getNotes("local-conv-3")).toBe("");
   });
 
-  it("clears the notes with an empty string", async () => {
-    backendConversation("local-conv-4");
-    notes.setNotes("local-conv-4", "stale");
-    const result = await notes.notesTool("local-conv-4").execute("call-3", { text: "" });
-    expect(textOf(result)).toBe("Notes cleared.");
-    expect(notes.getNotes("local-conv-4")).toBe("");
+  it("keeps a history backup before an overwrite", () => {
+    const dir = backendConversation("local-conv-4");
+    notes.setNotes("local-conv-4", "important old project");
+    notes.setNotes("local-conv-4", "replacement");
+    const historyDir = join(dir, "notes-history");
+    const backup = readdirSync(historyDir).find((name) => name.endsWith("-before-restore.md") || name.startsWith("notes-"));
+    expect(backup).toBeTruthy();
+    expect(readFileSync(join(historyDir, backup!), "utf8")).toBe("important old project");
   });
 });

@@ -909,9 +909,7 @@ async function nameConversation(conversationId: string, modelHandle?: string): P
 function withNotes(conversationId: string, text: string): string {
   const notes = getNotes(conversationId).trim();
   if (!notes) return text;
-  return `${text}\n\n<chat-notes>
-Live working notes for this conversation, kept on disk and re-sent with every turn, written by the user or you. Use them only for short-lived status: the current objective, recent work/progress, next steps and open questions. Keep them short. This is not a research notepad or durable memory: put research notepads and lasting findings in memory files (for example reference/research/<topic>.md), and use the notes pane for what is happening in this chat right now.
-</chat-notes>`;
+  return `${text}\n\n<chat-notes>\nLong-lived working notes for this conversation: projects, unfinished tasks and open threads, shown in the notes pane. They are organized as ## sections (one per project/thread). Existing sections must be preserved when updating one project: use setNotes with operation=read first, then operation=replace_section or append_section for the relevant section (or append for a log line). Never overwrite the whole notepad to record a new project; replace_all requires confirm_replace_all=true and is only for an intentional wipe. Before ending a turn, update the section for the current project with its objective, progress and next steps/open questions. Keep it concise structured Markdown. Research notepads and durable facts belong in memory files, not here.\n</chat-notes>`;
 }
 
 /**
