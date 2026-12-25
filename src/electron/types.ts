@@ -39,6 +39,8 @@ export type AppSettings = {
   searxngUrl: string;
   /** Brave Search API key; $5 of credit covers about 1,000 requests a month. */
   braveApiKey: string;
+  /** Optional per-provider search API keys/tokens keyed by provider id. */
+  searchProviderKeys: Record<string, string>;
   /** Search providers to try, in order. Empty means the sensible keyless default. */
   searchProviders: string[];
   /** Tried first whatever the order, when set. */
@@ -51,6 +53,8 @@ export type AppSettings = {
   localEngine: "llama" | "strata";
   /** Last llama.cpp handle before switching to Strata. */
   lastLlamaModel?: string;
+  /** Hidden memory-free agent used while Disable memory is on. */
+  plainAgentId?: string;
   /** Reasoning level for local models, or empty for the model's own default. */
   reasoningLevel: string;
   /** Stop llama-server and Ollama models when the app quits. On unless turned off. */
@@ -286,12 +290,14 @@ export type SettingsUpdate = {
   memoryDisabled?: boolean;
   searxngUrl?: string;
   braveApiKey?: string;
+  searchProviderKeys?: Record<string, string>;
   searchProviders?: string[];
   searchPreferred?: string;
   lastModel?: string;
   monthlyBudgetUsd?: number;
   localEngine?: "llama" | "strata";
   lastLlamaModel?: string;
+  plainAgentId?: string;
   reasoningLevel?: string;
 };
 

@@ -142,6 +142,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Accessibility: role dialog, aria-live, focus moves to tooltip without trapping, Esc closes, ArrowLeft/Right navigate; step state persisted; replay via Settings > Connection Tour; ALWAYS_SHOW_IN_DEV still true during development. No new dependency (hand-rolled overlay).
 - Added one-shot preset footnote in composer picker.
 
+### Memory-free plain agent, providers tab, search key fields, tour walkthrough, voice/spline polish
+- Fixed stateless-session model error and implemented true Disable memory: new chats route to hidden memory-free plain agent (no MemFS/memory/notes/skills), toggle resets chat with notice.
+- Wired missing Providers settings tab; search providers get optional key/token fields (SearXNG/Brave/Google/Bing/Mojeek), per-provider panels; template descriptions added.
+- Onboarding now opens real UI targets (Providers, Memory, Notes), adds presets/notes/voice steps with shipped phone photo, phone Tailscale yes/no guide + download link, richer feature map, removes duplicated feature-map link.
+- Spline continues to Responding dot with aligned text; composer blur height reduced/start lower; voice separators fixed; speed accepts 0.5 typing and works on Phonon via atempo; voice test note cleaned.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

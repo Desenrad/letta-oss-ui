@@ -640,8 +640,15 @@ export function ChatView() {
               );
             })}
             {running && (activity || preloading?.active) && (
-              <div className="flex items-center gap-2 text-sm text-muted" role="status">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+              <div className="turn-status relative flex items-center gap-2 pl-[30px] text-sm text-muted" role="status">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-[12px] top-[-16px] h-[calc(50%+16px)] w-px -translate-x-1/2 bg-gradient-to-b from-accent/60 to-accent/25"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-[12px] top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 animate-pulse rounded-full bg-accent shadow-[0_0_8px_rgba(154,245,220,0.7)]"
+                />
                 <span>{preloading?.active ? "Booting up model..." : activity}</span>
                 {elapsed > 0 ? (
                   <span className="tabular-nums text-xs text-muted-light">{formatDuration(elapsed)}</span>

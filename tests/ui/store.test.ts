@@ -31,6 +31,7 @@ const settings: AppSettings = {
   memoryDisabled: false,
   searxngUrl: "",
   braveApiKey: "",
+  searchProviderKeys: {},
   searchProviders: [],
   searchPreferred: "",
   lastModel: "",

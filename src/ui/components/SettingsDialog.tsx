@@ -3,9 +3,11 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { isCriticalTool, useAppStore, type SettingsTab } from "../store";
 import type { AppSettings, BackendKind, Preset, SettingsUpdate, ToolPolicy } from "../types";
 import { CloseIcon, Spinner } from "./icons";
+import { ProvidersPanel } from "./ProvidersPanel";
 
 const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "connection", label: "Connection" },
+  { id: "providers", label: "Providers" },
   { id: "presets", label: "Presets" },
   { id: "permissions", label: "Permissions" },
   { id: "voice", label: "Voice" },
@@ -75,6 +77,7 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
   const [memoryOff, setMemoryOff] = useState(settings.memoryDisabled);
   const [searxng, setSearxng] = useState(settings.searxngUrl);
   const [braveKey, setBraveKey] = useState(settings.braveApiKey);
+  const [providerKeys, setProviderKeys] = useState<Record<string, string>>(settings.searchProviderKeys ?? {});
   const [providers, setProviders] = useState<string[]>(
     settings.searchProviders.length > 0
       ? settings.searchProviders
@@ -152,6 +155,7 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
     // Search providers are not backend specific, so they always save.
     update.searxngUrl = searxng.trim();
     update.braveApiKey = braveKey.trim();
+    update.searchProviderKeys = providerKeys;
     update.searchProviders = providers;
     update.searchPreferred = preferred;
     try {
@@ -390,7 +394,28 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
                         className="field font-mono"
                       />
                     </label>
-                  ) : null}
+                  ) : provider.id === "ddg" ? (
+                    <p className="text-xs text-muted">DuckDuckGo has no official public search API key; the hidden-browser/fetch path is used.</p>
+                  ) : (
+                    <label className="grid gap-1.5">
+                      <span className="text-xs font-medium text-ink-700">
+                        {provider.id === "searxng" ? "SearXNG API token / basic-auth key" : `${provider.label} API key`} (optional)
+                      </span>
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={providerKeys[provider.id] ?? ""}
+                        onChange={(event) =>
+                          setProviderKeys((current) => ({ ...current, [provider.id]: event.target.value }))
+                        }
+                        placeholder={provider.id === "searxng" ? "optional bearer/basic token" : "optional provider API key"}
+                        className="field font-mono"
+                      />
+                      <span className="text-[11px] text-muted">
+                        Saved per provider. Browser/RSS modes work without it; API-capable providers can use it when configured.
+                      </span>
+                    </label>
+                  )}
                 </div>
               ) : null}
             </div>
@@ -758,6 +783,7 @@ function VoicePanel() {
   const [voice, setVoice] = useState("");
   const [style, setStyle] = useState("");
   const [speed, setSpeed] = useState(1);
+  const [speedText, setSpeedText] = useState("1");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -773,6 +799,7 @@ function VoicePanel() {
     setVoice(payload.voice);
     setStyle(payload.style || "");
     setSpeed(Number(payload.speed) || 1);
+    setSpeedText(String(Number(payload.speed) || 1));
   };
 
   const refreshStatus = async () => {
@@ -839,11 +866,13 @@ function VoicePanel() {
     setSaving(true);
     setError(null);
     try {
+      const parsedSpeed = Number(speedText);
+      const speedValue = Number.isFinite(parsedSpeed) && parsedSpeed >= 0.5 && parsedSpeed <= 2 ? parsedSpeed : speed;
       const updated = await window.bridge.setVoiceSettings({
         backend,
         voice,
         style,
-        speed: Number(speed) || 1,
+        speed: speedValue,
       });
       apply(updated);
       setNote("Saved. Loading the voice in the preview service...");
@@ -871,11 +900,12 @@ function VoicePanel() {
       if (!(await saveVoice())) return;
       const result = await window.bridge.testVoice();
       if (!result.ok) throw new Error(result.error || "Voice test failed");
-      const ratio = result.elapsedMs && result.audioMs ? (result.audioMs / result.elapsedMs).toFixed(1) : "?";
+      const ratio = result.elapsedMs && result.audioMs ? (result.audioMs / result.elapsedMs).toFixed(1) : null;
+      const audioSec = (result.audioMs ?? 0) / 1000;
+      const elapsedSec = (result.elapsedMs ?? 0) / 1000;
+      const audioPart = audioSec > 0 && audioSec < 120 ? `${audioSec.toFixed(1)}s audio in ` : "";
       setNote(
-        `OK ${result.backend}/${result.voice}: ${((result.audioMs ?? 0) / 1000).toFixed(1)}s audio in ${(
-          (result.elapsedMs ?? 0) / 1000
-        ).toFixed(1)}s (${ratio}x realtime) ? playing sample`,
+        `Voice test OK: ${result.backend}/${result.voice} - ${audioPart}${elapsedSec.toFixed(1)}s${ratio ? ` (${ratio}x realtime)` : ""} - playing sample`,
       );
       if (result.audioBase64) {
         try {
@@ -994,8 +1024,14 @@ function VoicePanel() {
           min={0.5}
           max={2}
           step={0.05}
-          value={speed}
-          onChange={(event) => setSpeed(Number(event.target.value) || 1)}
+          value={speedText}
+          onChange={(event) => setSpeedText(event.target.value)}
+          onBlur={() => {
+            const parsed = Number(speedText);
+            const next = Number.isFinite(parsed) && parsed >= 0.5 && parsed <= 2 ? parsed : 1;
+            setSpeed(next);
+            setSpeedText(String(next));
+          }}
           className="field font-mono"
         />
       </Field>
@@ -1307,6 +1343,7 @@ export function SettingsDialog() {
           {open && tab === "connection" && settings && (
             <SettingsForm settings={settings} onClose={() => setSettingsOpen(false)} />
           )}
+          {open && tab === "providers" && <ProvidersPanel />}
           {open && tab === "presets" && settings && (
             <PresetsPanel presets={settings.presets} onSave={(presets) => saveSettings({ presets })} />
           )}

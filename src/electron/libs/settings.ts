@@ -37,6 +37,7 @@ type StoredSettings = {
   liteMode?: boolean;
   searxngUrl?: string;
   braveApiKey?: string;
+  searchProviderKeys?: Record<string, string>;
   searchProviders?: string[];
   /** Tried first whatever the order, when set. */
   searchPreferred?: string;
@@ -51,6 +52,7 @@ type StoredSettings = {
   monthlyBudgetUsd?: number;
   localEngine?: "llama" | "strata";
   lastLlamaModel?: string;
+  plainAgentId?: string;
   /** Reasoning level for local models; llama-server reads it as a chat
    *  template variable, so it is applied when the server starts. */
   reasoningLevel?: string;
@@ -146,12 +148,14 @@ export function getSettings(): AppSettings {
     liteMode: stored.liteMode ?? false,
     searxngUrl: stored.searxngUrl ?? process.env.SEARXNG_URL ?? "",
     braveApiKey: stored.braveApiKey ?? process.env.BRAVE_API_KEY ?? "",
+    searchProviderKeys: stored.searchProviderKeys ?? {},
     searchProviders: stored.searchProviders ?? [],
     searchPreferred: stored.searchPreferred ?? "",
     lastModel: stored.lastModel ?? "",
     monthlyBudgetUsd: stored.monthlyBudgetUsd ?? 100,
     localEngine: stored.localEngine === "strata" ? "strata" : "llama",
     lastLlamaModel: stored.lastLlamaModel,
+    plainAgentId: stored.plainAgentId,
     reasoningLevel: stored.reasoningLevel ?? "",
     memoryDisabled: stored.memoryDisabled ?? false,
     unloadOnQuit: stored.unloadOnQuit ?? true,
@@ -181,12 +185,18 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
   if (update.liteMode !== undefined) next.liteMode = update.liteMode;
   if (update.searxngUrl !== undefined) next.searxngUrl = update.searxngUrl.trim();
   if (update.braveApiKey !== undefined) next.braveApiKey = update.braveApiKey.trim();
+  if (update.searchProviderKeys !== undefined) {
+    next.searchProviderKeys = Object.fromEntries(
+      Object.entries(update.searchProviderKeys).map(([key, value]) => [key, String(value ?? "").trim()]),
+    );
+  }
   if (update.searchProviders !== undefined) next.searchProviders = update.searchProviders;
   if (update.searchPreferred !== undefined) next.searchPreferred = update.searchPreferred;
   if (update.lastModel !== undefined) next.lastModel = update.lastModel.trim();
   if (update.monthlyBudgetUsd !== undefined) next.monthlyBudgetUsd = Math.max(0, Number(update.monthlyBudgetUsd) || 0);
   if (update.localEngine === "llama" || update.localEngine === "strata") next.localEngine = update.localEngine;
   if (update.lastLlamaModel !== undefined) next.lastLlamaModel = update.lastLlamaModel.trim();
+  if (update.plainAgentId !== undefined) next.plainAgentId = update.plainAgentId.trim();
   if (update.reasoningLevel !== undefined) next.reasoningLevel = update.reasoningLevel.trim();
   if (update.memoryDisabled !== undefined) next.memoryDisabled = update.memoryDisabled;
   save(next);

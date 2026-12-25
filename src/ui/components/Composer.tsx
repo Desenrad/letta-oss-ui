@@ -110,19 +110,30 @@ function PermissionMenu() {
   );
 }
 
-const TEMPLATES: Array<{ label: string; text: string }> = [
+const TEMPLATES: Array<{ label: string; description: string; text: string }> = [
   {
     label: "Review this",
+    description: "Insert a review request for pasted code or text into the draft.",
     text: "Review the following and tell me what is wrong, in order of severity.\n\n",
   },
-  { label: "Explain", text: "Explain this step by step, assuming I know the basics.\n\n" },
-  { label: "Find the bug", text: "Find the bug here. State the cause before the fix.\n\n" },
+  {
+    label: "Explain",
+    description: "Insert a step-by-step explanation prompt into the draft.",
+    text: "Explain this step by step, assuming I know the basics.\n\n",
+  },
+  {
+    label: "Find the bug",
+    description: "Insert a bug-finding prompt: cause before fix.",
+    text: "Find the bug here. State the cause before the fix.\n\n",
+  },
   {
     label: "Write tests",
+    description: "Insert a regression-test writing prompt into the draft.",
     text: "Write tests for this that would fail if the behaviour regressed.\n\n",
   },
   {
     label: "Summarise",
+    description: "Insert a summary + action-items prompt into the draft.",
     text: "Summarise the following in a few sentences, then list anything I would need to act on.\n\n",
   },
 ];
@@ -223,7 +234,7 @@ function ThinkingMenu({
 function TemplateMenu({ onPick }: { onPick: (text: string) => void }) {
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="chip" title="Insert a prompt template">
+      <DropdownMenu.Trigger className="chip" title="Insert a starting prompt into the draft (unlike Presets, which change how the agent works for one message)">
         Templates
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -238,7 +249,10 @@ function TemplateMenu({ onPick }: { onPick: (text: string) => void }) {
               className="flex cursor-pointer items-center rounded-lg px-3 py-2 text-sm text-ink-800 outline-none data-[highlighted]:bg-surface-tertiary"
               onSelect={() => onPick(template.text)}
             >
-              {template.label}
+              <span className="flex min-w-0 flex-col">
+                <span className="text-sm">{template.label}</span>
+                <span className="block text-[10px] text-muted">{template.description}</span>
+              </span>
             </DropdownMenu.Item>
           ))}
         </DropdownMenu.Content>
@@ -282,7 +296,7 @@ function PresetPicker({
         ref={triggerRef}
         className={`chip ${active.length > 0 ? "bg-accent text-brand-content" : ""}`}
         data-tour="presets"
-        title="Pick how the agent should work; several can be on at once"
+        title="One-shot ways of working applied to your next message (Deep Research, Critic, ...); cleared after send"
       >
         Presets{active.length > 0 ? ` ${active.length}` : ""}
       </DropdownMenu.Trigger>

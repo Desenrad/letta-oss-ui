@@ -36,6 +36,7 @@ import {
   getSettings,
   rememberCwd,
   setAgentId,
+  updateSettings,
 } from "./settings.js";
 import { describeError, mergeHistory, projectHistory, toChatRow } from "./transcript.js";
 import { recordUsage } from "./usage.js";
@@ -947,7 +948,10 @@ async function runTurn(turn: Turn, text: string, otid: string): Promise<void> {
     // A conversation left waiting on an approval (for example, the app quit
     // mid-turn) stays wedged until the runtime re-drives it through canUseTool.
     await turn.session.recoverPendingApprovals({ timeoutMs: 5_000 }).catch(() => undefined);
-    await turn.session.send(withMedia(turn.conversationId, withNotes(turn.conversationId, text)), { otid });
+    const outboundText = getMemoryDisabled()
+      ? withMedia(turn.conversationId, text)
+      : withMedia(turn.conversationId, withNotes(turn.conversationId, text));
+    await turn.session.send(outboundText, { otid });
 
     for await (const message of turn.session.stream()) {
       if (turn.finished) return;
@@ -1026,7 +1030,7 @@ export async function warmupAgent(agentId?: string | null): Promise<{ ok: boolea
         ? { stateless: true }
         : {
             ...(getLiteMode() ? { skillSources: [] } : {}),
-            tools: [...webTools, notesTool(conversation.id)],
+            tools: memoryDisabled ? [...webTools] : [...webTools, notesTool(conversation.id)],
           }),
     });
     await session.send("Warm-up only. Reply with the single word READY and do not use tools or change memory.", {
@@ -1052,6 +1056,30 @@ function normalizeModelHandle(model: string | null | undefined): string | undefi
   return model.replace(/^llama[_-]cpp\//i, "llama.cpp/");
 }
 
+/** Hidden agent with no MemFS/memory blocks for Disable memory mode. */
+async function ensurePlainAgent(sdk: Awaited<ReturnType<typeof ensureClient>>, model?: string): Promise<string> {
+  const settings = getSettings();
+  if (settings.plainAgentId) {
+    try {
+      await sdk.agents.retrieve(settings.plainAgentId);
+      return settings.plainAgentId;
+    } catch {
+      // recreate below if missing
+    }
+  }
+  const created = await sdk.createAgent({
+    name: "Plain local chat (no memory)",
+    description: "Hidden memory-free agent used while Disable memory is on",
+    hidden: true,
+    memfs: false,
+    systemPrompt: "You are a helpful local assistant. You have no personal memory, no memory files, no skills, and no context from other chats. Answer only from the current conversation.",
+    baseTools: WEB_TOOLS,
+    ...(model ? { model } : {}),
+  });
+  updateSettings({ plainAgentId: created });
+  return created;
+}
+
 export async function sendMessage(input: SendMessageInput): Promise<ConversationSummary> {
   const sdk = await ensureClient();
   const text = input.text.trim();
@@ -1061,9 +1089,10 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
     // the message and delivers it to the model without waiting for the turn to end.
     const activeTurn = turns.get(input.conversationId)!;
     try {
-      await activeTurn.session.send(withMedia(input.conversationId, withNotes(input.conversationId, text)), {
-        otid: input.otid,
-      });
+      const queuedText = getMemoryDisabled()
+        ? withMedia(input.conversationId, text)
+        : withMedia(input.conversationId, withNotes(input.conversationId, text));
+      await activeTurn.session.send(queuedText, { otid: input.otid });
     } catch (error) {
       throw new Error(`Could not queue mid-turn message: ${describeError(error)}`);
     }
@@ -1072,11 +1101,18 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
     return toConversationSummary(await sdk.conversations.retrieve(input.conversationId));
   }
 
+  const plainMode = getMemoryDisabled();
+  const targetAgentId = plainMode
+    ? await ensurePlainAgent(sdk, normalizeModelHandle(input.model) ?? undefined)
+    : input.agentId;
   let conversation: ConversationSummary;
   if (input.conversationId) {
     conversation =
       conversations.get(input.conversationId) ??
       toConversationSummary(await sdk.conversations.retrieve(input.conversationId));
+    if (plainMode && conversation.agentId !== targetAgentId) {
+      throw new Error("Disable memory is on. Start a new chat to use a memory-free session.");
+    }
     if (!conversation.title) {
       conversation = toConversationSummary(
         await sdk.conversations.update(conversation.id, { summary: titleFrom(text) }),
@@ -1084,7 +1120,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
     }
   } else {
     conversation = toConversationSummary(
-      await sdk.conversations.create({ agentId: input.agentId, summary: titleFrom(text) }),
+      await sdk.conversations.create({ agentId: targetAgentId, summary: titleFrom(text) }),
     );
   }
 
@@ -1126,13 +1162,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
       permissionMode: getPermissionMode(),
       ...(effectiveModel ? { model: effectiveModel } : {}),
       ...(memoryDisabled
-        ? {
-            // No memory: the harness runs the session stateless (no MemFS, skills,
-            // mods or reflection), which is as close as it gets to a plain local
-            // chat. Stateless sessions reject model, reasoning, dreaming and
-            // resource overrides, so the local model is applied by the agent.
-            stateless: true,
-          }
+        ? { skillSources: [] }
         : {
             ...(getLiteMode()
               ? {

@@ -268,7 +268,7 @@ export function ProvidersPanel() {
   }
 
   return (
-    <div className="mt-4 grid gap-3">
+    <div className="mt-4 grid gap-3" data-tour="providers-panel">
       <p className="text-sm text-muted">
         Your agents send prompts to these providers. <strong className="text-success">LOCAL</strong>{" "}
         providers run on this computer with no per-token API bill;{" "}
