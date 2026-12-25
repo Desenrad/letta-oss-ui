@@ -615,7 +615,7 @@ export function MemoryMap3D({
           varying vec2 vPos;
           void main() {
             float d = length(vPos) / uRadius;
-            float alpha = smoothstep(1.0, 0.58, d) * 0.9;
+            float alpha = (1.0 - smoothstep(0.58, 1.0, d)) * 0.9;
             if (alpha < 0.01) discard;
             gl_FragColor = vec4(0.0, 0.0, 0.0, alpha);
           }
@@ -656,7 +656,7 @@ export function MemoryMap3D({
             float r = length(vPos);
             float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
             float fadeIn = pow(smoothstep(0.0, 0.42, t), 1.4);
-            float fadeOut = pow(smoothstep(1.0, 0.6, t), 1.7);
+            float fadeOut = pow(1.0 - smoothstep(0.6, 1.0, t), 1.7);
             float profile = fadeIn * fadeOut;
             float ang = atan(vPos.y, vPos.x);
             float swirl1 = sin(ang * 3.0 + t * 20.0 - uTime * 0.85);
