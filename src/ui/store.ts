@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { addModelSpeed,
   readModelSpeeds,
 } from "./lib/format";
-import { DEFAULT_PRESETS, presetBlock } from "./lib/presets";
+import { DEFAULT_PRESETS, presetBlock, upgradePresets } from "./lib/presets";
 import { parseAttachments } from "./lib/attachments";
 import { mergeHistory, optimisticUserRow, rowIdentity, upsertRows } from "./lib/rows";
 import { withStyle } from "./lib/reply-style";
@@ -226,6 +226,8 @@ type AppState = {
   toggleSidebar: () => void;
   turnSpeeds: Record<string, { tokens: number; seconds: number }>;
   modelSpeeds: Record<string, { tokens: number; seconds: number; turns?: number }>;
+  /** Current-turn live sample per model, folded into the footer average while a turn runs. */
+  liveModelSpeeds: Record<string, { tokens: number; seconds: number }>;
   /** Per-final-output turn stats, keyed `${conversationId}:${rowKey}`, persisted. */
   messageStats: Record<string, { tokens: number; seconds: number; tps?: number }>;
   recordTurnSpeed: (conversationId: string, tokens: number, seconds: number) => void;
@@ -563,6 +565,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   })(),
   turnSpeeds: readTurnSpeeds(),
   modelSpeeds: readModelSpeeds(),
+  liveModelSpeeds: {},
   messageStats: readMessageStats(),
   references: [],
   notices: [],
@@ -577,7 +580,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       api.getConnection(),
       api.getNotesPins(),
     ]);
-    const settings = await get().seedPresets(loaded);
+    let settings = await get().seedPresets(loaded);
+    const upgraded = upgradePresets(settings.presets ?? []);
+    if (upgraded.changed) {
+      try {
+        settings = await api.updateSettings({ presets: upgraded.presets });
+      } catch {
+        settings = { ...settings, presets: upgraded.presets };
+      }
+    }
     // Pinned notepads reopen with their chat, from the last session's choice.
     set({ settings, notesOpen: pins.open });
     get().handleEvent({ type: "connection", state: connection });
@@ -654,6 +665,18 @@ export const useAppStore = create<AppState>((set, get) => ({
             return { rows, liveTps: nextLive };
           }),
         );
+        const model =
+          get().modelOverrides[event.conversationId] ??
+          get().settings?.lastModel ??
+          get().conversations.find((item) => item.id === event.conversationId)?.model;
+        if (model && existing.activeMs > 0) {
+          set((state) => ({
+            liveModelSpeeds: {
+              ...state.liveModelSpeeds,
+              [model]: { tokens: existing.chars / 4, seconds: existing.activeMs / 1000 },
+            },
+          }));
+        }
         break;
       }
       case "turn.rows.removed": {
@@ -731,7 +754,17 @@ export const useAppStore = create<AppState>((set, get) => ({
             saveMessageStats(nextStats);
           }
         }
+        const finishedModel =
+          get().modelOverrides[event.conversationId] ??
+          get().settings?.lastModel ??
+          get().conversations.find((item) => item.id === event.conversationId)?.model;
         set((state) => ({
+          liveModelSpeeds: (() => {
+            if (!finishedModel) return state.liveModelSpeeds;
+            const next = { ...state.liveModelSpeeds };
+            delete next[finishedModel];
+            return next;
+          })(),
           ...patchChat(state, event.conversationId, () => ({
             running: false,
             startedAt: undefined,

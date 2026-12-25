@@ -96,6 +96,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Preview build watermark
 - launch-preview.ps1 sets OSS_UI_BUILD_LABEL=PREVIEW BUILD; preload exposes window.bridge.buildLabel; App.tsx renders a large barely-visible rotated watermark plus a small corner badge. Live/promoted builds have no label env and show nothing.
 
+### Deep Research preset enforcement + live footer average
+- Deep Research preset prompt now explicitly requires loading the deep-research skill and creating/updating a memory notepad at reference/research/<topic>.md before searching (chat notes only short status). Existing stored Deep Research presets are migrated on bootstrap (upgradePresets).
+- Footer per-model avg now folds liveModelSpeeds (current turn tokens/active streaming seconds) into the stored model average while a turn runs and updates during thinking/tool/write; commits to modelSpeeds at turn end.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

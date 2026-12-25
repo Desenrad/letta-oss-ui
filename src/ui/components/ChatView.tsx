@@ -379,15 +379,19 @@ export function ChatView() {
     );
   });
   const modelSpeeds = useAppStore((state) => state.modelSpeeds);
+  const liveModelSpeeds = useAppStore((state) => state.liveModelSpeeds);
   const perModelSpeed = useMemo(() => {
     if (!chatModel) return null;
     const norm = (value: string) =>
       value.replace(/^(?:llama\.cpp|llama-cpp|ollama|openai-compatible)\//i, "").replace(/\.gguf$/i, "").toLowerCase();
     const target = norm(chatModel);
-    const matched = Object.entries(modelSpeeds).find(([name]) => norm(name) === target)?.[1];
-    if (!matched || matched.seconds <= 0) return null;
-    return { model: chatModel, tps: Math.round(matched.tokens / matched.seconds) };
-  }, [chatModel, modelSpeeds]);
+    const stored = Object.entries(modelSpeeds).find(([name]) => norm(name) === target)?.[1];
+    const live = Object.entries(liveModelSpeeds).find(([name]) => norm(name) === target)?.[1];
+    const tokens = (stored?.tokens ?? 0) + (live?.tokens ?? 0);
+    const seconds = (stored?.seconds ?? 0) + (live?.seconds ?? 0);
+    if (seconds <= 0 || tokens <= 0) return null;
+    return { model: chatModel, tps: Math.round(tokens / seconds), live: Boolean(live) };
+  }, [chatModel, modelSpeeds, liveModelSpeeds]);
   const [copiedId, setCopiedId] = useState(false);
   useEffect(() => {
     if (!turnProgress?.done) return;
@@ -753,7 +757,7 @@ export function ChatView() {
           {perModelSpeed ? (
             <span
               className="text-[10px] tabular-nums text-muted"
-              title={`Average of turns run on this model/engine (${perModelSpeed.model})`}
+              title={`${perModelSpeed.live ? "Rolling average including the current turn" : "Average of turns run on this model/engine"} (${perModelSpeed.model})`}
             >
               ~{perModelSpeed.tps} tok/s avg
             </span>

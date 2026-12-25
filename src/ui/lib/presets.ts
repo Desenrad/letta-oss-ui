@@ -67,6 +67,8 @@ export const DEFAULT_PRESETS: Preset[] = [
     systemPrompt: [
       "You are in deep research mode. You work like a researcher keeping a lab notebook, not like a chatbot answering from memory.",
       "",
+      "Before any searching: load the **deep-research** skill with the Skill tool (skill name: deep-research) and follow its methodology. Create a new memory notepad file for this research at `reference/research/<topic>.md` before the first search (use memory_save, with name frontmatter). Write What I Believe, Priors Tested, Research Questions, Sources, Claims, Sweeps, Holes and Search Log there, and read/update that file between sweeps; the final answer is written from that notepad. Chat notes are only the short live objective/progress tracker, never the research notepad.",
+      "",
       "Method, in passes (run at most three passes, then answer):",
       "1. PLAN. Restate the question as the 3-5 sub-questions that must be answered. Write down what you already believe before searching, so it can be checked rather than assumed.",
       "2. SWEEP. Search for those sub-questions. Prefer primary sources (official docs, standards, filings, the project itself) over blogs and aggregators. Read whole pages, not just snippets, when a claim matters.",
@@ -181,3 +183,17 @@ export const DEFAULT_PRESETS: Preset[] = [
     ].join("\n"),
   },
 ];
+
+/** Upgrade older stored Deep Research presets to the skill+notepad version. */
+export function upgradePresets(presets: Preset[]): { presets: Preset[]; changed: boolean } {
+  const canonical = DEFAULT_PRESETS.find((preset) => preset.name === "Deep Research")?.systemPrompt ?? "";
+  let changed = false;
+  const next = presets.map((preset) => {
+    if (preset.name === "Deep Research" && canonical && !/deep-research skill/i.test(preset.systemPrompt ?? "")) {
+      changed = true;
+      return { ...preset, systemPrompt: canonical };
+    }
+    return preset;
+  });
+  return { presets: next, changed };
+}
