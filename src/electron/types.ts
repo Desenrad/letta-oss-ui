@@ -45,6 +45,10 @@ export type AppSettings = {
   searchPreferred: string;
   /** The model picked last; empty when none was ever chosen. */
   lastModel: string;
+  /** Persisted engine choice for local models: llama.cpp or Strata. */
+  localEngine: "llama" | "strata";
+  /** Last llama.cpp handle before switching to Strata. */
+  lastLlamaModel?: string;
   /** Reasoning level for local models, or empty for the model's own default. */
   reasoningLevel: string;
   /** Stop llama-server and Ollama models when the app quits. On unless turned off. */
@@ -283,6 +287,8 @@ export type SettingsUpdate = {
   searchProviders?: string[];
   searchPreferred?: string;
   lastModel?: string;
+  localEngine?: "llama" | "strata";
+  lastLlamaModel?: string;
   reasoningLevel?: string;
 };
 
@@ -677,6 +683,14 @@ export type AppRequests = {
   copyText(text: string): boolean;
   getStrataStatus(): { ok: boolean; running: boolean; url: string; models: string[]; error?: string };
   connectStrata(): { ok: boolean; handle?: string; model?: string; error?: string };
+  switchLocalEngine(input: { engine: "llama" | "strata" }): {
+    ok: boolean;
+    engine: "llama" | "strata";
+    handle?: string;
+    model?: string;
+    detail?: string;
+    error?: string;
+  };
   getWireSettings(): { ok: boolean; agentId: string; conversationId: string; url: string; error?: string };
   saveWireSettings(input: { agentId: string; conversationId: string }): {
     ok: boolean;

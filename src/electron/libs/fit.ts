@@ -798,6 +798,17 @@ export async function loadModel(
 }
 
 /** Drop a local model from memory now instead of waiting out its keep_alive. */
+/** Stop every llama-server owned by this app so another engine can use the GPU. */
+export async function stopAllLlamaServers(): Promise<void> {
+  for (const port of LLAMA_SERVER_PORTS) {
+    try {
+      if (await portListening(port)) await stopServer(port);
+    } catch {
+      // best effort: switching engine reports the resulting port state
+    }
+  }
+}
+
 export async function unloadModel(handle: string): Promise<{ ok: boolean; model: string }> {
   const model = handle.replace(/^ollama\//, "");
   // Which source holds it decides how to evict it, never the spelling of the

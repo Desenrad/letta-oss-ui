@@ -34,6 +34,7 @@ const settings: AppSettings = {
   searchProviders: [],
   searchPreferred: "",
   lastModel: "",
+  localEngine: "llama",
   reasoningLevel: "",
   unloadOnQuit: false,
 };
@@ -173,6 +174,7 @@ function createBridge() {
     copyText: vi.fn(() => true),
     getStrataStatus: vi.fn(async () => ({ ok: true, running: false, url: "http://127.0.0.1:8091", models: [] })),
     connectStrata: vi.fn(async () => ({ ok: false, error: "not running" })),
+    switchLocalEngine: vi.fn(async (input: { engine: "llama" | "strata" }) => ({ ok: true, engine: input.engine, handle: input.engine === "strata" ? "openai-compatible/qwen4" : "llama.cpp/Qwen4" })),
     getWireSettings: vi.fn(() => ({ ok: true, agentId: "agent-test", conversationId: "conv-test", url: "" })),
     saveWireSettings: vi.fn((input: { agentId: string; conversationId: string }) => ({
       ok: true,

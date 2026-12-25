@@ -70,6 +70,7 @@ const METHODS = [
   "copyText",
   "getStrataStatus",
   "connectStrata",
+  "switchLocalEngine",
   "getWireSettings",
   "saveWireSettings",
   "saveMediaData",

@@ -66,6 +66,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - ModelPicker Scan/Download now has an Engine toggle (llama.cpp :8099 vs Strata :8091) with live Strata status, plus an inferred `STRATA-LIKELY` cookbook filter (Qwen4 family; no official manifest).
 - connectStrata now auto-launches the tuned Qwen4 Strata preset on :8091 when the endpoint is down (waits up to 3 min for /v1/models), so the Strata toggle works without manual terminal launch; added existsSync/import.
 
+### Clean local engine switching
+- Persisted `localEngine` / `lastLlamaModel` settings; added `switchLocalEngine` IPC orchestrating engines: Strata switch stops llama servers, starts/connects Strata preset (hidden cmd spawn, no console flash) and returns openai-compatible/<model>; llama switch stops Strata, loads last llama.cpp model and returns llama.cpp/<model>.
+- ModelPicker active engine now comes from persisted `localEngine` (not inferred from model handle); engine buttons stay open, show switching status and do not silently revert. Cookbook row click respects active engine: under Strata Qwen4 rows select the Strata handle; under llama.cpp they load llama.
+- Strata chip displays loaded/STRATA status (no cold checkmark/load attempt); clicking load on an openai-compatible handle routes to switchLocalEngine("strata") instead of llama fit.loadModel. Verified via CDP: chip showed STRATA, Qwen4 click kept STRATA, reopened picker still Active: strata.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -85,7 +85,6 @@ function measuredSpeedFor(
 
 export function ModelPicker({
   value,
-  models,
   onChange,
   className,
 }: {
@@ -111,6 +110,7 @@ export function ModelPicker({
   // Load and unload outcomes go through the app-wide toast stack, so they are
   // still visible after the picker closes (a load takes minutes).
   const startNotice = useAppStore((state) => state.startNotice);
+  const localEngine = useAppStore((state) => state.settings?.localEngine ?? "llama");
   // One model list: installed models, or hub results once a search finds none.
   // The left search box drives both; the right pane only ever shows details.
   const [showInstalled, setShowInstalled] = useState(true);
@@ -365,6 +365,8 @@ export function ModelPicker({
       model.name === `${selectedName}:latest` ||
       (isServerModel(selectedName) && fileName(model.name) === selectedFile),
   );
+  const strataSelected = Boolean(value?.startsWith("openai-compatible/"));
+  const strataLoaded = strataSelected && Boolean(strataStatus?.running);
   // A model being pulled into memory: loading is not instant (11s warm on this
   // machine), and without this the chip just sat on "cold" while nothing happened.
   const [loadingModel, setLoadingModel] = useState<string | null>(null);
@@ -397,6 +399,30 @@ export function ModelPicker({
       .finally(() => setLoadingModel(null));
   };
 
+  const selectCookbookRow = async (row: CookbookRow) => {
+    if (localEngine === "strata") {
+      if (!/qwen4|qwen-4/i.test(row.name)) {
+        setStrataMessage("Strata only lists Qwen4-family models here; switch Engine to llama.cpp or use STRATA-LIKELY filter.");
+        return;
+      }
+      setStrataBusy(true);
+      try {
+        const result = await window.bridge.connectStrata();
+        if (result.ok && result.handle) {
+          choose(result.handle);
+          setOpen(false);
+        } else {
+          setStrataMessage(result.error ?? "Strata is not available.");
+        }
+      } finally {
+        setStrataBusy(false);
+      }
+      return;
+    }
+    choose(row.source === "server" ? row.name.replace(/\.gguf$/i, "") : `ollama/${row.name}`);
+    setOpen(false);
+  };
+
   const loading = loadingModel !== null;
 
   /**
@@ -408,6 +434,24 @@ export function ModelPicker({
     async (handle: string) => {
       if (loadingModel !== null) return;
       setLoadingModel(handle);
+      if (handle.startsWith("openai-compatible/")) {
+        const notice = startNotice("Starting Strata...", "Stopping llama.cpp and loading the Strata preset");
+        try {
+          const result = await window.bridge.switchLocalEngine({ engine: "strata" });
+          if (result.ok && result.handle) {
+            void useAppStore.getState().refreshModels(true);
+            onChange(result.handle);
+            const status = await window.bridge.getStrataStatus();
+            setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
+            notice.finish("Strata ready", "done", result.model ?? result.handle);
+          } else {
+            notice.finish("Could not start Strata", "error", result.error);
+          }
+        } finally {
+          setLoadingModel(null);
+        }
+        return;
+      }
       const name = handle.replace(/^ollama\//, "").split(/[\\/]/).pop() ?? handle;
       const notice = startNotice(`Loading ${name}...`, "Pulling the weights into memory");
       // Ollama reports no percentage, and llama-server only answers once it is
@@ -464,9 +508,11 @@ export function ModelPicker({
         title={
           loading
             ? "Loading into memory. Ollama reports no percentage, so the bar cannot show one."
-            : selectedLoaded
-              ? `Loaded: ${selectedLoaded.sizeGb.toFixed(1)} GB, ${selectedLoaded.vramGb.toFixed(1)} GB on GPU.`
-              : value
+            : strataLoaded
+              ? `Loaded by Strata on :8091 (${strataStatus?.models[0] ?? "model"}).`
+              : selectedLoaded
+                ? `Loaded: ${selectedLoaded.sizeGb.toFixed(1)} GB, ${selectedLoaded.vramGb.toFixed(1)} GB on GPU.`
+                : value
                 ? "Not loaded in memory right now."
                 : "No model selected."
         }
@@ -485,7 +531,9 @@ export function ModelPicker({
           {/* The status dot doubles as the memory control: hovering a loaded
               model turns the dot into an X (unload), a cold one into a check
               (load), so neither needs an extra chip. */}
-          {selectedLoaded ? (
+          {strataLoaded ? (
+            <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-success" title="Running on Strata :8091" />
+          ) : selectedLoaded ? (
             <button
               type="button"
               aria-label="Unload model"
@@ -557,13 +605,15 @@ export function ModelPicker({
           <span className="shrink-0 text-[9px] uppercase text-muted">
             {loading
               ? "loading…"
-              : selectedLoaded
-                ? isServerModel(selectedLoaded.name)
-                  ? "served"
-                  : `loaded ${selectedLoaded.vramGb.toFixed(1)}/${selectedLoaded.sizeGb.toFixed(1)} GB gpu`
-                : value
-                  ? "cold"
-                  : ""}
+              : strataLoaded
+                ? "strata"
+                : selectedLoaded
+                  ? isServerModel(selectedLoaded.name)
+                    ? "served"
+                    : `loaded ${selectedLoaded.vramGb.toFixed(1)}/${selectedLoaded.sizeGb.toFixed(1)} GB gpu`
+                  : value
+                    ? "cold"
+                    : ""}
           </span>
         </button>
       </span>
@@ -756,33 +806,21 @@ export function ModelPicker({
                   <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Engine</span>
                   <button
                     type="button"
-                    onClick={() => {
-                      const llama = models.find((model) => model.handle.startsWith("llama.cpp/"));
-                      if (!llama) {
-                        setStrataMessage("No llama.cpp model is listed yet. Unload Strata and load a llama model first.");
-                        return;
-                      }
-                      choose(llama.handle);
-                      setOpen(false);
-                    }}
-                    className={`chip ${value?.startsWith("llama.cpp/") || value?.startsWith("llama-cpp/") ? "bg-accent text-brand-content" : ""}`}
-                    title="Use the llama.cpp server on port 8099 (with cache-reuse/cache-disk flags)"
-                  >
-                    llama.cpp
-                  </button>
-                  <button
-                    type="button"
                     disabled={strataBusy}
                     onClick={async () => {
+                      if (localEngine === "llama") return;
                       setStrataBusy(true);
-                      setStrataMessage("");
+                      setStrataMessage("Stopping Strata and loading llama.cpp...");
                       try {
-                        const result = await window.bridge.connectStrata();
+                        const result = await window.bridge.switchLocalEngine({ engine: "llama" });
                         if (result.ok && result.handle) {
-                          choose(result.handle);
-                          setOpen(false);
+                          await saveSettings({ localEngine: "llama" });
+                          onChange(result.handle);
+                          await useAppStore.getState().refreshModels(true);
+                          setStrataStatus({ running: false, models: [] });
+                          setStrataMessage(`Active engine: llama.cpp - ${result.model ?? result.handle}`);
                         } else {
-                          setStrataMessage(result.error ?? "Strata is not running on :8091.");
+                          setStrataMessage(result.error ?? "Could not switch to llama.cpp.");
                         }
                       } catch (error) {
                         setStrataMessage(error instanceof Error ? error.message : String(error));
@@ -790,22 +828,50 @@ export function ModelPicker({
                         setStrataBusy(false);
                       }
                     }}
-                    className={`chip ${value?.startsWith("openai-compatible/") ? "bg-accent text-brand-content" : ""}`}
-                    title="Use the Strata engine/OpenAI-compatible endpoint on port 8091"
+                    className={`chip ${localEngine === "llama" ? "bg-accent text-brand-content" : ""}`}
+                    title="Switch to llama.cpp on :8099 (stops Strata so the GPU is free)"
                   >
-                    {strataBusy ? "connecting..." : "Strata :8091"}
+                    llama.cpp
+                  </button>
+                  <button
+                    type="button"
+                    disabled={strataBusy}
+                    onClick={async () => {
+                      if (localEngine === "strata") return;
+                      setStrataBusy(true);
+                      setStrataMessage("Stopping llama.cpp and starting Strata on :8091...");
+                      try {
+                        const result = await window.bridge.switchLocalEngine({ engine: "strata" });
+                        if (result.ok && result.handle) {
+                          await saveSettings({ localEngine: "strata" });
+                          onChange(result.handle);
+                          await useAppStore.getState().refreshModels(true);
+                          setStrataStatus({ running: true, models: result.model ? [result.model] : [] });
+                          setStrataMessage(`Active engine: Strata - ${result.model ?? result.handle}`);
+                        } else {
+                          setStrataMessage(result.error ?? "Could not switch to Strata.");
+                        }
+                      } catch (error) {
+                        setStrataMessage(error instanceof Error ? error.message : String(error));
+                      } finally {
+                        setStrataBusy(false);
+                      }
+                    }}
+                    className={`chip ${localEngine === "strata" ? "bg-accent text-brand-content" : ""}`}
+                    title="Switch to Strata on :8091 (stops llama.cpp so the GPU is free)"
+                  >
+                    {strataBusy ? "switching..." : "Strata :8091"}
                   </button>
                   <span className="text-[10px] text-muted">
                     {strataStatus?.running
-                      ? `ready - ${strataStatus.models[0] ?? "model"}`
-                      : "not running (launch Strata first)"}
+                      ? `Strata running - ${strataStatus.models[0] ?? "model"}`
+                      : "Strata stopped"}
                   </span>
                 </div>
                 <p className="mt-1 text-[10px] text-muted-light">
-                  Both engines use the same GPU; stop one before launching the other. Strata:
-                  strata launch --preset &quot;Qwen4-GSQ-IQ3_XXS-128K&quot; --port 8091 --access local --no-api-key --vision off --no-tui
+                  Active: <strong>{localEngine}</strong>. Switching stops the other engine first because both need the same 16 GB GPU.
                 </p>
-                {strataMessage ? <p className="mt-1 text-[10px] text-error">{strataMessage}</p> : null}
+                {strataMessage ? <p className={`mt-1 text-[10px] ${localEngine !== "strata" && /error|could|failed|not/i.test(strataMessage) ? "text-error" : "text-muted"}`}>{strataMessage}</p> : null}
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -1002,12 +1068,7 @@ export function ModelPicker({
                           title="Hover to compare the model's capability estimates with stats measured on this system"
                           onMouseEnter={() => setHoveredRow(row.name)}
                           onMouseLeave={() => setHoveredRow((name) => (name === row.name ? null : name))}
-                          onClick={() => {
-                            // A served model is addressed by its own name, not an
-                            // ollama/ handle: Ollama does not own that process.
-                            choose(row.source === "server" ? row.name.replace(/\.gguf$/i, "") : `ollama/${row.name}`);
-                            setOpen(false);
-                          }}
+                          onClick={() => void selectCookbookRow(row)}
                           className={`cursor-pointer border-b border-border/50 hover:bg-surface-tertiary ${
                             selected ? "bg-accent/10" : ""
                           }`}

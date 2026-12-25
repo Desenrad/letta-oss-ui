@@ -48,6 +48,8 @@ type StoredSettings = {
   /** The model picked last, so the picker still lists it while nothing serves
    *  it and the app can bring llama-server back up on launch. */
   lastModel?: string;
+  localEngine?: "llama" | "strata";
+  lastLlamaModel?: string;
   /** Reasoning level for local models; llama-server reads it as a chat
    *  template variable, so it is applied when the server starts. */
   reasoningLevel?: string;
@@ -146,6 +148,8 @@ export function getSettings(): AppSettings {
     searchProviders: stored.searchProviders ?? [],
     searchPreferred: stored.searchPreferred ?? "",
     lastModel: stored.lastModel ?? "",
+    localEngine: stored.localEngine === "strata" ? "strata" : "llama",
+    lastLlamaModel: stored.lastLlamaModel,
     reasoningLevel: stored.reasoningLevel ?? "",
     memoryDisabled: stored.memoryDisabled ?? false,
     unloadOnQuit: stored.unloadOnQuit ?? true,
@@ -178,6 +182,8 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
   if (update.searchProviders !== undefined) next.searchProviders = update.searchProviders;
   if (update.searchPreferred !== undefined) next.searchPreferred = update.searchPreferred;
   if (update.lastModel !== undefined) next.lastModel = update.lastModel.trim();
+  if (update.localEngine === "llama" || update.localEngine === "strata") next.localEngine = update.localEngine;
+  if (update.lastLlamaModel !== undefined) next.lastLlamaModel = update.lastLlamaModel.trim();
   if (update.reasoningLevel !== undefined) next.reasoningLevel = update.reasoningLevel.trim();
   if (update.memoryDisabled !== undefined) next.memoryDisabled = update.memoryDisabled;
   save(next);
