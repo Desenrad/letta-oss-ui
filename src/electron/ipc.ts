@@ -1,5 +1,6 @@
 import { BrowserWindow, clipboard, dialog, ipcMain } from "electron";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { app } from "electron";import type { AppEvent, AppRequests } from "./types.js";
@@ -217,12 +218,36 @@ const handlers: Handlers = {
   },
   connectStrata: async (): Promise<{ ok: boolean; handle?: string; model?: string; error?: string }> => {
     const baseUrl = "http://127.0.0.1:8091/v1";
+    const probe = async (): Promise<string[]> => {
+      try {
+        const response = await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(3000) });
+        if (!response.ok) return [];
+        const body = (await response.json()) as { data?: Array<{ id?: string }> };
+        return (body.data ?? []).map((entry) => String(entry.id ?? "")).filter(Boolean);
+      } catch {
+        return [];
+      }
+    };
     try {
-      const response = await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(2500) });
-      if (!response.ok) return { ok: false, error: `Strata is not answering at ${baseUrl} (HTTP ${response.status})` };
-      const body = (await response.json()) as { data?: Array<{ id?: string }> };
-      const model = (body.data ?? []).map((entry) => String(entry.id ?? "")).filter(Boolean)[0];
-      if (!model) return { ok: false, error: "Strata is running but returned no model id" };
+      let models = await probe();
+      if (models.length === 0) {
+        // One-click toggle: launch the tuned Qwen4 Strata preset on :8091 when it is not up.
+        const cmd = process.env.STRATA_CMD || join(process.env.LOCALAPPDATA || "", "Strata", "terminal", "current", "bin", "strata.cmd");
+        if (!existsSync(cmd)) return { ok: false, error: `Strata launcher not found: ${cmd}` };
+        const child = spawn(
+          cmd,
+          ["launch", "--preset", "Qwen4-GSQ-IQ3_XXS-128K", "--port", "8091", "--access", "local", "--no-api-key", "--vision", "off", "--no-tui"],
+          { detached: true, stdio: "ignore", windowsHide: true, shell: true },
+        );
+        child.unref();
+        for (let i = 0; i < 90; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          models = await probe();
+          if (models.length > 0) break;
+        }
+      }
+      const model = models[0];
+      if (!model) return { ok: false, error: "Strata did not answer on http://127.0.0.1:8091/v1 (check GPU memory / Strata log)" };
       await connectProvider({ providerId: "openai-compatible", fields: { baseUrl } });
       return { ok: true, model, handle: `openai-compatible/${model}` };
     } catch (error) {

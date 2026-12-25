@@ -64,6 +64,7 @@ Every change commit updates this file (date, what changed, why, how verified).
 - llama-server launch now adds `--cache-reuse 256 --cache-disk %USERPROFILE%\.lmstudio\llama-cache --cache-disk-max-size 20480` for KV-shift prefix reuse and persistent prompt cache across restarts/eviction.
 - Added IPC getStrataStatus/connectStrata probing Strata on :8091 (`/v1/models`) and connecting the openai-compatible provider; verified end-to-end with Strata Qwen4 smoke turn (`openai-compatible/qwen4-35b-a3b-gsq-rco-iq3_xxs` replied STRATA_OK in ~6s).
 - ModelPicker Scan/Download now has an Engine toggle (llama.cpp :8099 vs Strata :8091) with live Strata status, plus an inferred `STRATA-LIKELY` cookbook filter (Qwen4 family; no official manifest).
+- connectStrata now auto-launches the tuned Qwen4 Strata preset on :8091 when the endpoint is down (waits up to 3 min for /v1/models), so the Strata toggle works without manual terminal launch; added existsSync/import.
 
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
