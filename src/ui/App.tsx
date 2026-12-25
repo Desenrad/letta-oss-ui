@@ -84,7 +84,7 @@ export default function App() {
       >
         <span className="font-mono text-sm leading-none">{sidebarHidden ? "\u203a" : "\u2039"}</span>
       </button>
-      <div className="flex min-w-0 flex-1">
+      <div key={`${view}-${agentId ?? "none"}`} className="ui-view-fade flex min-w-0 flex-1">
         {view === "memory" ? <MemoryView key={agentId} /> : <ChatView />}
         <FilePane />
       </div>

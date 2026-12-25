@@ -415,7 +415,7 @@ export function Sidebar() {
           </div>
         ) : null}
         {listFilter === "archived" ? (
-          <div className="flex flex-col gap-0.5">
+          <div key="archived" className="ui-list-fade flex flex-col gap-0.5">
             {archivedConversations.map((conversation) => (
               <ConversationItem
                 key={conversation.id}
@@ -448,7 +448,7 @@ export function Sidebar() {
             Recent
           </p>
         ) : null}
-        <div className={`flex flex-col gap-0.5 ${listFilter === "recent" ? "" : "hidden"}`}>
+        <div key="recent" className={`ui-list-fade flex flex-col gap-0.5 ${listFilter === "recent" ? "" : "hidden"}`}>
           {otherConversations.map((conversation) => (
             <ConversationItem
               key={conversation.id}

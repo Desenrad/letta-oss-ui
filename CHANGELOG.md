@@ -175,6 +175,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Running spline extends to group bottom; Responding dot/line now use the same mint rail color and connect across the grid gap.
 - Chat transcript bottom padding is measured from the composer dock height (+20px) instead of fixed 220px, removing the empty gap and letting Responding scroll lower near the composer/blur band.
 
+### 3D memory map solar layout, hover labels, particle flow, larger map + subtle UI fades
+- Dev Local layout: Fibonacci folder hubs, skills inner shell, wider clusters, hover-only labels with radius fade. Dev Cloud polish: solar-system shells + dynamic subfolder subclusters, hovered label white/bold vs neighbors <=32% opacity, glow/line brightness reduced, slow sparse particles along hierarchy edges, larger square modal, pointer-leave clears hover.
+- Added subtle Apple-style fades for chat<->memory view and Recent/Archived sidebar lists (reduced-motion aware).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

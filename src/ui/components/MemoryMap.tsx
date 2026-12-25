@@ -30,7 +30,7 @@ function MemoryMap({ onOpen }: { onOpen: (path: string) => void }) {
           />
           show unreferenced files
         </label>
-        <span className="text-muted">persona at center ? folder hubs ? accent lines are references</span>
+        <span className="text-muted">persona at center - folder hubs - accent lines are references</span>
       </div>
       <div className="min-h-0 flex-1">
         <MemoryMap3D files={files} onOpen={onOpen} showOrphans={showOrphans} />
@@ -56,11 +56,11 @@ export function MemoryMapButton({ onOpen }: { onOpen: (path: string) => void }) 
 
       {open ? (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xl"
           onClick={() => setOpen(false)}
         >
           <div
-            className="flex h-[70vh] w-full max-w-2xl flex-col gap-2 rounded-xl border border-border bg-surface p-4 shadow-elevated"
+            className="flex h-[min(86vh,900px)] w-[min(92vw,900px)] flex-col gap-2 rounded-xl border border-border bg-surface p-5 shadow-elevated"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-baseline justify-between gap-3">

@@ -132,9 +132,9 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         mesh.scale.setScalar(radius);
         mesh.userData = { path: node.path, radius, relevant: node.relevant, kind: node.kind };
         scene.add(mesh);
-        if (node.kind === "persona") addGlow(mesh.position, radius * 1.9, accent, 0.78);
-        else if (node.kind === "folder") addGlow(mesh.position, radius * 2.2, muted, 0.34);
-        else addGlow(mesh.position, radius * 2.2, node.relevant ? accent : muted, node.relevant ? 0.5 : 0.16);
+        if (node.kind === "persona") addGlow(mesh.position, radius * 1.35, accent, 0.24);
+        else if (node.kind === "folder") addGlow(mesh.position, radius * 1.55, muted, 0.09);
+        else addGlow(mesh.position, radius * 1.55, node.relevant ? accent : muted, node.relevant ? 0.14 : 0.05);
         return { node, mesh };
       });
 
@@ -174,12 +174,65 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         scene.add(lines);
         return { geometry, material };
       };
-      const hierarchyLines = makeLines(hierarchyPoints, border, 0.75);
-      const referenceLines = makeLines(referencePoints, accent, 0.48);
+      const hierarchyLines = makeLines(hierarchyPoints, border, 0.42);
+      const referenceLines = makeLines(referencePoints, accent, 0.30);
+
+      // Sparse, slow dots traveling outward along hierarchy lines (center -> folder -> file).
+      const hierarchySegments: Array<[import("three").Vector3, import("three").Vector3]> = [];
+      for (const edge of edges) {
+        const isHierarchy =
+          edge.from.startsWith("folder:") ||
+          edge.to.startsWith("folder:") ||
+          (edge.from === layout.center && edge.to.startsWith("folder:"));
+        if (!isHierarchy) continue;
+        const pts = segment(edge.from, edge.to);
+        if (!pts) continue;
+        let from = new THREE.Vector3(pts[0], pts[1], pts[2]);
+        let to = new THREE.Vector3(pts[3], pts[4], pts[5]);
+        if (to.length() < from.length()) [from, to] = [to, from];
+        hierarchySegments.push([from, to]);
+      }
+      const particlePositions = new Float32Array(Math.max(1, Math.min(14, hierarchySegments.length)) * 3);
+      const particleGeometry = new THREE.BufferGeometry();
+      particleGeometry.setAttribute("position", new THREE.BufferAttribute(particlePositions, 3));
+      const particleMaterial = new THREE.PointsMaterial({
+        color: new THREE.Color(accent),
+        size: 0.55,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        sizeAttenuation: true,
+      });
+      const particlePoints = new THREE.Points(particleGeometry, particleMaterial);
+      scene.add(particlePoints);
+      const particles = hierarchySegments.length
+        ? Array.from({ length: Math.max(1, Math.min(14, Math.floor(hierarchySegments.length / 3))) }, (_, i) => {
+            const p = (i * 0.137 + 0.11) % 1;
+            return {
+              segment: hierarchySegments[(i * 7 + 3) % hierarchySegments.length]!,
+              t: p,
+              speed: 0.015 + (i % 5) * 0.0045,
+            };
+          })
+        : [];
+      const updateParticles = (dt: number) => {
+        for (let i = 0; i < particles.length; i += 1) {
+          const dot = particles[i]!;
+          dot.t += dot.speed * dt;
+          if (dot.t >= 1) dot.t = 0;
+          const [from, to] = dot.segment;
+          particlePositions[i * 3] = from.x + (to.x - from.x) * dot.t;
+          particlePositions[i * 3 + 1] = from.y + (to.y - from.y) * dot.t;
+          particlePositions[i * 3 + 2] = from.z + (to.z - from.z) * dot.t;
+        }
+        particleGeometry.attributes.position.needsUpdate = true;
+      };
 
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
       const canvas = renderer.domElement;
+      const mouse = { x: 0, y: 0, active: false };
       const pick = (event: PointerEvent) => {
         const box = canvas.getBoundingClientRect();
         pointer.set(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1);
@@ -201,10 +254,18 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         if (moved <= 5 && path && !path.startsWith("folder:")) onOpen(path);
       };
       const onPointerMove = (event: PointerEvent) => {
+        const box = canvas.getBoundingClientRect();
+        mouse.x = event.clientX - box.left;
+        mouse.y = event.clientY - box.top;
+        mouse.active = true;
         if (down) return;
         const path = pick(event);
         if (path !== hoverRef.current) setHover(path ?? null);
         canvas.style.cursor = path && !path.startsWith("folder:") ? "pointer" : "grab";
+      };
+      const onPointerLeave = () => {
+        mouse.active = false;
+        if (hoverRef.current !== null) setHover(null);
       };
       const onDoubleClick = (event: MouseEvent) => {
         const path = pick(event as unknown as PointerEvent);
@@ -223,6 +284,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
       canvas.addEventListener("pointerdown", onPointerDown);
       canvas.addEventListener("pointerup", onPointerUp);
       canvas.addEventListener("pointermove", onPointerMove);
+      canvas.addEventListener("pointerleave", onPointerLeave);
       canvas.addEventListener("dblclick", onDoubleClick);
 
       const labelHost = labels.current;
@@ -231,53 +293,63 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         let element = labelElements.get(node.path);
         if (!element && labelHost) {
           element = document.createElement("div");
-          element.textContent = node.kind === "file" ? node.label : node.label;
-          element.className = `pointer-events-none absolute whitespace-nowrap rounded px-1 text-[10px] ${
-            node.kind === "folder"
-              ? "bg-surface/75 text-ink-700 font-mono"
-              : node.kind === "persona"
-                ? "bg-surface/85 text-ink-900 font-semibold"
-                : "bg-surface/70 text-ink-600"
-          }`;
+          element.textContent = node.label;
+          element.className = "pointer-events-none absolute whitespace-nowrap text-[10px]";
           labelHost.appendChild(element);
           labelElements.set(node.path, element);
         }
         return element;
       };
-      const degree = new Map<string, number>();
-      for (const edge of edges) {
-        if (edge.from.startsWith("folder:") || edge.to.startsWith("folder:")) continue;
-        degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1);
-        degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1);
-      }
 
       const projected = new THREE.Vector3();
+      let lastFrame = performance.now();
       const render = () => {
         if (disposed) return;
+        const nowMs = performance.now();
+        const dt = Math.min(0.1, (nowMs - lastFrame) / 1000);
+        lastFrame = nowMs;
+        updateParticles(dt);
         controls.update();
         renderer.render(scene, camera);
         const current = hoverRef.current;
         const box = canvas.getBoundingClientRect();
+        const fadeRadius = 128;
         for (const { node, mesh } of nodes) {
           const label = labelFor(node);
           if (!label) continue;
-          const shown =
-            node.kind === "folder" ||
-            node.kind === "persona" ||
-            node.path === current ||
-            (!current && node.relevant && (degree.get(node.path) ?? 0) >= 4);
-          if (!shown) {
-            label.style.display = "none";
-            continue;
-          }
           projected.copy(mesh.position).project(camera);
           if (projected.z > 1) {
             label.style.display = "none";
             continue;
           }
+          const sx = ((projected.x + 1) / 2) * box.width;
+          const sy = ((1 - projected.y) / 2) * box.height - 10;
+          const hovered = node.path === current;
+          let opacity = 0;
+          if (hovered) {
+            opacity = 1;
+          } else if (mouse.active) {
+            const dist = Math.hypot(sx - mouse.x, sy - mouse.y);
+            if (dist < fadeRadius) {
+              const t = 1 - dist / fadeRadius;
+              opacity = t * t * 0.32;
+            }
+          }
+          if (opacity < 0.025) {
+            label.style.display = "none";
+            continue;
+          }
           label.style.display = "block";
-          label.style.left = `${((projected.x + 1) / 2) * box.width}px`;
-          label.style.top = `${((1 - projected.y) / 2) * box.height - 10}px`;
+          label.style.opacity = opacity.toFixed(3);
+          label.style.left = `${sx}px`;
+          label.style.top = `${sy}px`;
+          label.style.color = hovered ? "#ffffff" : muted;
+          label.style.fontWeight = hovered ? "700" : node.kind === "persona" ? "600" : "400";
+          label.style.fontSize = hovered ? "11px" : "10px";
+          label.style.zIndex = hovered ? "8" : "1";
+          label.style.textShadow = hovered
+            ? "0 1px 2px #000, 0 0 4px #000, 0 0 10px rgba(0,0,0,0.95)"
+            : "0 1px 2px rgba(0,0,0,0.85)";
         }
         frame = requestAnimationFrame(render);
       };
@@ -300,6 +372,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         canvas.removeEventListener("pointerdown", onPointerDown);
         canvas.removeEventListener("pointerup", onPointerUp);
         canvas.removeEventListener("pointermove", onPointerMove);
+        canvas.removeEventListener("pointerleave", onPointerLeave);
         canvas.removeEventListener("dblclick", onDoubleClick);
         controls.dispose();
         sphere.dispose();
@@ -307,6 +380,9 @@ export function MemoryMap3D({ files, onOpen, showOrphans }: Props) {
         hierarchyLines?.material.dispose();
         referenceLines?.geometry.dispose();
         referenceLines?.material.dispose();
+        scene.remove(particlePoints);
+        particleGeometry.dispose();
+        particleMaterial.dispose();
         for (const material of Object.values(materials)) material.dispose();
         for (const material of glowMaterials) material.dispose();
         glowMap.dispose();
