@@ -203,6 +203,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Dot size variation increased with content size; shader halo/orb layer; gentle orbital height wave; subtle accretion ring + sparse starfield backdrop; memory view file selection no longer re-inits map (onOpenRef) and lazy labels/physics pass reductions for performance; memory sidebar toolbar compacted.
 - Settings custom blurred overlay; FileViewer/MemoryMap/ModelPicker blur 17px (~30% less).
 
+### 3D map: hide MEMORY.md, full screen, cleaner toolbar, show-unreferenced no-reset, 4x particles, stats
+- MEMORY.md index files excluded from map; unreferenced = orphans (not linked/mentioned by another file); toggle hides/shows them in place without resetting camera; full-screen toggle + Esc; cleaned map toolbar with consistent select/chip and live fps/dots counter.
+- Up to 256 moving particles (4x), strengthened black-hole rim/haze shader, sparse starfield; Wire m0063 sent for black-hole visual research.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

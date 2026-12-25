@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useAppStore } from "../store";
 import { MemoryMap3D } from "./MemoryMap3D";
 import type { MemoryLayoutStyle } from "./memoryLayout";
@@ -8,10 +8,24 @@ import type { MemoryLayoutStyle } from "./memoryLayout";
  * interactive 3D space. The layout math lives in memoryLayout.ts and the
  * drawing in MemoryMap3D.tsx; this file is the button and the modal around them.
  */
-export function MemoryMap({ onOpen }: { onOpen: (path: string) => void }) {
-  const files = useAppStore((state) => state.memory?.files ?? []);
+export function MemoryMap({
+  onOpen,
+  expanded = false,
+  onToggleExpand,
+}: {
+  onOpen: (path: string) => void;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
+}) {
+  const allFiles = useAppStore((state) => state.memory?.files ?? []);
+  // MEMORY.md files are folder indexes, not content; keep them out of the graph.
+  const files = useMemo(
+    () => allFiles.filter((file) => !/(^|\/)MEMORY\.md$/i.test(file.path)),
+    [allFiles],
+  );
   const [showOrphans, setShowOrphans] = useState(true);
   const [layoutStyle, setLayoutStyle] = useState<MemoryLayoutStyle>("orbital");
+  const [stats, setStats] = useState<{ fps: number; nodes: number } | null>(null);
 
   if (files.length < 2) {
     return (
@@ -22,33 +36,62 @@ export function MemoryMap({ onOpen }: { onOpen: (path: string) => void }) {
   }
 
   return (
-    <div className="flex h-full w-full flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-600">
-        <label className="flex items-center gap-2">
+    <div className="flex h-full w-full flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 text-xs">
+        <label
+          className="inline-flex cursor-pointer items-center gap-1.5 text-muted transition-colors hover:text-ink-800"
+          title="Files not linked or mentioned by any other memory file (orphans). They sit on the outer ring; hiding them keeps your current map view."
+        >
           <input
             type="checkbox"
+            className="accent-[var(--color-accent)]"
             checked={showOrphans}
             onChange={(event) => setShowOrphans(event.target.checked)}
           />
-          show unreferenced files
+          <span>Show unreferenced</span>
         </label>
-        <span className="text-muted">persona at center - folder hubs - accent lines are references</span>
-        <label className="ml-auto flex items-center gap-1.5 text-muted">
-          <span>Map style</span>
-          <select
-            value={layoutStyle}
-            onChange={(event) => setLayoutStyle(event.target.value as MemoryLayoutStyle)}
-            className="field py-0.5 text-[11px]"
-            title="Try different 3D placement presets"
-          >
-            <option value="orbital">Solar orbits (flat)</option>
-            <option value="sphere">3D sphere shells</option>
-            <option value="clusters">Folder clusters (3D)</option>
-          </select>
-        </label>
+        <span className="hidden text-[11px] text-muted-light lg:inline">
+          persona center - folder hubs - lines are references
+        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {stats ? (
+            <span className="text-[10px] tabular-nums text-muted-light" title="Live renderer rate and visible memory dots">
+              {stats.fps} fps / {stats.nodes} dots
+            </span>
+          ) : null}
+          <label className="inline-flex items-center gap-1.5 text-muted">
+            <span className="whitespace-nowrap">Map style</span>
+            <select
+              value={layoutStyle}
+              onChange={(event) => setLayoutStyle(event.target.value as MemoryLayoutStyle)}
+              className="field h-7 w-auto min-w-[150px] py-0.5 text-xs"
+              title="Try different 3D placement presets"
+            >
+              <option value="orbital">Solar orbits (flat)</option>
+              <option value="sphere">3D sphere shells</option>
+              <option value="clusters">Folder clusters (3D)</option>
+            </select>
+          </label>
+          {onToggleExpand ? (
+            <button
+              type="button"
+              className="chip h-7 whitespace-nowrap"
+              onClick={onToggleExpand}
+              title={expanded ? "Return to split view" : "Full-window memory map"}
+            >
+              {expanded ? "Exit full screen" : "Full screen"}
+            </button>
+          ) : null}
+        </div>
       </div>
-      <div className="min-h-0 flex-1">
-        <MemoryMap3D files={files} onOpen={onOpen} showOrphans={showOrphans} layoutStyle={layoutStyle} />
+      <div className="min-h-0 flex-1 pt-2">
+        <MemoryMap3D
+          files={files}
+          onOpen={onOpen}
+          showOrphans={showOrphans}
+          layoutStyle={layoutStyle}
+          onStats={setStats}
+        />
       </div>
     </div>
   );

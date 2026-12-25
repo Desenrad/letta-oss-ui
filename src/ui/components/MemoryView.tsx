@@ -240,6 +240,7 @@ export function MemoryView() {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [timelineRefresh, setTimelineRefresh] = useState(0);
   const [showTimeline, setShowTimeline] = useState(false);
+  const [mapExpanded, setMapExpanded] = useState(false);
   const [search, setSearch] = useState("");
   const contentRef = useRef<HTMLDivElement>(null);
   // The navigation waiting on the user's answer to "discard your changes?".
@@ -274,6 +275,15 @@ export function MemoryView() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [query, currentFileMatchesQuery, searchedFiles]);
+
+  useEffect(() => {
+    if (!mapExpanded) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMapExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mapExpanded]);
 
   const hasUnsavedEdit =
     (mode.kind === "edit" && mode.original !== null && mode.draft !== mode.original) ||
@@ -707,8 +717,16 @@ export function MemoryView() {
         </div>
         )}
         </div>
-        <div className="flex min-h-0 w-1/2 min-w-0 flex-col border-l border-border">
+        <div
+          className={
+            mapExpanded
+              ? "fixed inset-0 z-[80] flex min-h-0 flex-col bg-surface p-4"
+              : "flex min-h-0 w-1/2 min-w-0 flex-col border-l border-border"
+          }
+        >
           <MemoryMap
+            expanded={mapExpanded}
+            onToggleExpand={() => setMapExpanded((value) => !value)}
             onOpen={(path) =>
               leave(() => {
                 setSelectedPath(path);

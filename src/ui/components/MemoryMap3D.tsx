@@ -6,6 +6,7 @@ type Props = {
   onOpen: (path: string) => void;
   showOrphans: boolean;
   layoutStyle?: MemoryLayoutStyle;
+  onStats?: (stats: { fps: number; nodes: number }) => void;
 };
 
 /** A theme token as a css color string, read live so every theme carries over. */
@@ -37,15 +38,19 @@ function glowTexture(THREE: typeof import("three")): import("three").CanvasTextu
  * (wikilinks, markdown links, index entries, inferred topic links) add extra
  * lines. Circles are small with additive glow halos and never overlap.
  */
-export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital" }: Props) {
+export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital", onStats }: Props) {
   const host = useRef<HTMLDivElement | null>(null);
   const labels = useRef<HTMLDivElement | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const hoverRef = useRef<string | null>(null);
   const onOpenRef = useRef(onOpen);
+  const onStatsRef = useRef(onStats);
+  const showOrphansRef = useRef(showOrphans);
   useEffect(() => {
     onOpenRef.current = onOpen;
-  }, [onOpen]);
+    onStatsRef.current = onStats;
+    showOrphansRef.current = showOrphans;
+  }, [onOpen, onStats, showOrphans]);
 
   useEffect(() => {
     hoverRef.current = hover;
@@ -59,7 +64,9 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
     let cleanup: (() => void) | undefined;
 
     const layout = layoutMemory(files, undefined, layoutStyle);
-    const visible = showOrphans ? layout.nodes : layout.nodes.filter((node) => node.relevant);
+    // Build every node once; toggling "Show unreferenced" only flips visibility,
+    // so the camera/zoom is never reset. MEMORY.md indexes are filtered upstream.
+    const visible = layout.nodes;
     const visibleSet = new Set(visible.map((node) => node.path));
     const edges = layout.edges.filter((edge) => visibleSet.has(edge.from) && visibleSet.has(edge.to));
 
@@ -233,6 +240,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       const byPath = new Map(nodes.map((entry) => [entry.node.path, entry.mesh]));
       const hierarchyPoints: number[] = [];
       const referencePoints: number[] = [];
+      const orphanPoints: number[] = [];
       const segment = (fromPath: string, toPath: string): number[] | null => {
         const from = byPath.get(fromPath);
         const to = byPath.get(toPath);
@@ -254,7 +262,10 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           edge.from.startsWith("folder:") ||
           edge.to.startsWith("folder:") ||
           (edge.from === layout.center && edge.to.startsWith("folder:"));
-        (isHierarchy ? hierarchyPoints : referencePoints).push(...pts);
+        const fromRelevant = Boolean(byPath.get(edge.from)?.userData.relevant);
+        const toRelevant = Boolean(byPath.get(edge.to)?.userData.relevant);
+        if (!fromRelevant || !toRelevant) orphanPoints.push(...pts);
+        else (isHierarchy ? hierarchyPoints : referencePoints).push(...pts);
       }
       const makeLines = (points: number[], color: string, opacity: number) => {
         if (points.length === 0) return null;
@@ -263,10 +274,11 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
         const lines = new THREE.LineSegments(geometry, material);
         scene.add(lines);
-        return { geometry, material };
+        return { geometry, material, lines };
       };
       const hierarchyLines = makeLines(hierarchyPoints, border, 0.16);
       const referenceLines = makeLines(referencePoints, accent, 0.10);
+      const orphanLines = makeLines(orphanPoints, border, 0.08);
 
       // Sparse, slow dots traveling outward along hierarchy lines (center -> folder -> file).
       const hierarchySegments: Array<[import("three").Vector3, import("three").Vector3]> = [];
@@ -283,7 +295,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         if (to.length() < from.length()) [from, to] = [to, from];
         hierarchySegments.push([from, to]);
       }
-      const particleCount = hierarchySegments.length ? Math.min(64, Math.max(12, hierarchySegments.length)) : 0;
+      const particleCount = hierarchySegments.length ? Math.min(256, Math.max(48, hierarchySegments.length * 2)) : 0;
       const particlePositions = new Float32Array(Math.max(1, particleCount) * 3);
       const particleColors = new Float32Array(Math.max(1, particleCount) * 3);
       const particleGeometry = new THREE.BufferGeometry();
@@ -358,11 +370,13 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           void main() {
             float r = length(vPos);
             float t = (r - uInner) / (uOuter - uInner);
-            float edge = smoothstep(0.0, 0.16, t) * smoothstep(1.0, 0.55, t);
+            float edge = smoothstep(0.0, 0.12, t) * smoothstep(1.0, 0.5, t);
             float ang = atan(vPos.y, vPos.x);
-            float bands = 0.62 + 0.38 * sin(t * 26.0 - uTime * 0.7 + ang * 4.0);
-            float alpha = edge * bands * 0.16;
-            vec3 col = mix(uColor, vec3(0.86, 0.94, 1.0), 0.32);
+            float bands = 0.55 + 0.45 * sin(t * 30.0 - uTime * 0.75 + ang * 5.0);
+            float rim = exp(-pow((t - 0.045) / 0.03, 2.0));
+            float innerHaze = smoothstep(0.0, 0.25, t) * smoothstep(0.65, 0.2, t) * 0.28;
+            float alpha = clamp(edge * bands * 0.2 + rim * 0.55 + innerHaze, 0.0, 0.55);
+            vec3 col = mix(uColor, vec3(0.9, 0.96, 1.0), 0.38);
             gl_FragColor = vec4(col, alpha);
           }
         `,
@@ -420,7 +434,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         const box = canvas.getBoundingClientRect();
         pointer.set(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1);
         raycaster.setFromCamera(pointer, camera);
-        const hit = raycaster.intersectObjects(nodes.map((entry) => entry.mesh), false)[0];
+        const hit = raycaster.intersectObjects(nodes.filter((entry) => entry.mesh.visible).map((entry) => entry.mesh), false)[0];
         return hit ? (hit.object.userData.path as string) : undefined;
       };
 
@@ -530,11 +544,23 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         controls.target.copy(camera.position).addScaledVector(cameraForward, PIVOT_DISTANCE);
       };
       let lastFrame = performance.now();
+      let statFrames = 0;
+      let statStarted = performance.now();
       const render = () => {
         if (disposed) return;
         const nowMs = performance.now();
         const dt = Math.min(0.1, (nowMs - lastFrame) / 1000);
         lastFrame = nowMs;
+        statFrames += 1;
+        if (nowMs - statStarted >= 1000) {
+          const count = nodes.filter((entry) => showOrphansRef.current || entry.node.relevant).length;
+          onStatsRef.current?.({ fps: Math.round((statFrames * 1000) / (nowMs - statStarted)), nodes: count });
+          statFrames = 0;
+          statStarted = nowMs;
+        }
+        const showOrphansNow = showOrphansRef.current;
+        for (const entry of nodes) entry.mesh.visible = showOrphansNow || entry.node.relevant;
+        if (orphanLines) orphanLines.lines.visible = showOrphansNow;
         updateParticles(dt);
         diskMaterial.uniforms.uTime.value = nowMs / 1000;
         blackHole.rotation.z = nowMs * 0.000018;
@@ -572,6 +598,11 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         const box = canvas.getBoundingClientRect();
         const fadeRadius = 128;
         for (const { node, mesh } of nodes) {
+          if (!mesh.visible) {
+            const hidden = labelElements.get(node.path);
+            if (hidden) hidden.style.display = "none";
+            continue;
+          }
           projected.copy(mesh.position).project(camera);
           if (projected.z > 1) {
             const hidden = labelElements.get(node.path);
@@ -672,6 +703,8 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         hierarchyLines?.material.dispose();
         referenceLines?.geometry.dispose();
         referenceLines?.material.dispose();
+        orphanLines?.geometry.dispose();
+        orphanLines?.material.dispose();
         scene.remove(particlePoints);
         particleGeometry.dispose();
         particleMaterial.dispose();
@@ -700,7 +733,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       disposed = true;
       cleanup?.();
     };
-  }, [files, showOrphans, layoutStyle]);
+  }, [files, layoutStyle]);
 
   return (
     <div className="relative h-full w-full">
