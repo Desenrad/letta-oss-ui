@@ -68,6 +68,7 @@ const METHODS = [
   "readTextFile",
   "writeTextFile",
   "copyText",
+  "saveMediaData",
   "importMedia",
   "getConversationMedia",
   "addConversationMedia",

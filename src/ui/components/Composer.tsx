@@ -452,6 +452,41 @@ function ContextRing({
   );
 }
 
+type PendingAttachment = { path: string; name: string };
+
+function fileNameOf(path: string): string {
+  return path.replace(/\\/g, "/").split("/").pop() || path;
+}
+
+function pastedFileName(file: File, index: number): string {
+  if (file.name && file.name.trim()) return file.name;
+  const ext = (file.type.split("/")[1] || "bin").replace(/[^a-z0-9]+/gi, "");
+  return `pasted-${Date.now()}-${index}.${ext}`;
+}
+
+function readFileBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      resolve(result.slice(result.indexOf(",") + 1));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("could not read pasted file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function fileUrlToPath(value: string): string {
+  try {
+    const url = new URL(value);
+    let path = decodeURIComponent(url.pathname);
+    if (/^\/[A-Za-z]:/.test(path)) path = path.slice(1);
+    return path.replace(/\//g, "\\");
+  } catch {
+    return "";
+  }
+}
+
 export function Composer({ disabled }: { disabled: boolean }) {
   const activeId = useAppStore((state) => state.activeId);
   const key = activeId ?? NEW_CHAT;
@@ -459,27 +494,101 @@ export function Composer({ disabled }: { disabled: boolean }) {
   const running = useAppStore((state) =>
     activeId ? (state.chats[activeId]?.running ?? false) : state.pendingFirstMessage !== null,
   );
-  const attachFiles = useAppStore((state) => state.attachFiles);
   const openDroppedFile = useAppStore((state) => state.openDroppedFile);
   const references = useAppStore((state) => state.references);
   const clearReferences = useAppStore((state) => state.clearReferences);
+  const [attached, setAttached] = useState<PendingAttachment[]>([]);
+  useEffect(() => {
+    setAttached([]);
+  }, [key]);
 
-  /**
-   * Dropping onto the composer means "hand this to the agent": the file opens
-   * in the pane, joins this chat's media list, and the agent reads it by path
-   * from there. No reference is added automatically: a whole file quoted into
-   * every message would eat the context without being asked for.
-   */
+  const appendAttachment = (path: string) => {
+    const name = fileNameOf(path).replace(/^\d{13}-/, "");
+    setAttached((list) => (list.some((item) => item.path === path) ? list : [...list, { path, name }]));
+  };
+
+  const attachPaths = async (paths: string[], alreadyImported = false) => {
+    for (const rawPath of paths) {
+      if (!rawPath) continue;
+      if (alreadyImported) {
+        appendAttachment(rawPath);
+        continue;
+      }
+      const imported = await window.bridge.importMedia(rawPath);
+      if (imported.ok && imported.path) appendAttachment(imported.path);
+      else if (imported.error) useAppStore.getState().setNotice(imported.error, "error");
+    }
+  };
+
+  const attachFileObjects = async (files: File[]) => {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      if (!file) continue;
+      const path = droppedFilePath(file);
+      if (path) {
+        await attachPaths([path]);
+        continue;
+      }
+      try {
+        const base64 = await readFileBase64(file);
+        const saved = await window.bridge.saveMediaData(pastedFileName(file, index), base64);
+        if (saved.ok && saved.path) appendAttachment(saved.path);
+        else if (saved.error) useAppStore.getState().setNotice(saved.error, "error");
+      } catch (error) {
+        useAppStore.getState().setNotice(error instanceof Error ? error.message : String(error), "error");
+      }
+    }
+  };
+
+  const pickAttachments = async () => {
+    const paths = await window.bridge.pickFiles();
+    await attachPaths(paths);
+  };
+
+  /** Dropping files onto the composer attaches them to the next message. */
   const dropOnComposer = (event: React.DragEvent) => {
-    const file = event.dataTransfer.files[0];
-    if (!file) return;
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length === 0) return;
     event.preventDefault();
     event.stopPropagation();
-    const path = droppedFilePath(file);
-    if (!path) return;
-    void openDroppedFile(path);
-    const { activeId, addMedia } = useAppStore.getState();
-    if (activeId) void addMedia(activeId, path);
+    void (async () => {
+      const paths: string[] = [];
+      for (const file of files) {
+        const path = droppedFilePath(file);
+        if (path) paths.push(path);
+      }
+      if (paths.length > 0) await attachPaths(paths);
+      const remaining = files.filter((file) => !droppedFilePath(file));
+      if (remaining.length > 0) await attachFileObjects(remaining);
+    })();
+  };
+
+  const onComposerPaste = (event: React.ClipboardEvent) => {
+    const data = event.clipboardData;
+    if (!data) return;
+    const files: File[] = [];
+    for (const item of Array.from(data.items ?? [])) {
+      if (item.kind !== "file") continue;
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+    if (files.length === 0 && data.files) files.push(...Array.from(data.files));
+    if (files.length > 0) {
+      event.preventDefault();
+      void attachFileObjects(files);
+      return;
+    }
+    const uriList = data.getData("text/uri-list") || "";
+    const paths = uriList
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("file://"))
+      .map(fileUrlToPath)
+      .filter(Boolean);
+    if (paths.length > 0) {
+      event.preventDefault();
+      void attachPaths(paths);
+    }
   };
   const model = useAppStore((state) => selectModel(state, key));
   const models = useAppStore((state) => state.models);
@@ -506,7 +615,7 @@ export function Composer({ disabled }: { disabled: boolean }) {
     if (!disabled) inputRef.current?.focus();
   }, [key, disabled]);
 
-  const canSend = !disabled && !running && draft.trim().length > 0;
+  const canSend = !disabled && !running && (draft.trim().length > 0 || attached.length > 0);
   const searchMode = useAppStore((state) => state.searchMode);
   const setSearchMode = useAppStore((state) => state.setSearchMode);
   // Presets are per chat: the unsent chat keeps its own set until it is sent.
@@ -613,12 +722,21 @@ export function Composer({ disabled }: { disabled: boolean }) {
   };
   const submit = async () => {
     const grounded = draft;
-    if (!grounded.trim()) return;
+    if (!grounded.trim() && attached.length === 0) return;
+    const marker =
+      attached.length > 0
+        ? `${grounded.trim() ? "\n\n" : ""}Attached files (saved on the host):\n${attached
+            .map((item) => `- ${item.path}`)
+            .join("\n")}`
+        : "";
+    const raw = `${grounded}${marker}`;
     const instruction = searchInstruction();
     const composed = instruction
-      ? `${grounded}\n\n<harness-preset>\n${instruction}\n</harness-preset>`
-      : undefined;
-    await send(draft, composed);
+      ? `${grounded}${marker}\n\n<harness-preset>\n${instruction}\n</harness-preset>`
+      : raw;
+    const paths = attached.map((item) => item.path);
+    await send(raw, composed, paths);
+    setAttached([]);
   };
   const windowLimit = settings?.contextWindowLimit ?? modelWindow ?? null;
   // Keep the last known window around: while a model is loading (or the model
@@ -654,6 +772,7 @@ export function Composer({ disabled }: { disabled: boolean }) {
         if (event.dataTransfer.types.includes("Files")) event.preventDefault();
       }}
       onDrop={dropOnComposer}
+      onPaste={onComposerPaste}
     >
       <div
         className="rounded-2xl border border-border shadow-card transition-colors focus-within:border-border-hover"
@@ -663,6 +782,30 @@ export function Composer({ disabled }: { disabled: boolean }) {
           WebkitBackdropFilter: "blur(16px) saturate(125%)",
         }}
       >
+        {attached.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
+            <span className="text-[11px] text-muted">Attached:</span>
+            {attached.map((item) => (
+              <span
+                key={item.path}
+                className="inline-flex max-w-[240px] items-center gap-1 rounded-full bg-surface-tertiary px-2 py-0.5 font-mono text-[10px] text-ink-700"
+                title={item.path}
+              >
+                <button type="button" className="min-w-0 truncate" onClick={() => void openDroppedFile(item.path)}>
+                  {item.name}
+                </button>
+                <button
+                  type="button"
+                  className="text-muted hover:text-ink-900"
+                  aria-label={`Remove ${item.name}`}
+                  onClick={() => setAttached((list) => list.filter((entry) => entry.path !== item.path))}
+                >
+                  x
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
         {references.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
             <span className="text-[11px] text-muted">Referencing:</span>
@@ -700,9 +843,9 @@ export function Composer({ disabled }: { disabled: boolean }) {
             <button
               type="button"
               className="rounded p-1.5 text-muted transition-colors hover:bg-surface-tertiary hover:text-ink-800"
-              title="Open a file to read, edit, or quote a selection from"
-              aria-label="Open file"
-              onClick={() => void attachFiles()}
+              title="Attach files to this message"
+              aria-label="Attach files"
+              onClick={() => void pickAttachments()}
             >
               <FolderIcon className="h-4 w-4" />
             </button>

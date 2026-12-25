@@ -673,6 +673,7 @@ export type AppRequests = {
   writeTextFile(path: string, text: string): { ok: boolean; error?: string };
   /** Copy a dropped file next to the app's data so media survives a move or delete. */
   copyText(text: string): boolean;
+  saveMediaData(name: string, dataBase64: string): { ok: boolean; path?: string; error?: string };
   importMedia(path: string): { ok: boolean; path?: string; error?: string };
   /** Media attached to a conversation, persisted per chat. */
   getConversationMedia(conversationId: string): ConversationMedia[];

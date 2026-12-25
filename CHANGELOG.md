@@ -17,6 +17,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Desktop active beam sits below icons (z-index 1) but above rail.
 - Notes pane polls the notes file while open so agent setNotes updates appear without reopening.
 
+### Desktop message attachments (generalized)
+- Composer now supports pending attachments of any file type (images, audio, video, PDF, docs, text, arbitrary files): attach button picks multiple files, drag/drop attaches, and paste handles clipboard images/files or file:// URI lists. Files are copied into userData/media, shown as chips above the input (click to preview, x to remove), and sent with the message via the standard attachment block; conversation Chat Media records them after send. Added saveMediaData IPC.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

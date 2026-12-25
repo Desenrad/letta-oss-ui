@@ -171,6 +171,7 @@ function createBridge() {
     readTextFile: vi.fn(() => ({ ok: true, text: "" })),
     writeTextFile: vi.fn(() => ({ ok: true })),
     copyText: vi.fn(() => true),
+    saveMediaData: vi.fn((name: string): { ok: boolean; path?: string } => ({ ok: true, path: `C:/data/media/1-${name}` })),
     importMedia: vi.fn((path: string): { ok: boolean; path?: string; error?: string } => ({
       ok: true,
       path: `C:/data/media/1-${path.split("/").pop()}`,

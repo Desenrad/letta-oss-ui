@@ -211,6 +211,18 @@ const handlers: Handlers = {
       return false;
     }
   },
+  saveMediaData: (name: string, dataBase64: string): { ok: boolean; path?: string; error?: string } => {
+    try {
+      const folder = join(app.getPath("userData"), "media");
+      mkdirSync(folder, { recursive: true });
+      const clean = basename(String(name || "pasted-file")).replace(/[^A-Za-z0-9._ -]+/g, "_").slice(0, 100) || "pasted-file";
+      const target = join(folder, `${Date.now()}-${clean}`);
+      writeFileSync(target, Buffer.from(String(dataBase64 || ""), "base64"));
+      return { ok: true, path: target };
+    } catch (error) {
+      return { ok: false, error: describeError(error) };
+    }
+  },
   importMedia: (path: string): { ok: boolean; path?: string; error?: string } => {
     try {
       const folder = join(app.getPath("userData"), "media");

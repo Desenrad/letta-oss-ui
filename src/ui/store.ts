@@ -224,7 +224,7 @@ type AppState = {
   /** Per-final-output turn stats, keyed `${conversationId}:${rowKey}`, persisted. */
   messageStats: Record<string, { tokens: number; seconds: number }>;
   recordTurnSpeed: (conversationId: string, tokens: number, seconds: number) => void;
-  send: (text: string, outbound?: string) => Promise<void>;
+  send: (text: string, outbound?: string, attachments?: string[]) => Promise<void>;
   stop: () => void;
   respondApproval: (requestId: string, decision: ApprovalDecision) => void;
   /** Remember a tool for the rest of the session, and allow this call. */
@@ -1054,7 +1054,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  send: async (rawText, outboundText) => {
+  send: async (rawText, outboundText, attachments) => {
     const text = rawText.trim();
     const state = get();
     const { agentId, activeId } = state;
@@ -1196,6 +1196,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       // A first message creates the conversation, so this is the first moment its
       // id exists. Without recording it here, a restart could not reopen it.
       if (!activeId && get().agentId === agentId) writeLastChat(agentId, conversation.id);
+      if (attachments && attachments.length > 0) {
+        let list = get().media[conversation.id] ?? [];
+        for (const path of attachments) list = await api.addConversationMedia(conversation.id, path).catch(() => list);
+        set((current) => ({ media: { ...current.media, [conversation.id]: list } }));
+      }
     } catch (error) {
       // Nothing was sent: put the message back in the composer.
       set((current) => ({
