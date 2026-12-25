@@ -148,6 +148,16 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Onboarding now opens real UI targets (Providers, Memory, Notes), adds presets/notes/voice steps with shipped phone photo, phone Tailscale yes/no guide + download link, richer feature map, removes duplicated feature-map link.
 - Spline continues to Responding dot with aligned text; composer blur height reduced/start lower; voice separators fixed; speed accepts 0.5 typing and works on Phonon via atempo; voice test note cleaned.
 
+### Tour fixes, memory folder/search UX, archived chats, presets/settings cleanup, memory-free agent
+- Onboarding: fixed step 2 Next (suppress Settings outside-close/escape during tour), added Cookbook step that opens ModelPicker, composer tooltip above box, voice photo as second side bubble, Memory More info expandable panel, taller/wider feature map (3-col), settings/providers/notes/memory steps open real UI.
+- Memory view: top-level folder grouping (system/reference/notes/skills) with descriptions; system token estimate and 15k-token warning; Memory search highlights matches and dims other text.
+- Sidebar Recent/Archived buttons filter; archived conversations retained with archived flag.
+- Search providers: optional per-provider API key/token fields; Providers settings tab wired.
+- Presets: auto-save, delete confirmation, clean metadata line; preset/template descriptions under names in chat selector; templates described.
+- Settings modal wider responsive, tabs fixed, body scrolls; Wire wraps.
+- Disable memory now uses hidden memory-free plain agent (no MemFS/memory/notes/skills), fixing stateless model error and leaking memory.
+- Spline continues to Responding dot with aligned text; composer blur starts lower; voice speed accepts 0.5 and works on Phonon/Piper/Pocket via atempo; voice test note cleaned.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

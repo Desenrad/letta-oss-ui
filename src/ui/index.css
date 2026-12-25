@@ -895,3 +895,5 @@ input:focus-visible {
   color: #ff6b6b;
   box-shadow: 0 0 9px rgba(255, 107, 107, 0.35);
 }
+.memory-search-dim { opacity: 0.72; }
+.memory-search-dim mark[data-memory-hit] { opacity: 1; }

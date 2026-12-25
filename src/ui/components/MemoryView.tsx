@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { relativeTime } from "../lib/format";
 import { directoryOf, fileName, isIndexFile, withHeader } from "../lib/memory";
@@ -30,6 +30,13 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const FOLDER_INFO: Record<string, string> = {
+  system: "Core memory, always loaded in the model's context every turn. Keep it small - aim for under ~15k tokens (about 10% of the context budget).",
+  reference: "Long-term reference library, searched and read on demand (not always in context).",
+  notes: "Working notes for in-flight work and investigation logs; read when resuming an active task. Settled facts belong in reference/.",
+  skills: "Procedures the agent can load when relevant; not always loaded into context.",
+};
+
 function FileList({
   files,
   selected,
@@ -52,15 +59,20 @@ function FileList({
         continue;
       }
       // memfs-v2 keeps core memory at the memory root; present those files in a
-      // collapsible system/ group so they read as a unit like the old layout.
-      const group = directory === "" ? "system" : directory;
+      // collapsible system/ group. Nested folders under reference/, notes/, skills/
+      // stay in their top-level group so each is one clear folder.
+      const group = directory === "" ? "system" : directory.split("/")[0] || "system";
       byDirectory.set(group, [...(byDirectory.get(group) ?? []), file]);
     }
     return {
       rootIndex: indexFiles,
-      groups: [...byDirectory.entries()].sort(([a], [b]) =>
-        a === "system" ? -1 : b === "system" ? 1 : a.localeCompare(b),
-      ),
+      groups: [...byDirectory.entries()].sort(([a], [b]) => {
+        const order = ["system", "reference", "notes", "skills"];
+        const ai = order.indexOf(a);
+        const bi = order.indexOf(b);
+        if (ai !== -1 || bi !== -1) return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+        return a.localeCompare(b);
+      }),
     };
   }, [files]);
 
@@ -72,7 +84,9 @@ function FileList({
       title={file.description ?? file.path}
       className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${selected === file.path ? "bg-ink-900/8 text-ink-900" : "text-ink-800 hover:bg-ink-900/4"}`}
     >
-      <span className="min-w-0 flex-1 truncate">{fileName(file.path)}</span>
+      <span className="min-w-0 flex-1 truncate">
+        {file.path.includes("/") ? file.path.slice(file.path.indexOf("/") + 1) : fileName(file.path)}
+      </span>
       {file.system && (
         <span
           className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
@@ -104,10 +118,25 @@ function FileList({
                 className={`h-3 w-3 shrink-0 transition-transform ${isCollapsed ? "" : "rotate-90"}`}
               />
               <span className="min-w-0 flex-1 truncate">{directory}/</span>
+              {directory === "system" ? (
+                <span
+                  className={`shrink-0 text-[10px] tabular-nums ${
+                    Math.ceil(group.reduce((sum, item) => sum + item.content.length, 0) / 4) > 15000
+                      ? "text-error"
+                      : "text-muted-light"
+                  }`}
+                  title="Estimated core memory tokens (about 4 characters per token; keep under ~15k tokens / 10% context)"
+                >
+                  ~{Math.round((group.reduce((sum, item) => sum + item.content.length, 0) / 4) / 100) / 10}k tok
+                </span>
+              ) : null}
               <span className="shrink-0 text-[10px] tabular-nums text-muted-light">
                 {group.length}
               </span>
             </button>
+            {FOLDER_INFO[directory] ? (
+              <p className="px-5 pb-1.5 text-[10px] leading-snug text-muted-light">{FOLDER_INFO[directory]}</p>
+            ) : null}
             {!isCollapsed && (
               <div className="ml-2 flex flex-col gap-0.5 border-l border-border pl-1.5">
                 {visible.map(fileButton)}
@@ -214,6 +243,7 @@ export function MemoryView() {
   const [timelineRefresh, setTimelineRefresh] = useState(0);
   const [showTimeline, setShowTimeline] = useState(false);
   const [search, setSearch] = useState("");
+  const contentRef = useRef<HTMLDivElement>(null);
   // The navigation waiting on the user's answer to "discard your changes?".
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
 
@@ -234,6 +264,16 @@ export function MemoryView() {
         .includes(query),
     );
   }, [files, query]);
+
+  const currentFileMatchesQuery = !query || [file?.path ?? "", file?.description ?? "", file?.content ?? ""].join("\n").toLowerCase().includes(query);
+  useEffect(() => {
+    if (!query || currentFileMatchesQuery || searchedFiles.length === 0) return;
+    const first = searchedFiles[0]?.path;
+    if (first) {
+      setSelectedPath(first);
+      setMode({ kind: "view" });
+    }
+  }, [query, currentFileMatchesQuery, searchedFiles]);
 
   const hasUnsavedEdit =
     (mode.kind === "edit" && mode.original !== null && mode.draft !== mode.original) ||
@@ -341,6 +381,57 @@ export function MemoryView() {
       );
     }
   };
+
+  // Wrap search matches in the rendered memory file and dim the rest a little.
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root) return;
+    root.querySelectorAll("mark[data-memory-hit]").forEach((mark) => {
+      const parent = mark.parentNode;
+      if (!parent) return;
+      parent.replaceChild(document.createTextNode(mark.textContent ?? ""), mark);
+      parent.normalize();
+    });
+    root.classList.remove("memory-search-dim");
+    if (!query || mode.kind !== "view") return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      if (node.nodeValue && node.nodeValue.toLowerCase().includes(query)) nodes.push(node);
+    }
+    for (const node of nodes) {
+      const text = node.nodeValue ?? "";
+      const lower = text.toLowerCase();
+      let cursor = 0;
+      let index = lower.indexOf(query, cursor);
+      if (index < 0) continue;
+      const fragment = document.createDocumentFragment();
+      while (index >= 0) {
+        if (index > cursor) fragment.appendChild(document.createTextNode(text.slice(cursor, index)));
+        const mark = document.createElement("mark");
+        mark.dataset.memoryHit = "1";
+        mark.className = "rounded-sm bg-warning/50 px-0.5 text-ink-900";
+        mark.textContent = text.slice(index, index + query.length);
+        fragment.appendChild(mark);
+        cursor = index + query.length;
+        index = lower.indexOf(query, cursor);
+      }
+      if (cursor < text.length) fragment.appendChild(document.createTextNode(text.slice(cursor)));
+      node.parentNode?.replaceChild(fragment, node);
+    }
+    root.classList.add("memory-search-dim");
+    root.querySelector("mark[data-memory-hit]")?.scrollIntoView({ block: "center", behavior: "smooth" });
+    return () => {
+      root.querySelectorAll("mark[data-memory-hit]").forEach((mark) => {
+        const parent = mark.parentNode;
+        if (!parent) return;
+        parent.replaceChild(document.createTextNode(mark.textContent ?? ""), mark);
+        parent.normalize();
+      });
+      root.classList.remove("memory-search-dim");
+    };
+  }, [query, mode.kind, file?.path, file?.content]);
 
   const editing = mode.kind === "edit" || mode.kind === "new";
 
@@ -560,7 +651,7 @@ export function MemoryView() {
                 ) : file.kind === "image" ? (
                   <p className="text-sm text-muted">This is an image file. It cannot be shown here.</p>
                 ) : (
-                  <div className="mx-auto w-full max-w-3xl">
+                  <div ref={contentRef} className={`mx-auto w-full max-w-3xl transition-opacity ${query ? "memory-search-dim" : ""}`}>
                     {file.content.trim() ? (
                       <MDContent text={file.content} />
                     ) : (

@@ -122,6 +122,14 @@ export function ModelPicker({
   const [strataMessage, setStrataMessage] = useState("");
   const [strataBusy, setStrataBusy] = useState(false);
   useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  useEffect(() => {
     let live = true;
     // Poll while open: the startup path can bring Strata up in the background
     // (ensureStrataEngine), and the chip should flip to running without a click.

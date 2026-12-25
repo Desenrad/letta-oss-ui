@@ -595,6 +595,7 @@ function toConversationSummary(conversation: LettaConversation): ConversationSum
       timestamp(conversation.created_at),
     model: conversation.model ?? null,
     cwd: getConversationCwd(conversation.id),
+    archived: Boolean(conversation.archived),
   };
   conversations.set(summary.id, summary);
   return summary;
@@ -626,11 +627,8 @@ export async function listConversations(agentId: string): Promise<ConversationSu
   const sdk = await ensureClient();
   const list = await sdk.conversations.list({ agentId, limit: 100 });
   const summaries = list
-    // Skip archived chats and the empty conversation every new agent starts with.
-    .filter(
-      (conversation) =>
-        !conversation.archived && Boolean(conversation.summary || conversation.last_message_at),
-    )
+    // Keep archived chats so the sidebar can filter Recent vs Archived; skip only the empty default conversation.
+    .filter((conversation) => Boolean(conversation.summary || conversation.last_message_at))
     .map(toConversationSummary);
 
   // The runtime leaves a chat untitled until it summarizes, which leaves the

@@ -14,6 +14,7 @@ type TourStep = {
   title: string;
   body: string;
   image?: string;
+  more?: string;
 };
 
 const STEPS: TourStep[] = [
@@ -33,7 +34,13 @@ const STEPS: TourStep[] = [
     id: "model",
     target: '[data-tour="model-picker"]',
     title: "Pick a model and engine",
-    body: "The Cookbook lists local models. The Engine toggle switches llama.cpp (:8099) and Strata (:8091); both need the same GPU, so only one runs at a time. The chip shows the active model and engine.",
+    body: "This chip opens the Cookbook and shows the active model. The Engine toggle switches llama.cpp (:8099) and Strata (:8091); both need the same GPU, so only one runs at a time.",
+  },
+  {
+    id: "cookbook",
+    target: '[role="dialog"][aria-label="Model cookbook"]',
+    title: "Cookbook: choose or load a model",
+    body: "The Cookbook is your local model library. Scan/Download searches installed models first, then Hugging Face; Serve shows local servers; Dependencies checks runtimes; Settings holds context/dependencies. Pick a model row to select it; the status dot loads/unloads it (Strata starts its engine). Models are not bundled - download one here if the list is empty.",
   },
   {
     id: "composer",
@@ -64,7 +71,8 @@ const STEPS: TourStep[] = [
     id: "memory",
     target: '[data-tour="memory"]',
     title: "Why Letta memory is different",
-    body: "Letta gives your agent a memory it writes and manages itself, stored as files you can open and read. Core facts stay in the agent's context; the rest is searched only when needed, so it remembers you across chats and restarts without filling the window. It lives on this computer unless you connect a cloud provider, can go stale if not kept tidy, and is not a perfect record or internet search.",
+    body: "Letta gives your agent a memory it writes and manages itself, stored as files you can open and read. Core facts stay in the agent's context; the rest is searched only when needed, so it remembers you across chats and restarts without filling the window.",
+    more: "How the folders work:\n- system/ (memory root files like persona.md, human.md): core memory always loaded into the model's context every turn. Keep it small - aim for under ~15k tokens (about 10% of the context budget); the Memory view shows an estimate.\n- reference/: long-term library of settled facts, projects and research; retrieved on demand, not always in context.\n- skills/: procedures the agent can load when a task calls for them.\n- notes/: working notes for in-flight work, dated logs and investigation write-ups; read when resuming an active task. Settled conclusions belong in reference/.\nThe agent edits core memory itself; archival/document retrieval is separate. Because memory is files on your computer (unless you use a cloud provider), you can inspect, fix or delete anything. It is not a perfect record, can go stale, and is not internet search.",
   },
 ];
 
@@ -114,6 +122,7 @@ export function Onboarding() {
   });
   const [rect, setRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const [phase, setPhase] = useState<"steps" | "phone-ask" | "phone-guide" | "map">("steps");
+  const [showMore, setShowMore] = useState(false);
   const tipRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -161,6 +170,12 @@ export function Onboarding() {
     const id = STEPS[step]?.id;
     if (id === "settings") {
       state.openSettings("providers");
+    } else if (id === "cookbook") {
+      if (state.settingsOpen) state.setSettingsOpen(false);
+      if (state.view === "memory") state.openChat(state.activeId);
+      window.setTimeout(() => {
+        document.querySelector<HTMLElement>('[data-tour="model-picker"] button')?.click();
+      }, 180);
     } else if (id === "memory") {
       state.openMemory();
     } else if (id === "notes") {
@@ -171,6 +186,9 @@ export function Onboarding() {
       if (state.view === "memory") state.openChat(state.activeId);
     }
     return () => {
+      if (id === "cookbook") {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      }
       if (id === "settings") useAppStore.getState().setSettingsOpen(false);
       if (id === "memory" && useAppStore.getState().view === "memory") {
         const current = useAppStore.getState();
@@ -178,6 +196,18 @@ export function Onboarding() {
       }
     };
   }, [open, phase, step]);
+
+  useEffect(() => {
+    setShowMore(false);
+  }, [step, phase]);
+
+  useEffect(() => {
+    if (open && phase === "steps") document.documentElement.dataset.tourActive = "1";
+    else delete document.documentElement.dataset.tourActive;
+    return () => {
+      delete document.documentElement.dataset.tourActive;
+    };
+  }, [open, phase]);
 
   useEffect(() => {
     if (open) tipRef.current?.focus();
@@ -270,7 +300,7 @@ export function Onboarding() {
   if (phase === "map") {
     return (
       <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/65 p-6">
-        <div role="dialog" aria-modal="false" aria-label="Feature map" className="w-full max-w-3xl rounded-2xl border border-border bg-surface p-6 shadow-2xl">
+        <div role="dialog" aria-modal="false" aria-label="Feature map" className="flex max-h-[90vh] w-[min(94vw,64rem)] flex-col rounded-2xl border border-border bg-surface p-6 shadow-2xl">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-accent">Tour complete</div>
@@ -279,7 +309,7 @@ export function Onboarding() {
             </div>
             <button type="button" className="button-secondary" onClick={close}>Close</button>
           </div>
-          <div className="mt-4 grid max-h-[58vh] gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+          <div className="mt-4 grid min-h-0 flex-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURE_MAP.map(([name, text]) => (
               <div key={name} className="rounded-xl border border-border bg-surface-secondary p-3">
                 <div className="text-xs font-semibold text-ink-900">{name}</div>
@@ -301,13 +331,23 @@ export function Onboarding() {
   const tipWidth = 380;
   const anchorRight = rect ? rect.left + rect.width + pad : 0;
   const roomRight = window.innerWidth - anchorRight;
-  const tipStyle: React.CSSProperties = rect
-    ? {
-        width: tipWidth,
-        left: roomRight > tipWidth + 16 ? anchorRight + 8 : Math.max(12, Math.min(window.innerWidth - tipWidth - 12, rect.left)),
-        top: Math.max(12, Math.min(window.innerHeight - (current.image ? 420 : 250), rect.top)),
-      }
-    : { width: tipWidth, left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
+  const tipHeightGuess = current.more ? (showMore ? 470 : 250) : 230;
+  const tipLeft =
+    !rect
+      ? Math.round(window.innerWidth / 2 - tipWidth / 2)
+      : current.id === "composer"
+        ? Math.max(12, Math.min(window.innerWidth - tipWidth - 12, Math.round(rect.left + rect.width / 2 - tipWidth / 2)))
+        : roomRight > tipWidth + 16
+          ? anchorRight + 8
+          : Math.max(12, Math.min(window.innerWidth - tipWidth - 12, rect.left));
+  const tipTop = rect
+    ? current.id === "composer"
+      ? Math.max(12, rect.top - tipHeightGuess - 16)
+      : Math.max(12, Math.min(window.innerHeight - tipHeightGuess - 12, rect.top))
+    : Math.max(12, Math.round(window.innerHeight / 2 - tipHeightGuess / 2));
+  const tipStyle: React.CSSProperties = { width: tipWidth, left: tipLeft, top: tipTop };
+  const imageWidth = 360;
+  const imageLeft = tipLeft - imageWidth - 14 >= 12 ? tipLeft - imageWidth - 14 : Math.min(window.innerWidth - imageWidth - 12, tipLeft + tipWidth + 14);
 
   return (
     <div className="fixed inset-0 z-[95]" role="dialog" aria-modal="false" aria-label="Welcome tour">
@@ -339,8 +379,22 @@ export function Onboarding() {
         </div>
         <h2 className="mt-2 text-base font-semibold text-ink-900">{current.title}</h2>
         <p className="mt-1.5 text-xs leading-relaxed text-muted">{current.body}</p>
-        {current.image ? (
-          <img src={current.image} alt="Phone voice mode preview" className="mt-3 max-h-48 w-full rounded-lg border border-border object-cover" />
+        {current.more ? (
+          <div className="mt-2">
+            <button
+              type="button"
+              className="text-[11px] font-medium text-accent underline"
+              onClick={() => setShowMore((value) => !value)}
+              aria-expanded={showMore}
+            >
+              {showMore ? "Less info" : "More info"}
+            </button>
+            {showMore ? (
+              <div className="mt-2 max-h-56 overflow-y-auto whitespace-pre-line rounded-lg border border-border bg-surface-secondary p-2.5 text-[11px] leading-relaxed text-ink-700">
+                {current.more}
+              </div>
+            ) : null}
+          </div>
         ) : null}
         <div className="mt-4 flex items-center justify-between gap-2">
           <button type="button" className="button-secondary" disabled={step === 0} onClick={() => go(step - 1)}>Back</button>
@@ -349,6 +403,15 @@ export function Onboarding() {
           </button>
         </div>
       </div>
+      {current.image ? (
+        <div
+          className="absolute rounded-2xl border border-border bg-surface p-2.5 shadow-2xl"
+          style={{ width: imageWidth, left: Math.max(12, imageLeft), top: tipTop }}
+        >
+          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Mobile voice view</div>
+          <img src={current.image} alt="Phone voice mode preview" className="max-h-64 w-full rounded-xl border border-border object-contain" />
+        </div>
+      ) : null}
     </div>
   );
 }

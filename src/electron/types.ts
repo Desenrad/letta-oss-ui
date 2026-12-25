@@ -427,6 +427,7 @@ export type MemoryCommitDiff = {
 };
 
 export type ConversationSummary = {
+  archived?: boolean;
   id: string;
   agentId: string;
   title: string;

@@ -276,8 +276,11 @@ export function Sidebar() {
   const conversationsLoaded = useAppStore((state) => state.conversationsLoaded);
   const pinnedIds = useAppStore((state) => state.pinned);
   const pinnedSet = new Set(pinnedIds);
-  const pinnedConversations = conversations.filter((conversation) => pinnedSet.has(conversation.id));
-  const otherConversations = conversations.filter((conversation) => !pinnedSet.has(conversation.id));
+  const [listFilter, setListFilter] = useState<"recent" | "archived">("recent");
+  const recentConversations = conversations.filter((conversation) => !conversation.archived);
+  const archivedConversations = conversations.filter((conversation) => conversation.archived);
+  const pinnedConversations = recentConversations.filter((conversation) => pinnedSet.has(conversation.id));
+  const otherConversations = recentConversations.filter((conversation) => !pinnedSet.has(conversation.id));
   const agentId = useAppStore((state) => state.agentId);
   const connection = useAppStore((state) => state.connection);
   const openChat = useAppStore((state) => state.openChat);
@@ -337,8 +340,25 @@ export function Sidebar() {
       </div>
 
       <nav className="mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
-        {agentId && conversationsLoaded && conversations.length === 0 && (
+        <div className="mb-2 flex overflow-hidden rounded-lg border border-border">
+          {(["recent", "archived"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setListFilter(value)}
+              className={`flex-1 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wide transition-colors ${
+                listFilter === value ? "bg-accent text-brand-content" : "text-muted hover:bg-surface-tertiary hover:text-ink-800"
+              }`}
+            >
+              {value === "recent" ? `Recent (${recentConversations.length})` : `Archived (${archivedConversations.length})`}
+            </button>
+          ))}
+        </div>
+        {listFilter === "recent" && agentId && conversationsLoaded && recentConversations.length === 0 && (
           <p className="px-2.5 py-3 text-xs text-muted">No chats yet.</p>
+        )}
+        {listFilter === "archived" && archivedConversations.length === 0 && (
+          <p className="px-2.5 py-3 text-xs text-muted">No archived chats.</p>
         )}
         {runningCount > 0 ? (
           <div className="mb-2 rounded-lg border border-border bg-surface-secondary px-2.5 py-2">
@@ -366,12 +386,25 @@ export function Sidebar() {
             })}
           </div>
         ) : null}
-        {pinnedConversations.length > 0 ? (
+        {listFilter === "archived" ? (
+          <div className="flex flex-col gap-0.5">
+            {archivedConversations.map((conversation) => (
+              <ConversationItem
+                key={conversation.id}
+                conversation={conversation}
+                now={now}
+                onRename={setRenaming}
+                onResume={setResuming}
+              />
+            ))}
+          </div>
+        ) : null}
+        {listFilter === "recent" && pinnedConversations.length > 0 ? (
           <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
             Pinned
           </p>
         ) : null}
-        <div className="flex flex-col gap-0.5">
+        <div className={`flex flex-col gap-0.5 ${listFilter === "recent" ? "" : "hidden"}`}>
           {pinnedConversations.map((conversation) => (
             <ConversationItem
               key={conversation.id}
@@ -382,12 +415,12 @@ export function Sidebar() {
             />
           ))}
         </div>
-        {pinnedConversations.length > 0 && otherConversations.length > 0 ? (
+        {listFilter === "recent" && pinnedConversations.length > 0 && otherConversations.length > 0 ? (
           <p className="px-2.5 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wide text-muted">
             Recent
           </p>
         ) : null}
-        <div className="flex flex-col gap-0.5">
+        <div className={`flex flex-col gap-0.5 ${listFilter === "recent" ? "" : "hidden"}`}>
           {otherConversations.map((conversation) => (
             <ConversationItem
               key={conversation.id}

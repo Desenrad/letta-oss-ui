@@ -566,127 +566,148 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
 }
 
 function PresetsPanel({ presets, onSave }: { presets: Preset[]; onSave: (p: Preset[]) => void }) {
-  const saveSettings = useAppStore((state) => state.saveSettings);
   const [items, setItems] = useState(presets);
   const [name, setName] = useState("");
   const [temp, setTemp] = useState("");
   const [max, setMax] = useState("");
   const [sys, setSys] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<number | null>(null);
 
-  const save = async () => {
-    const update: SettingsUpdate = { presets: items };
-    try {
-      await saveSettings(update);
-    } catch {
-      // notice handled by saveSettings store
-    }
-    onSave(items);
+  // Changes save immediately; there is no separate Save step.
+  const persist = (next: Preset[]) => {
+    setItems(next);
+    onSave(next);
   };
 
   return (
-    <form className="mt-4 grid gap-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <Field
-        label="Preset name"
-        hint="Short name shown in the composer's Presets chip."
-      >
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="e.g. Code reviewer"
-          className="field font-mono"
-        />
-      </Field>
-      <div className="flex gap-3 flex-wrap">
-        <Field label="Temperature">
+    <div className="mt-4 grid gap-3">
+      <div className="grid gap-3 rounded-xl border border-border p-3">
+        <Field
+          label="Preset name"
+          hint="Short name shown in the composer's Presets chip. Presets are one-shot: they clear after the message is sent."
+        >
           <input
-            type="number"
-            step="0.1"
-            min="0"
-            max="2"
-            value={temp}
-            onChange={(event) => setTemp(event.target.value)}
-            placeholder="0.7"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="e.g. Code reviewer"
             className="field font-mono"
           />
         </Field>
-        <Field label="Max tokens">
-          <input
-            type="number"
-            step="1"
-            min="1"
-            value={max}
-            onChange={(event) => setMax(event.target.value)}
-            placeholder="4096"
-            className="field font-mono"
+        <div className="flex flex-wrap gap-3">
+          <Field label="Temperature">
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              max="2"
+              value={temp}
+              onChange={(event) => setTemp(event.target.value)}
+              placeholder="default"
+              className="field font-mono"
+            />
+          </Field>
+          <Field label="Max tokens">
+            <input
+              type="number"
+              step="1"
+              min="1"
+              value={max}
+              onChange={(event) => setMax(event.target.value)}
+              placeholder="default"
+              className="field font-mono"
+            />
+          </Field>
+        </div>
+        <Field label="System prompt">
+          <textarea
+            value={sys}
+            onChange={(event) => setSys(event.target.value)}
+            placeholder="You are a careful editor..."
+            className="field resize-none font-mono"
+            rows={4}
           />
         </Field>
-      </div>
-      <Field label="System prompt">
-        <textarea
-          value={sys}
-          onChange={(event) => setSys(event.target.value)}
-          placeholder="You are a careful editor..."
-          className="field font-mono resize-none"
-          rows={4}
-        />
-      </Field>
-      <div className="flex items-baseline justify-between gap-3 border-t border-border pt-3">
-        <button
-          type="button"
-          className="button-primary"
-          disabled={!name.trim()}
-          onClick={() => {
-            const next = items.filter((item) => item.name !== name.trim());
-            next.push({
-              name: name.trim(),
-              temperature: temp ? Number(temp) : undefined,
-              maxTokens: max ? Number(max) : undefined,
-              systemPrompt: sys || undefined,
-            });
-            setItems(next);
-            setName("");
-            setTemp("");
-            setMax("");
-            setSys("");
-          }}
-        >
-          Add preset
-        </button>
-        <button
-          type="submit"
-          className="button-secondary"
-        >
-          Save
-        </button>
+        <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+          <button
+            type="button"
+            className="button-primary"
+            disabled={!name.trim()}
+            onClick={() => {
+              const next = items.filter((item) => item.name !== name.trim());
+              next.push({
+                name: name.trim(),
+                temperature: temp ? Number(temp) : undefined,
+                maxTokens: max ? Number(max) : undefined,
+                systemPrompt: sys || undefined,
+              });
+              persist(next);
+              setName("");
+              setTemp("");
+              setMax("");
+              setSys("");
+            }}
+          >
+            Add preset
+          </button>
+          <span className="text-[11px] text-muted">Changes save automatically.</span>
+        </div>
       </div>
 
       {items.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           {items.map((item, index) => (
             <div
-              key={index}
-              className="rounded-lg border border-border bg-surface-secondary p-2 flex items-start gap-2"
+              key={`${item.name}-${index}`}
+              className="flex items-start gap-2 rounded-lg border border-border bg-surface-secondary p-2.5"
             >
               <div className="min-w-0 flex-1">
                 <span className="block text-xs font-medium text-ink-900">{item.name}</span>
-                {item.description ? (<span className="block text-[11px] text-muted">{item.description}</span>) : null}
-                <span className="block text-[10px] text-muted">
-                  {`temp ${item.temperature ?? "-"}, max ${item.maxTokens ?? "-"}${item.systemPrompt ? " · system prompt" : ""}`}
-                </span>
+                {item.description ? (
+                  <span className="block text-[11px] text-muted">{item.description}</span>
+                ) : null}
+                {item.systemPrompt || item.temperature !== undefined || item.maxTokens !== undefined ? (
+                  <span className="mt-1 block text-[10px] text-muted-light">
+                    {[
+                      item.temperature !== undefined ? `temp ${item.temperature}` : null,
+                      item.maxTokens !== undefined ? `max ${item.maxTokens}` : null,
+                      item.systemPrompt ? "custom system prompt" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" / ")}
+                  </span>
+                ) : null}
               </div>
-              <button
-                type="button"
-                className="rounded p-1 text-muted hover:bg-surface-tertiary hover:text-error"
-                title="Remove preset"
-                onClick={() => setItems(items.filter((_, i) => i !== index))}
-              >
-                <CloseIcon className="h-3 w-3" />
-              </button>
+              {pendingDelete === index ? (
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    className="button-secondary text-error"
+                    onClick={() => {
+                      persist(items.filter((_, i) => i !== index));
+                      setPendingDelete(null);
+                    }}
+                  >
+                    Delete?
+                  </button>
+                  <button type="button" className="button-secondary" onClick={() => setPendingDelete(null)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="rounded p-1 text-muted hover:bg-surface-tertiary hover:text-error"
+                  title="Remove preset"
+                  onClick={() => setPendingDelete(index)}
+                >
+                  <CloseIcon className="h-3 w-3" />
+                </button>
+              )}
             </div>
           ))}
         </div>
       ) : null}
-    </form>
+    </div>
   );
 }
 
@@ -1312,10 +1333,20 @@ export function SettingsDialog() {
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-elevated focus:outline-none"
-          // Clicking outside closes it exactly like the close button.
-          onPointerDownOutside={() => setSettingsOpen(false)}
+          className="fixed left-1/2 top-1/2 z-[85] flex max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-elevated focus:outline-none"
+          // Clicking outside closes it exactly like the close button, except during the guided tour.
+          onPointerDownOutside={(event) => {
+            if (document.documentElement.dataset.tourActive === "1") {
+              event.preventDefault();
+              return;
+            }
+            setSettingsOpen(false);
+          }}
+          onEscapeKeyDown={(event) => {
+            if (document.documentElement.dataset.tourActive === "1") event.preventDefault();
+          }}
         >
+          <div className="shrink-0 px-5 pt-4">
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-base font-semibold text-ink-900">Settings</Dialog.Title>
             <Dialog.Close
@@ -1325,7 +1356,7 @@ export function SettingsDialog() {
               <CloseIcon className="h-4 w-4" />
             </Dialog.Close>
           </div>
-          <div role="tablist" className="mt-3 flex gap-1 border-b border-border">
+          <div role="tablist" className="mt-3 flex gap-1 overflow-x-auto border-b border-border whitespace-nowrap">
             {TABS.map((item) => (
               <button
                 key={item.id}
@@ -1339,6 +1370,8 @@ export function SettingsDialog() {
               </button>
             ))}
           </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
           {/* Mounted per open so the form always starts from the saved settings. */}
           {open && tab === "connection" && settings && (
             <SettingsForm settings={settings} onClose={() => setSettingsOpen(false)} />
@@ -1358,6 +1391,7 @@ export function SettingsDialog() {
               onBudget={(monthlyBudgetUsd) => void saveSettings({ monthlyBudgetUsd })}
             />
           )}
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

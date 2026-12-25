@@ -323,8 +323,10 @@ function PresetPicker({
                 className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-800 outline-none data-[highlighted]:bg-surface-tertiary"
               >
                 <span className="w-3 shrink-0 text-accent">{on ? <CheckIcon className="h-3 w-3" /> : null}</span>
-                <span className="min-w-0 truncate">{preset.name}</span>
-                {preset.description ? <span className="block text-[10px] text-muted">{preset.description}</span> : null}
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate">{preset.name}</span>
+                  {preset.description ? <span className="block text-[10px] leading-snug text-muted">{preset.description}</span> : null}
+                </span>
               </DropdownMenu.Item>
             );
           })}
