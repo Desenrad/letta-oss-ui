@@ -60,9 +60,9 @@ describe("layoutMemory", () => {
   it("gives every top-level folder an anchor with its file count", () => {
     const layout = layoutMemory(files);
     const folders = new Map(layout.folders.map((folder) => [folder.folder, folder.count]));
-    // Root-level core files (including the root MEMORY.md index) group as system.
-    expect(folders.get("system")).toBe(3);
-    expect(folders.get("reference")).toBe(2);
+    // Indexes are excluded; root/system core files group under system.
+    expect(folders.get("system")).toBe(2);
+    expect(folders.get("reference")).toBe(1);
     expect(folders.get("notes")).toBe(1);
   });
 

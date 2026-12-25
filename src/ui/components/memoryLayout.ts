@@ -227,17 +227,24 @@ export function layoutMemory(
   style: MemoryLayoutStyle = "orbital",
   orbScale = 1,
 ): MemoryLayout {
+  // Index files are navigation, not content; keep them out of the graph itself.
+  files = files.filter((file) => !/(^|\/)MEMORY\.md$/i.test(file.path));
   const radiusScale = Math.max(0.45, Math.min(2.2, Number.isFinite(orbScale) ? orbScale : 1));
   const relevant = classifyRelevance(files, explicitEdges);
 
-  // Center: persona if there is one, otherwise the root memory index.
+  // Center: the agent persona when present, else a human core file, else a core
+  // system file. Never an index file. Works across other people's Letta agents.
+  const humanOf = (file: { path: string }) => /(^|\/)human[^/]*\.md$/i.test(file.path) || /\/human\//i.test(file.path);
   const persona =
     files.find((file) => /(^|\/)persona\.md$/i.test(file.path) && file.path.includes("/")) ??
     files.find((file) => /(^|\/)persona\.md$/i.test(file.path)) ??
-    files.find((file) => file.path === "MEMORY.md") ??
+    files.find((file) => humanOf(file)) ??
+    files.find((file) => memoryBucketTop(file.path) === "system") ??
     files[0] ??
     null;
   const centerPath = persona?.path ?? null;
+  const humanFile = persona && humanOf(persona) ? persona : files.find((file) => humanOf(file) && file.path !== centerPath) ?? null;
+  const humanPath = humanFile?.path ?? null;
 
   const topFolders = [...new Set(files.map((file) => memoryBucketTop(file.path)))].sort();
   const hubId = (folder: string) => `folder:${folder || "root"}`;
@@ -476,6 +483,18 @@ export function layoutMemory(
         allEdges.push({ from: centerPath, to: folder.path });
         hierarchy.push({ from: centerPath, to: folder.path });
       }
+      // Human core memory is a second origin for external/project knowledge;
+      // system/core stays rooted on the persona itself.
+      if (humanPath && folder.folder !== "system") {
+        addEdge(humanPath, folder.path);
+        hierarchy.push({ from: humanPath, to: folder.path });
+      }
+    }
+    // Direct lines from the persona to every core system file (human, rules, etc.)
+    for (const file of files) {
+      if (file.path === centerPath || memoryBucketTop(file.path) !== "system") continue;
+      addEdge(centerPath, file.path);
+      hierarchy.push({ from: centerPath, to: file.path });
     }
   }
   for (const folder of folderNodes) {

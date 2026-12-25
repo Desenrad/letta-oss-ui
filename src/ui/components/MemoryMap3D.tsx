@@ -1253,14 +1253,15 @@ export function MemoryMap3D({
       ) : null}
       <div className="pointer-events-none absolute bottom-2 right-2 flex items-center gap-4 rounded-xl border border-border bg-surface/85 px-3 py-2 text-[10px] text-muted backdrop-blur">
         <div className="flex items-center gap-2">
-          <svg width="34" height="38" viewBox="0 0 34 38" fill="none" aria-hidden="true">
-            <path d="M12 8.5V5.5a2 2 0 0 1 4 0v6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M16 11V4.5a2 2 0 0 1 4 0V11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M20 11V6.5a2 2 0 0 1 4 0V17c0 4-2.5 7-6.5 7h-3.7c-2.6 0-4-1.2-5.2-3.4L6 15.5a2 2 0 0 1 3.5-1.8L11 17V8.5a2 2 0 0 1 4 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M12 5.5a2 2 0 0 1 4 0V11H12z" fill="var(--color-accent)" opacity="0.85" />
-            <path d="M4 20a13 13 0 0 1 5-9.5M4 20l-1.5-4M4 20l4-1.2" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
-            <path d="M30 20a13 13 0 0 1-5 9.5M30 20l1.5-4M30 20l-4-1.2" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
-            <path d="M8 31a13 13 0 0 0 18 0" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
+          <svg width="36" height="44" viewBox="0 0 36 44" fill="none" aria-hidden="true">
+            <rect x="10" y="4" width="16" height="25" rx="8" stroke="currentColor" strokeWidth="1.4" />
+            <path d="M18 4H14a4 4 0 0 0-4 4v5h8Z" fill="var(--color-accent)" />
+            <path d="M18 4v9M10 13h16" stroke="currentColor" strokeWidth="1.2" />
+            <path d="M18 8v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            <path d="M6 24c-3 7-1 12 3 15" stroke="var(--color-accent)" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="M9 39l-4.2-.8M9 39l-1.2-4" stroke="var(--color-accent)" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="M30 24c3 7 1 12-3 15" stroke="var(--color-accent)" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="M27 39l4.2-.8M27 39l1.2-4" stroke="var(--color-accent)" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
           <div>
             <div className="font-semibold text-ink-700">Left drag</div>
@@ -1268,12 +1269,12 @@ export function MemoryMap3D({
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <svg width="34" height="38" viewBox="0 0 34 38" fill="none" aria-hidden="true">
-            <path d="M12 8.5V5.5a2 2 0 0 1 4 0v6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M16 11V4.5a2 2 0 0 1 4 0V11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M20 11V6.5a2 2 0 0 1 4 0V17c0 4-2.5 7-6.5 7h-3.7c-2.6 0-4-1.2-5.2-3.4L6 15.5a2 2 0 0 1 3.5-1.8L11 17V8.5a2 2 0 0 1 4 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M20 6.5a2 2 0 0 1 4 0v5h-4z" fill="var(--color-accent)" opacity="0.85" />
-            <path d="M17 33V25M17 25l-3 3M17 25l3 3M11 29h12M11 29l3-3M11 29l3 3M23 29l-3-3M23 29l-3 3" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
+          <svg width="36" height="44" viewBox="0 0 36 44" fill="none" aria-hidden="true">
+            <rect x="10" y="4" width="16" height="25" rx="8" stroke="currentColor" strokeWidth="1.4" />
+            <path d="M18 4h4a4 4 0 0 1 4 4v5h-8Z" fill="var(--color-accent)" />
+            <path d="M18 4v9M10 13h16" stroke="currentColor" strokeWidth="1.2" />
+            <path d="M18 8v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            <path d="M18 33v9M18 33l-3 3M18 33l3 3M18 42l-3-3M18 42l3-3M10 37.5h16M10 37.5l3.5-3M10 37.5l3.5 3M26 37.5l-3.5-3M26 37.5l-3.5 3" stroke="var(--color-accent)" strokeWidth="1.4" strokeLinecap="round" />
           </svg>
           <div>
             <div className="font-semibold text-ink-700">Right drag</div>

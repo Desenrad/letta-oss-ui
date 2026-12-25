@@ -720,7 +720,7 @@ export function MemoryView() {
         <div
           className={
             mapExpanded
-              ? "fixed inset-0 z-[80] flex min-h-0 flex-col bg-surface p-4"
+              ? "fixed inset-0 z-[80] flex min-h-0 flex-col bg-surface"
               : "flex min-h-0 w-1/2 min-w-0 flex-col border-l border-border"
           }
         >

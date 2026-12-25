@@ -252,6 +252,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Portal `_model_override` passes Strata `openai-compatible/...` handles through, fixing mobile voice "Unknown model ... for provider llama-cpp" after desktop localEngine=strata.
 - Bowl 1.5x larger on desktop and mobile. Fresh-install Show unreferenced default is now off. Mobile 3D map no longer throws "Can't find variable: animate" (animate called inside buildScene).
 
+### Fullscreen map edge-to-edge, mouse legend icons, Reset confirm/undo, dynamic persona/human centers
+- Desktop fullscreen map removes p-4/borders and fills the window; legend redesigned with clean mouse icons (left/right button highlighted, orbit arcs, pan cross) instead of hands.
+- Reset now requires Confirm reset and stores a backup with Undo reset. layoutMemory excludes MEMORY.md indexes everywhere and dynamically centers on persona ? human core ? system core, adding persona?core and human?hub edges; mobile map adds the same dynamic center orb.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

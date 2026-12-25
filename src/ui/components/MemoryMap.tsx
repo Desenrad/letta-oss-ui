@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { DEFAULT_MAP_APPEARANCE, MemoryMap3D, type BucketOffsets, type MapAppearance } from "./MemoryMap3D";
 import type { MemoryLayoutStyle } from "./memoryLayout";
@@ -11,6 +11,7 @@ import type { MemoryLayoutStyle } from "./memoryLayout";
 const ORPHANS_KEY = "oss-ui.map.orphans";
 const APPEARANCE_KEY = "oss-ui.map.appearance";
 const OFFSETS_KEY = "oss-ui.map.bucketOffsets";
+const OFFSETS_BACKUP_KEY = "oss-ui.map.bucketOffsets.backup";
 
 function readStored<T>(key: string, fallback: T, allowed: readonly string[] = []): T {
   try {
@@ -66,6 +67,11 @@ export function MemoryMap({
   const [offsets, setOffsets] = useState<BucketOffsets>(() =>
     readStored<BucketOffsets>(OFFSETS_KEY, {}),
   );
+  const [backupOffsets, setBackupOffsets] = useState<BucketOffsets>(() =>
+    readStored<BucketOffsets>(OFFSETS_BACKUP_KEY, {}),
+  );
+  const [resetArmed, setResetArmed] = useState(false);
+  const resetTimerRef = useRef<number | undefined>(undefined);
   const [offsetsVersion, setOffsetsVersion] = useState(0);
   const [editing, setEditing] = useState(false);
   const [showColors, setShowColors] = useState(false);
@@ -76,6 +82,16 @@ export function MemoryMap({
   useEffect(() => saveStored("oss-ui.map.look", orbTheme), [orbTheme]);
   useEffect(() => saveStored(APPEARANCE_KEY, appearance), [appearance]);
   useEffect(() => saveStored(OFFSETS_KEY, offsets), [offsets]);
+  useEffect(() => {
+    if (Object.keys(backupOffsets).length > 0) saveStored(OFFSETS_BACKUP_KEY, backupOffsets);
+    else {
+      try {
+        window.localStorage.removeItem(OFFSETS_BACKUP_KEY);
+      } catch {
+        // ignore
+      }
+    }
+  }, [backupOffsets]);
   // Mirror map styling to the shared file so the phone portal's 3D map uses the
   // same palette, orb look, sizes, opacities, style and bucket positions.
   useEffect(() => {
@@ -161,11 +177,37 @@ export function MemoryMap({
           >
             {editing ? "Done" : "Edit"}
           </button>
-          {editing || Object.keys(offsets).length > 0 ? (
+          {Object.keys(backupOffsets).length > 0 ? (
             <button
               type="button"
               className="chip h-7"
               onClick={() => {
+                const previous = backupOffsets;
+                setOffsets(previous);
+                setOffsetsVersion((value) => value + 1);
+                setBackupOffsets({});
+                setResetArmed(false);
+              }}
+              title="Restore the bucket positions from before the last Reset"
+            >
+              Undo reset
+            </button>
+          ) : null}
+          {editing || Object.keys(offsets).length > 0 ? (
+            <button
+              type="button"
+              className={`chip h-7 ${resetArmed ? "border-error/60 bg-error/15 text-error" : ""}`}
+              onClick={() => {
+                if (!resetArmed) {
+                  setResetArmed(true);
+                  if (resetTimerRef.current !== undefined) window.clearTimeout(resetTimerRef.current);
+                  resetTimerRef.current = window.setTimeout(() => setResetArmed(false), 3500);
+                  return;
+                }
+                if (resetTimerRef.current !== undefined) window.clearTimeout(resetTimerRef.current);
+                setResetArmed(false);
+                // Keep a backup so an accidental Reset can be undone.
+                if (Object.keys(offsets).length > 0) setBackupOffsets(offsets);
                 setOffsets({});
                 setOffsetsVersion((value) => value + 1);
                 try {
@@ -174,9 +216,9 @@ export function MemoryMap({
                   // ignore
                 }
               }}
-              title="Reset all moved buckets to the default layout"
+              title={resetArmed ? "Click again to confirm resetting all moved buckets" : "Reset all moved buckets to the default layout (asks to confirm)"}
             >
-              Reset
+              {resetArmed ? "Confirm reset" : "Reset"}
             </button>
           ) : null}
           {onToggleExpand ? (
