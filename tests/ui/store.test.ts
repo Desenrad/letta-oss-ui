@@ -174,6 +174,7 @@ function createBridge() {
     readTextFile: vi.fn(() => ({ ok: true, text: "" })),
     writeTextFile: vi.fn(() => ({ ok: true })),
     copyText: vi.fn(() => true),
+    copyRichText: vi.fn(async () => true),
     getStrataStatus: vi.fn(async () => ({ ok: true, running: false, url: "http://127.0.0.1:8091", models: [] })),
     connectStrata: vi.fn(async () => ({ ok: false, error: "not running" })),
     switchLocalEngine: vi.fn(async (input: { engine: "llama" | "strata" }) => ({ ok: true, engine: input.engine, handle: input.engine === "strata" ? "openai-compatible/qwen4" : "llama.cpp/Qwen4" })),

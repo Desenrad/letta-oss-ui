@@ -120,6 +120,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - ProvidersPanel now marks each provider LOCAL or API with explanatory text and ALL/LOCAL/API filter; ModelPicker Cookbook labelled "Local only". This starts the API usage/local-vs-API clarity task (full monthly cost ledger/budget warnings still open).
 - Settings Save feedback uses ASCII "Saved" (no Unicode glyph).
 
+### Rich formatted message copy
+- Assistant message copy now builds inline-styled HTML from the rendered markdown DOM and writes both text/html and text/plain through Electron ClipboardItem (`copyRichText` IPC), so pasting preserves headings, bold, lists, tables, code and links. Button shows "copied" briefly; plain-text fallback retained.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

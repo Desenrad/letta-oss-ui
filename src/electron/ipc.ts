@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, dialog, ipcMain } from "electron";
+import { BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain } from "electron";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -331,6 +331,24 @@ const handlers: Handlers = {
       return true;
     } catch {
       return false;
+    }
+  },
+  copyRichText: async (html: string, text: string): Promise<boolean> => {
+    try {
+      await clipboard.write([
+        new ClipboardItem({
+          "text/html": String(html),
+          "text/plain": String(text),
+        }),
+      ]);
+      return true;
+    } catch {
+      try {
+        await clipboard.writeText(String(text));
+        return false;
+      } catch {
+        return false;
+      }
     }
   },
   saveMediaData: (name: string, dataBase64: string): { ok: boolean; path?: string; error?: string } => {

@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { describeToolCallParts, firstSentence } from "../lib/format";
 import { parseAttachments } from "../lib/attachments";
 import MDContent from "../render/markdown";
@@ -6,6 +6,7 @@ import type { ChatCompactionRow, ChatRow, ChatTextRow, ChatToolRow } from "../ty
 import { ChevronRightIcon, Spinner } from "./icons";
 import { UserAttachments } from "./Attachments";
 import { useAppStore } from "../store";
+import { richMessageHtml } from "../lib/richCopy";
 import { SpeakButton } from "./SpeakButton";
 import { toolIconCategory, toolIconSrc } from "../lib/toolIcons";
 
@@ -70,6 +71,8 @@ function estimateTokens(text: string): number {
 }
 
 const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState(false);
   const leaked = parseLeakedCall(row.text);
   const activeId = useAppStore((state) => state.activeId);
   const turnStats = useAppStore((state) => {
@@ -85,7 +88,9 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
         {stamp ? (
           <div className="mb-1 text-left font-mono text-[9px] tracking-wide text-muted-light">{stamp}</div>
         ) : null}
-        <MDContent text={row.text} />
+        <div ref={contentRef}>
+          <MDContent text={row.text} />
+        </div>
       </div>
       <div className="mt-1 flex w-full items-center justify-between gap-2 pl-1 text-[10px] text-muted-light">
         {turnStats ? (
@@ -108,10 +113,36 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
           <button
             type="button"
             className="hover:text-ink-800"
-            title="Copy this answer"
-            onClick={() => void navigator.clipboard.writeText(row.text)}
+            title="Copy this answer with its formatting (rich text + plain fallback)"
+            onClick={() => {
+              void (async () => {
+                const root = contentRef.current;
+                const html = richMessageHtml(root);
+                const text = root?.innerText ?? row.text;
+                let ok = false;
+                try {
+                  ok = window.bridge?.copyRichText
+                    ? await window.bridge.copyRichText(html, text)
+                    : false;
+                } catch {
+                  ok = false;
+                }
+                if (!ok) {
+                  try {
+                    await navigator.clipboard.writeText(text);
+                    ok = true;
+                  } catch {
+                    ok = false;
+                  }
+                }
+                if (ok) {
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1400);
+                }
+              })();
+            }}
           >
-            copy
+            {copied ? "copied" : "copy"}
           </button>
         </div>
       </div>

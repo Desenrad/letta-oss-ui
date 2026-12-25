@@ -685,6 +685,7 @@ export type AppRequests = {
   writeTextFile(path: string, text: string): { ok: boolean; error?: string };
   /** Copy a dropped file next to the app's data so media survives a move or delete. */
   copyText(text: string): boolean;
+  copyRichText(html: string, text: string): Promise<boolean>;
   getStrataStatus(): { ok: boolean; running: boolean; url: string; models: string[]; error?: string };
   connectStrata(): { ok: boolean; handle?: string; model?: string; error?: string };
   switchLocalEngine(input: { engine: "llama" | "strata" }): {

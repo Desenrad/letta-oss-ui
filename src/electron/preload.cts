@@ -68,6 +68,7 @@ const METHODS = [
   "readTextFile",
   "writeTextFile",
   "copyText",
+  "copyRichText",
   "getStrataStatus",
   "connectStrata",
   "switchLocalEngine",
