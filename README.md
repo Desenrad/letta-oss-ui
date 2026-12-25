@@ -2,6 +2,9 @@
 
 # OSS-UI
 
+> Architecture map for this fork: [ARCHITECTURE.md](ARCHITECTURE.md) (processes, module map, data flows, paths, build/test, harness).
+
+
 **An open-source desktop app for Letta agents.**
 
 Point an agent at a folder, describe a task, and watch it work.

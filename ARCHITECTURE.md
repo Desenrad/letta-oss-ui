@@ -1,0 +1,272 @@
+# OSS-UI Architecture
+
+This is the modified Letta OSS-UI fork at `E:\letta-oss-ui` plus the paired phone portal
+`LettaRemote` at `C:\Users\PC\Documents\LettaRemote`. It is an Electron + React desktop client
+for Letta agents that can run against a local backend, a self-hosted server, or Letta Cloud.
+The local mobile portal is a separate Python process that runs the same local agent from a phone
+browser and mirrors turns live into the desktop app.
+
+Read this first when joining the project. Deeper references:
+
+- `docs/SELF-DEVELOPMENT.md` - env isolation, preview clone, LettaLocalHarness, promotion/rollback
+- `docs/TOOL-INVENTORY.md` - tools/toolsets, tool icon categories, lifecycle/events
+- `AGENTS.md` - commit hygiene, secret rules, detailed change-log requirement
+- `CHANGELOG.md` - user-visible changes and verification notes
+
+## 1. Process architecture
+
+```
++--------------------------- Windows desktop ---------------------------+
+|                                                                       |
+|  Vite dev server (5173, HMR for renderer)                             |
+|        ^                                                              |
+|        | http://localhost:5173                                        |
+|  +-----------------------------+      IPC / preload.cjs              |
+|  | Electron main process       |<--------------------------+          |
+|  |  main.ts                    |                           |          |
+|  |  ipc.ts  (ipcMain handlers) |                     +-----+-------+  |
+|  |  runtime.ts (SDK client)    |                     | Renderer    |  |
+|  |  portal-bridge.ts :9881     |                     | React/store |  |
+|  +------+---------------+------+                     +-------------+  |
+|         |               |                                             |
+|         | spawns        | async loopback HTTP                         |
+|         v               v                                             |
+|  Letta Code app-server   LettaRemote portal :9880 (separate Python)   |
+|  (letta.js server,       (ui.py + server.py + backend.py; tray        |
+|   ws://127.0.0.1:PORT)    supervised; phone web app + host console)   |
+|         |                         ^                                   |
+|         | local backend data      | HTTP/SSE to desktop bridge        |
+|         v                         |                                   |
+|  ~/.letta/lc-local-backend       wire/ mailbox (THE WIRE)             |
+|  (agents, conversations, memfs)                                       |
+|                                                                       |
+|  llama-server :8099 (local GGUF model, optional; Ollama as fallback)  |
++-----------------------------------------------------------------------+
+```
+
+- **Stable daily app:** `E:\letta-oss-ui`; **preview clone:** `E:\letta-preview` with isolated
+  state under `E:\letta-preview-state` (see SELF-DEVELOPMENT.md).
+- **Portal is independent:** it is supervised by the Letta tray (`LettaServer/letta_tray.py`) and
+  survives desktop app restarts. The desktop app talks to the portal through a loopback bridge
+  (`src/electron/libs/portal-bridge.ts`, default port 9881); the portal streams turns through
+  `/portal/send`, `/portal/events`, `/portal/stop` and mirrors status.
+- **App-server is a child of the desktop runtime by default** (`app-server.ts` spawns the bundled
+  `@letta-ai/letta-code` CLI with `ELECTRON_RUN_AS_NODE=1 --backend local|api server --listen ...`).
+  `OSS_UI_APP_SERVER_URL` attaches to an external server instead; `OSS_UI_APP_SERVER_PORT` fixes the
+  listen port for isolated previews.
+
+## 2. Repository map
+
+### Main process (`src/electron/`)
+
+| File | Role |
+| --- | --- |
+| `main.ts` | App boot, single-instance lock, env overrides (`OSS_UI_USER_DATA_DIR` before lock), window creation, custom `letta-media://` streaming protocol with Range + CORS, portal host popup, model restore/warmup, portal bridge lifecycle |
+| `ipc.ts` | All `ipcMain` handlers: agents, conversations, history, send/stop/approval, models, memory, notes, media/attachments, search/research, voice, Wire settings, clipboard |
+| `preload.cts` -> `dist-electron/preload.cjs` | `contextBridge` exposes `window.bridge` + `window.electronFiles`; methods listed in `types.ts::AppRequests` |
+| `types.ts` | IPC contract (`AppRequests`, `AppBridge`, `AppEvent`) and shared data types (`ChatRow`, `CookbookRow`, `AppSettings`, ...) |
+| `util.ts` | `DEV_PORT`/`DEV_URL` (`OSS_UI_VITE_PORT`), `isDev`, preload/UI paths, IPC frame validation |
+| `libs/runtime.ts` | `initRuntime`, SDK client connect/reconnect, agent/conversation operations, turn lifecycle (`sendMessage`, stream accumulator, `stopTurn`, approvals), warmup, model/agent sync, `webTools` and `notesTool` |
+| `libs/app-server.ts` | Spawns/terminates bundled Letta Code app-server and reports its `ws://` URL |
+| `libs/portal-bridge.ts` | Loopback bridge for portal: send/stop/events/tail/state/progress; note user messages in turns |
+| `libs/settings.ts` | `%APPDATA%\OSS-UI\settings.json` (secrets encrypted with Electron safeStorage) |
+| `libs/notes.ts` | Per-conversation `notes.md` + `setNotes` tool |
+| `libs/fit.ts` | GGUF/Ollama model discovery, fit/VRAM estimates, llama-server launch/restore, model capabilities |
+| `libs/cookbook.ts` | Installed model catalog rows: params/quant/VRAM/context/speed/score/usage |
+| `libs/filePreview.ts` | Safe preview metadata (image/pdf/text/audio/video/other) without reading binary as text |
+| `libs/transcript.ts` + `libs/rows.ts` (renderer) | Backend transcript -> ChatRow normalization |
+| `libs/memory.ts`, `memoryLog.ts` | Agent memory read/write/timeline/log |
+| `libs/voice.ts`, `search.ts`, `research.ts`, `providers.ts`, `hub.ts`, `deps.ts`, `control.ts`, `appearance.ts`, `browserSearch.ts` | Voice Service bridge, Brave/SearXNG search and research, provider links, Hugging Face hub/cookbook download/deps, control target, theme/zoom, browser search fallback |
+
+### Renderer (`src/ui/`)
+
+- **`store.ts`** - Zustand store. Holds settings, agents, conversations, per-chat rows (`chats`),
+  active conversation, drafts, model/cwd overrides, presets, media, notes, message stats
+  (`messageStats` persisted by message id), turn speeds, progress/preload notices, sidebar and
+  pane sizes. Event switch `handleEvent` applies `AppEvent`s (`turn.started`, `turn.rows`,
+  `turn.activity`, `turn.finished`, progress, notices, portal sync).
+- **`App.tsx`** - root layout: Sidebar (hide toggle), ChatView/MemoryView, FilePane, dialogs,
+  FileViewer, AudioToast, NoticeStack; subscribes to `window.bridge.onEvent` and bootstraps.
+- **`components/`**
+  - `ChatView.tsx` - transcript scroll, turn grouping (`turn-spline`), terminal check/X, active
+    beam refs, progress bar, composer mount, tasks panel (parses `TaskCreate`/`TaskUpdate` and
+    `UpdatePlan`), chat header/copy id/notes toggle.
+  - `Transcript.tsx` - `UserMessage`, `AssistantMessage` (timestamp top-left, stats footer),
+    `Reasoning` (rail lightbulb + token readout), `ToolCall` (icon mapping via `lib/toolIcons`),
+    `DiffLines`, markdown renderer.
+  - `Composer.tsx` - input, attachments/paste/drop/picker chips, presets dropdown,
+    TemplateMenu, context ring, ModelPicker mount, send/stop; `AudioMessage`/`AudioWaveform`
+    for inline audio.
+  - `ChatMedia.tsx` - per-chat media list with audio Play/Pause (toast) and previews.
+  - `FileViewer.tsx` - 80% blurred popup for image/video/pdf/text with edge-colour glow
+    (`lib/edgeGlow.ts`), media via `letta-media://` (`MediaView`); audio is inline only.
+  - `AudioMessage.tsx`, `AudioToast.tsx`, `AudioWaveform.tsx`, `lib/audioGraph.ts` - inline audio
+    message/toast player with real Web Audio analyser; `primeAudioPlayback` stops other audio and
+    resumes the graph inside the click gesture; uses `captureStream` when allowed, falls back to
+    MediaElementSource, with `crossOrigin="anonymous"` and CORS-enabled `letta-media` scheme.
+  - `SettingsDialog.tsx` - tabs Connection, Presets, Permissions, Voice, Wire; `WirePanel` edits
+    cloud agent/chat ids for THE WIRE.
+  - `ModelPicker.tsx` - model selector + cookbook table; rows show capability estimates, hover
+    swaps VRAM/Ctx/Speed/Score to measured stats (green when better); Scan/Serve/Dependencies tabs.
+  - `Sidebar.tsx`, `NotesPane.tsx`, `ModelPicker.tsx`, `MemoryView.tsx` + `MemoryMap*`,
+    `MemoryTimeline.tsx`, `ApprovalPanel.tsx`, `ArtifactsPanel.tsx`, `NoticeStack.tsx`,
+    `CommandPalette.tsx`, `VoiceMic.tsx`, `VoiceSettingsButton.tsx`, `SpeakButton.tsx`,
+    `SplitHandle.tsx`, `AppearanceBar.tsx`, `HardwarePanel.tsx`, `ProvidersPanel.tsx`, dialogs.
+- **`lib/`** - `attachments.ts` (parse `Attached files (saved on the host):` marker, kinds,
+  `mediaFileUrl`), `audioGraph.ts`, `clipboard.ts`, `context.ts` (context fill estimate),
+  `droppedFile.ts` (webUtils pathFor), `edgeGlow.ts`, `format.ts` (tool descriptions,
+  `describeToolCallParts`, model speeds, display helpers), `presets.ts`, `reply-style.ts`,
+  `rows.ts`, `toolIcons.ts` (icon categories + generic fallback), `tts.ts`, `memory.ts`, `chime.ts`.
+- **`index.css`** - Tailwind + theme tokens + custom CSS for spline rail/beam/icons, Glass/sidebar,
+  composer blur, audio waveform, etc.
+
+### Mobile portal (`C:\Users\PC\Documents\LettaRemote`, not in this git repo)
+
+- `server.py` - stdlib HTTP server (`:9880`), auth/pairing, host console, API routes:
+  `/chat`, `/api/chat/send` (SSE), `/api/chat/live` (live tail), `/api/chat/progress`,
+  `/api/status` (desktop/env/access badges), `/api/chat/stop`, uploads with Range, host pairing,
+  voice endpoints, Wire notifier loop (`notify.json` -> cloud conversation/webhook).
+- `ui.py` - server-rendered FUI pages + inline JS/CSS. Mobile chat: turn spline, inline audio
+  message with real analyser, progress bar top of chat, voice mode orb/meter + TTS queue and
+  code-block summary, live-tail sync, scroll follow, pair/login pages, host pairing popup.
+- `backend.py` - local backend store (`LETTA_LOCAL_BACKEND_DIR`), conversation rows, model
+  inventory, llama-server/Ollama probes, voice service calls, HTTP opener.
+- `tools/` - `progress.py` (posts `/api/progress` + desktop `/portal/progress`), `memory_sync.py`
+  (Dev Local memory tracker/bundle/copy/mark), `fix_mojibake.py`, `mojibake_guard.py`,
+  `install_memory_guards.ps1`, `web.py` (Brave/SearXNG helper).
+- `wire/` - THE WIRE mailbox between Dev Local and Dev Cloud: `mailbox.json`, `links.json`,
+  `notify.json`, `wire.py`; mod `~/.letta/mods/the-wire.mjs`.
+- `uploads/` - phone/file uploads; `assets/`; `portal_config.json` (never commit).
+
+## 3. Key data flows
+
+### Boot and model selection
+1. `main.ts` applies `OSS_UI_USER_DATA_DIR` if set, then acquires single-instance lock.
+2. `runtime.initRuntime` creates a `LettaAgentClient` (local app-server or configured server),
+   then `main` restores the last model via `fit.ts` (llama-server on `OSS_UI_LLAMA_PORTS`,
+   default 8099) and warms the prompt cache. `model.preloading` events drive the desktop notice and
+   "Booting up model..." activity.
+3. Renderer `bootstrap()` loads settings/connection/notes pins, then `refreshAgents()` loads
+   agents/settings, refreshes models and aligns a stale local agent model to `settings.lastModel`.
+4. `setModel()` stores the override for the active chat/new chat (`NEW_CHAT` key), remembers
+   `lastModel` in settings and syncs the local agent default model.
+
+### A normal turn
+1. `Composer.submit` builds text (+ `<harness-preset>` for search/presets, + attachment marker),
+   calls store `send()`.
+2. `send()` inserts an optimistic user row, calls `window.bridge.sendMessage` ->
+   `runtime.sendMessage` -> SDK `session.send` and `session.stream()`.
+3. Runtime accumulates streamed messages into `TranscriptRow`s, emits `turn.rows`,
+   `turn.activity`; renderer upserts rows.
+4. `turn.finished` records duration/tokens under `messageStats` (keyed by conversation + stable
+   message id), clears running state and the beam; terminal check (or X when cancelled/error).
+5. Desktop history is re-read through `loadHistory`; backend transcript rows are normalized by
+   `libs/transcript.ts` and rendered by `Transcript.tsx`. Desktop and portal read the same local
+   backend conversations.
+
+### Tool rows, spline, stats, tasks
+- Each assistant turn is rendered as `.turn-spline` with rail X from `--spline-x`; icons are
+  centered on the rail using `calc()` from `--spline-x` and `--spline-pad` (never hand offsets).
+- `ToolCall` uses `lib/toolIcons.ts::toolIconSrc` for the icon; `describeToolCallParts` picks
+  label/target (Bash uses input.description, shell actions are parsed per statement so
+  multi-statement write+cleanup is not labelled Delete).
+- `UpdatePlan` / `TaskCreate` / `TaskUpdate` feed the tasks panel; `TaskUpdate status=deleted`
+  removes a task.
+- Stats: per-message duration/tokens persisted in `messageStats` (`localStorage`), one terminal
+  marker per turn (check or X on cancel/error).
+
+### Notes, attachments, media
+- Notes: `libs/notes.ts` reads/writes `notes.md` inside the backend conversation dir or fallback
+  `%APPDATA%\OSS-UI\notes\`; injected into each turn (`withNotes`); `setNotes` external tool lets
+  the agent rewrite them; `NotesPane` polls while open.
+- Desktop attachments: Composer paste/drop/picker imports files into `%APPDATA%\OSS-UI\media`
+  (`importMedia` / `saveMediaData`), shows pending chips, appends the standard
+  `Attached files (saved on the host):` block on send, and adds them to per-chat Chat Media.
+- Media streaming: `letta-media://file/?path=...` serves local files with Range and CORS headers;
+  required for audio/video seeking and Web Audio/captureStream. Audio is inline (`AudioMessage`) or
+  the middle-right `AudioToast`; never a full-screen audio viewer.
+- FileViewer is an 80% popup for images/videos/PDFs/text with `sampleEdgeGlow` averaging edge
+  pixels for the ambient glow.
+
+### Portal sync
+- Portal sends voice/text turns to desktop bridge `/portal/send`; desktop runtime runs the turn and
+  republishes events through `/portal/events`; portal converts them to SSE for the phone and
+  republishes turn state to `/api/chat/live` for other viewers.
+- Portal status (`/api/status`) reports desktop up/env synced/access; mobile polls it every 3 s.
+- Progress endpoints: `/api/progress` (portal) and `/portal/progress` (desktop), fed by scripts
+  (`tools/progress.py`, transcribe-local.py). Desktop shows `Waiting for ...` bar; mobile shows it
+  at top of chat.
+
+### Voice mode
+- Voice pages use MediaRecorder + `/api/voice/transcribe` (local Whisper) and `/api/voice/speak`
+  (TTS). `voice_task_kind`/`voice_dynamic_callout` decide task vs chat and speak a short wait
+  line before tools; the mobile stall watchdog speaks periodic wait updates. TTS reads final
+  assistant text and summarized prose from fenced blocks (`codeBlockSummary`), skipping code.
+  Tool callouts are not spoken (avoids reading shell commands).
+
+## 4. State, paths, environment
+
+| What | Path / env |
+| --- | --- |
+| App userData | `%APPDATA%\OSS-UI` (override: `OSS_UI_USER_DATA_DIR`, set before single-instance lock) |
+| Settings | `%APPDATA%\OSS-UI\settings.json` (API keys/tokens encrypted via safeStorage) |
+| Pinned chats | `%APPDATA%\OSS-UI\pinned-chats.json` (portal reads same file / `LETTA_REMOTE_PINS`) |
+| Chat media/attachments | `%APPDATA%\OSS-UI\media\` |
+| Notes fallback | `%APPDATA%\OSS-UI\notes\`; primary inside backend conversation dir |
+| Local backend | `~/.letta/lc-local-backend` (override `LETTA_LOCAL_BACKEND_DIR` for preview) |
+| Portal data | `LettaRemote\uploads`, `portal_config.json`, `wire\`, `devices.json` |
+| Desktop bridge | `OSS_UI_PORTAL_BRIDGE_PORT` (default 9881) |
+| Portal URL | `OSS_UI_PORTAL_URL` (default `http://127.0.0.1:9880`) |
+| Models | `OSS_UI_LLAMA_PORTS` (default `8099,8080`), `OSS_UI_LLAMA_SERVER`, llama.cpp/Ollama |
+| Dev UI | Vite `5173` (`OSS_UI_VITE_PORT`), Electron CDP `OSS_UI_DEBUG_PORT` (9333) |
+| Wire target | Settings > Wire edits `wire\links.json` + `wire\notify.json` |
+
+## 5. Build, dev, test
+
+```powershell
+cd E:\letta-oss-ui
+bun install
+bun run dev          # Vite + transpile electron + electron (renderer HMR; main changes need restart)
+bun run typecheck    # tsc renderer + electron + tests
+bun run lint
+bun run test         # vitest run (16+ files, 150+ tests)
+bun run check        # typecheck + lint + test
+bun run build        # renderer production build
+bun run dist:win     # electron-builder Windows package
+```
+
+- Only renderer files hot-reload; after changing `src/electron/**`, restart Electron.
+- Tests live in `tests/electron` (store/transcript/notes/settings/providers/resolve/query) and
+  `tests/ui` (context, format, memory, memoryLayout, presets, rows, store, toolIcons, tts).
+- Commit rule: `AGENTS.md` + `CHANGELOG.md`; run `python .githooks/check_staged.py` when unsure.
+
+## 6. Harness / preview / promotion (outside repo)
+
+`C:\Users\PC\Documents\LettaLocalHarness`:
+- `launch-preview.bat` / `launch-preview.ps1` - starts isolated preview clone on CDP 9433,
+  Vite 5273, external backend 9891, own userData/backend; reuses stable llama 8099.
+- `stop-preview.bat` / `stop-preview.ps1` - stops preview by ports/handshake/preview path only.
+- `smoke-test-preview.bat` - launches preview if needed and checks CDP/connection/isolation/test
+  agent (`Preview Test Agent`) in preview backend.
+- `promote-preview.bat` - tests/commits/pushes, stops stable, backs up stable + app data, swaps
+  preview into `E:\letta-oss-ui`, creates fresh `E:\letta-preview`, relaunches stable.
+- `rollback-preview.bat` - restores latest `backups\stable-*`, keeps app data.
+- `memory-sync.bat` - local memory tracker (`memory_sync.py status/bundle/show/copy/mark`).
+- `install-memory-guards.bat` - reinstalls mojibake pre-commit guards into memory repos.
+
+## 7. Known limitations / gotchas
+
+- `LETTA_LOCAL_BACKEND_DIR` should be set for previews; fresh preview backend starts with no agent
+  until `smoke-test-preview.ps1` creates `Preview Test Agent`.
+- Local Qwen4 runs partially on CPU/16 GB; Main context can be ~130k tokens so prefill can take
+  minutes on cache misses; keep prompt prefixes stable and avoid unnecessary background requests
+  that evict the llama-server slot.
+- Agent model settings (`context_window_limit`/`max_tokens`) must match the llama-server context
+  (currently 262144); mismatch caused `max_tokens_exceeded` mid-answer on Dec 24.
+- Portal does not own desktop state: if desktop is closed, `oss-ui-DOWN` shows in mobile status;
+  turns can still fail over to CLI where supported.
+- Audio needs CORS/crossOrigin for `letta-media://`; do not remove `corsEnabled` or the range
+  headers without re-testing playback and waveform data.
+- Memory repos have UTF-8 mojibake pre-commit guards; do not edit memory with PowerShell default
+  encoding (`Get-Content`/`Add-Content`); use UTF-8 paths or `memory_save` on local.
+- `skills/` in memory repos are folders (`skills/<name>/SKILL.md`), enforced by memory hook.

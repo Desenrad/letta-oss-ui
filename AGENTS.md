@@ -1,5 +1,7 @@
 ﻿# AGENTS.md
 
+Read [ARCHITECTURE.md](ARCHITECTURE.md) first for the fork's process/module map and data flows.
+
 ## Commit hygiene (non-negotiable)
 
 This repository is a **public fork** that Miro plans to share with the Letta community.

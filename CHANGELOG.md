@@ -48,6 +48,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Harness: added .bat wrappers/menu, smoke-test-preview.ps1 + smoke-preview.mjs (CDP/connection/isolation/disposable Preview Test Agent), and created a Preview Test Agent in the preview backend only. Smoke test passed; stop-preview port-based and stable-safe.
 - Portal voice callout (outside repo): explicit memory/welding wait acknowledgement and multi-minute spoken stall updates.
 
+### ARCHITECTURE.md
+- Added top-level ARCHITECTURE.md covering process architecture, repository/module map, renderer components/libs, portal/mobile modules, turn/tool/spline data flows, attachments/media/audio, portal sync, voice mode, state paths/env, build/test, harness/preview/promotion, and known gotchas. Linked from README.md and AGENTS.md.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
