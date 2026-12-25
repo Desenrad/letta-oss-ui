@@ -43,6 +43,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Verified fresh side-by-side preview launch: external backend 9891, Vite 5273, CDP 9433, own userData E:\letta-preview-state\oss-ui; stable 9333/5173/9880/9881/8099 stayed up; stop-preview cleaned only preview.
 - Promote/rollback scripts syntax-checked; not executed. Portal backend.py respects LETTA_LOCAL_BACKEND_DIR (outside repo).
 
+### Voice code-block summaries + harness .bat/smoke test
+- Voice mode: prompt now forbids putting the main spoken answer/key data only in code blocks; mobile TTS extracts prose/data summaries from fenced blocks ("Summary from the block: ...") and falls back to the chat note for code-only blocks. Verified summary heuristic on markdown/text/code samples; JS syntax checked.
+- Harness: added .bat wrappers/menu, smoke-test-preview.ps1 + smoke-preview.mjs (CDP/connection/isolation/disposable Preview Test Agent), and created a Preview Test Agent in the preview backend only. Smoke test passed; stop-preview port-based and stable-safe.
+- Portal voice callout (outside repo): explicit memory/welding wait acknowledgement and multi-minute spoken stall updates.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

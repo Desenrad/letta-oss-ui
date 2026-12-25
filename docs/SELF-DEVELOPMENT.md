@@ -66,3 +66,16 @@ See memory notes `letta-self-development-plan-draft.md` for the complete plan.
 Verified Dec 25: fresh side-by-side launch worked (stable on 9333/5173/9880/9881/8099, preview on
 9433/5273/9891 with preview userData and no agent yet because preview backend is fresh); stop-preview
 left stable untouched. Promote/rollback scripts syntax-checked; actual promotion awaits user approval.
+
+## Harness wrappers, smoke test and preview test agent
+- Double-click `.bat` wrappers in `C:\Users\PC\Documents\LettaLocalHarness`:
+  `menu.bat`, `launch-preview.bat`, `stop-preview.bat`, `smoke-test-preview.bat`,
+  `promote-preview.bat`, `rollback-preview.bat` (they invoke PowerShell with
+  `-ExecutionPolicy Bypass`, so no .ps1 double-click/execution-policy issue).
+- `smoke-test-preview.ps1` + `smoke-preview.mjs`: CDP integration smoke test; verifies preview page,
+  connection ready on external backend 9891, isolated userData/backend dirs, stable settings not
+  pointing at preview, and a disposable `Preview Test Agent` (created if missing in preview backend).
+- Preview backend now has its own isolated `Preview Test Agent` (`E:\letta-preview-state\backend`)
+  so launch-preview opens with a working test agent without touching stable Dev memory/conversations.
+- `stop-preview.ps1` stops preview by dedicated ports (9433/5273/9981/9891), handshake PID and
+  preview-path processes excluding stable path; verified stable stays intact.
