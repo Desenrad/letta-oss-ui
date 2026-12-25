@@ -394,20 +394,31 @@ async function connect(): Promise<LettaAgentClient> {
       detail = config.serverUrl;
     } else {
       const cloud = config.backend === "cloud";
-      owned = await startAppServer({
-        harnessBackend: cloud ? "api" : "local",
-        env: cloud
-          ? {
-              ...(config.apiKey ? { LETTA_API_KEY: config.apiKey } : {}),
-              ...(config.apiBaseUrl ? { LETTA_BASE_URL: config.apiBaseUrl } : {}),
-            }
-          : {},
-      });
-      next = new LettaAgentClient({
-        backend: "local",
-        appServer: { url: owned.url, harnessBackend: cloud ? "api" : "local" },
-      });
-      detail = cloud ? "Letta Cloud" : "This computer";
+      const externalUrl = String(process.env.OSS_UI_APP_SERVER_URL || "").trim();
+      if (!cloud && externalUrl) {
+        // Decoupled backend: connect to a server started outside this app (the
+        // self-development / preview workflow). Never own or terminate it.
+        next = new LettaAgentClient({
+          backend: "local",
+          appServer: { url: externalUrl, harnessBackend: "local" },
+        });
+        detail = externalUrl;
+      } else {
+        owned = await startAppServer({
+          harnessBackend: cloud ? "api" : "local",
+          env: cloud
+            ? {
+                ...(config.apiKey ? { LETTA_API_KEY: config.apiKey } : {}),
+                ...(config.apiBaseUrl ? { LETTA_BASE_URL: config.apiBaseUrl } : {}),
+              }
+            : {},
+        });
+        next = new LettaAgentClient({
+          backend: "local",
+          appServer: { url: owned.url, harnessBackend: cloud ? "api" : "local" },
+        });
+        detail = cloud ? "Letta Cloud" : "This computer";
+      }
     }
 
     // A cheap request that proves the server is reachable and authenticated.

@@ -31,6 +31,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Tool icon inventory + generic fallback
 - Added shared `src/ui/lib/toolIcons.ts` mapping built-in, toolset, mod and MCP tools to the 11 custom icons plus category heuristics; unknown tools now use `public/tool-icons/generic.svg` instead of a bare dot. Desktop ToolCall always renders the mapped icon with `data-tool-icon`. Added `tests/ui/toolIcons.test.ts` and `docs/TOOL-INVENTORY.md` covering tools, toolsets, mods, lifecycle/events and gaps.
 
+### Self-development env hooks
+- Added `OSS_UI_USER_DATA_DIR` override in main before `requestSingleInstanceLock` (mkdir + app.setPath) so preview/dev instances get isolated lock/settings/notes/media/pins.
+- Added external backend attach via `OSS_UI_APP_SERVER_URL` (runtime never owns/terminates external server) and fixed-port spawn via `OSS_UI_APP_SERVER_PORT` in app-server.
+- Added docs/SELF-DEVELOPMENT.md with verified architecture, env contract, two-clone preview->stable workflow, port plan and next stages.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

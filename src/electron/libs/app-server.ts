@@ -54,7 +54,16 @@ export function startAppServer(options: AppServerOptions): Promise<AppServerHand
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      [findCli(), "--backend", options.harnessBackend, "server", "--listen", "ws://127.0.0.1:0"],
+      [
+        findCli(),
+        "--backend",
+        options.harnessBackend,
+        "server",
+        "--listen",
+        /^\d+$/.test(String(process.env.OSS_UI_APP_SERVER_PORT || "").trim())
+          ? `ws://127.0.0.1:${String(process.env.OSS_UI_APP_SERVER_PORT).trim()}`
+          : "ws://127.0.0.1:0",
+      ],
       {
         stdio: ["ignore", "pipe", "pipe"],
         env: { ...process.env, ...options.env, ELECTRON_RUN_AS_NODE: "1" },

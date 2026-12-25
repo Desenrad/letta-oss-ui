@@ -10,7 +10,7 @@ import {
 } from "electron";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { broadcast, registerIpc } from "./ipc.js";
@@ -24,6 +24,19 @@ import type { AppEvent } from "./types.js";
 import { DEV_URL, getIconPath, getPreloadPath, getUIPath, isAppUrl, isDev } from "./util.js";
 
 const isMac = process.platform === "darwin";
+
+// Environment isolation for preview/dev instances. This must run before the
+// single-instance lock so each environment has its own lock, settings, notes,
+// media and pinned chats instead of colliding with the stable app.
+const userDataOverride = String(process.env.OSS_UI_USER_DATA_DIR || "").trim();
+if (userDataOverride) {
+  try {
+    mkdirSync(userDataOverride, { recursive: true });
+    app.setPath("userData", userDataOverride);
+  } catch (error) {
+    console.error(`Could not set OSS_UI_USER_DATA_DIR: ${String(error)}`);
+  }
+}
 
 // Audio/video attachments are streamed to the renderer through this scheme so
 // the app never has to base64 a 25 MB+ recording into the UI thread.
