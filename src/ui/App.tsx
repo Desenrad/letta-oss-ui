@@ -32,6 +32,7 @@ export default function App() {
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   // Keyed by agent so switching agents starts the memory view fresh.
   const agentId = useAppStore((state) => state.agentId);
+  const buildLabel = window.bridge?.buildLabel || "";
   useNoticeChime();
 
   useEffect(() => {
