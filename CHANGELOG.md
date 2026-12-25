@@ -77,6 +77,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Footer tok/s average now uses per-model/engine measured averages (modelSpeeds), normalized across llama.cpp/llama-cpp/openai-compatible prefixes, instead of all-time chat average (which kept showing ~16 from llama after switching to Strata).
 - Tests: notes section/guard/backup tests added (9 pass).
 
+### Architecture guard + onboarding/turnover docs
+- Added .githooks/check_architecture.py + pre-commit integration: auto-syncs/stages ARCHITECTURE.md module index on source module changes, blocks code commits unless ARCHITECTURE.md is staged, validates required sections. Added bun run arch:sync / arch:check.
+- Added docs/HANDOFF.md turnover file (current state/in-flight work/open tasks); linked from README/AGENTS and ARCHITECTURE; updated cloud developing-oss-ui skill with Start Here onboarding and architecture guard.
+- Tested hook in temp repo: code-only change blocked; new module auto-synced/staged; clean check passes.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -3,6 +3,7 @@
 # OSS-UI
 
 > Architecture map for this fork: [ARCHITECTURE.md](ARCHITECTURE.md) (processes, module map, data flows, paths, build/test, harness).
+> Current working state / turnover: [docs/HANDOFF.md](docs/HANDOFF.md).
 
 
 **An open-source desktop app for Letta agents.**

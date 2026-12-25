@@ -1,6 +1,6 @@
 ﻿# AGENTS.md
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) first for the fork's process/module map and data flows.
+Read [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/HANDOFF.md](docs/HANDOFF.md) first for the fork's process/module map, data flows, and current working state. Architecture guard: code commits require ARCHITECTURE.md staged; run `bun run arch:sync` to refresh the module index.
 
 ## Commit hygiene (non-negotiable)
 
