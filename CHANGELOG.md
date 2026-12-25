@@ -55,6 +55,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Mid-turn send: Composer no longer blocks sending while a turn is running; when the active chat is busy, the store adds the optimistic user bubble and calls runtime.sendMessage immediately. Runtime queues the text through the active Letta SDK session (`session.send`) instead of rejecting with "still working"; stream loop ignores `queue_update` control events. Stop+Send remains available via the Stop button. Updated store test for mid-turn sends.
 - Notes: NotesPane now has Preview/Edit toggle; Preview renders Markdown via the shared MDContent renderer with Obsidian-style `[[wiki links]]` and `> [!note]` callouts (`lib/notesFormat.ts`), plus a test. setNotes tool description now asks for structured Markdown; reply style adds explicit long-report formatting guidance (executive summary, headings, tables, checklists, blockquote warnings).
 
+### Chat notes definition + deep-research notepad separation
+- Clarified chat notes everywhere as short live working notes for the conversation (current objective, recent work/progress, next steps, open questions) - not a research report or durable memory.
+- Notes tool description, agent-injected chat-notes prompt, NotesPane header/placeholder updated; deep-research notepads remain memory files (reference/research/<topic>.md) per deep-research skill.
+- Notes pane remains Obsidian-style formatted Markdown preview/edit.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

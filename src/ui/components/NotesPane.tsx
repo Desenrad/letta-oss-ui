@@ -55,8 +55,8 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
         <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
           <PinIcon className="h-3.5 w-3.5 text-accent" />
           <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Notes</span>
-          <span className="min-w-0 flex-1 truncate text-[10px] text-muted-light" title="Sent with every turn in this chat">
-            sent with every turn
+          <span className="min-w-0 flex-1 truncate text-[10px] text-muted-light" title="Live working notes: current objective, recent work/progress, next steps. Sent with every turn.">
+            recent work + objectives
           </span>
           <div className="flex items-center rounded-md border border-border bg-surface-secondary p-0.5 text-[10px]">
             <button
@@ -101,7 +101,7 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
           <textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder={"Scratch space for this chat.\nKept per conversation and sent to the agent every turn:\nheadings, bullets, checklists, tables, findings, decisions, todos."}
+            placeholder={"Live working notes for this chat.\nObjective, recent progress, next steps and open questions.\nShort Markdown; research notepads and durable facts belong in memory files."}
             spellCheck={false}
             className="min-h-0 flex-1 resize-none bg-transparent px-3 py-2 font-mono text-[12px] leading-5 text-ink-800 outline-none placeholder:text-muted-light"
           />

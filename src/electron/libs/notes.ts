@@ -82,7 +82,7 @@ export function notesTool(conversationId: string) {
     label: "Chat notes",
     name: "setNotes",
     description:
-      "Read or rewrite the notes kept for this chat. The notes ride along with every turn, so keep them short: what a long task established, what is still open, what not to re-derive. Write structured Markdown for the notes pane: short `##` headings, bullets, checklists, tables for comparisons, **bold** key terms, and Obsidian-style `[[path]]` links or `> [!note]` callouts where useful; avoid a wall of plain text. An empty string clears them.",
+      "Read or rewrite the chat notes kept for this conversation. These are the live working notes shown in the notes pane: current objective, recent work/progress, next steps, and open questions for what is happening in this chat right now. Keep them short (roughly under 2 KB) and structured Markdown (headings, bullets, checklists). Do NOT use chat notes as a research notepad or durable memory: deep-research notepads belong in memory files (e.g. reference/research/<topic>.md) and lasting facts in memory. An empty string clears them.",
     parameters: {
       type: "object",
       properties: {

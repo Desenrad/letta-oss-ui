@@ -178,7 +178,11 @@ Read this first when joining the project. Deeper references:
 ### Notes, attachments, media
 - Notes: `libs/notes.ts` reads/writes `notes.md` inside the backend conversation dir or fallback
   `%APPDATA%\OSS-UI\notes\`; injected into each turn (`withNotes`); `setNotes` external tool lets
-  the agent rewrite them; `NotesPane` polls while open.
+  the agent rewrite them; `NotesPane` polls while open and has Preview/Edit with Markdown +
+  Obsidian-style `[[wiki links]]`/callouts. Definition: chat notes are short live working
+  notes for the conversation - current objective, recent work/progress, next steps and open
+  questions. They are NOT a research notepad or durable memory; deep-research notepads belong
+  in memory files (`reference/research/<topic>.md`) and lasting facts in memory.
 - Desktop attachments: Composer paste/drop/picker imports files into `%APPDATA%\OSS-UI\media`
   (`importMedia` / `saveMediaData`), shows pending chips, appends the standard
   `Attached files (saved on the host):` block on send, and adds them to per-chat Chat Media.

@@ -909,7 +909,9 @@ async function nameConversation(conversationId: string, modelHandle?: string): P
 function withNotes(conversationId: string, text: string): string {
   const notes = getNotes(conversationId).trim();
   if (!notes) return text;
-  return `${text}\n\n<chat-notes>\nThis chat's notes file: a small scratchpad for this conversation, kept on disk and re-sent with every turn, written by the user and by you. It is this chat's own little memory, and it survives context compaction, so it is where you keep what a long task established: decisions, paths, names, what was tried, what is still open. Reuse it instead of re-deriving what it covers, and update it with the setNotes tool when something worth keeping is discovered or a step is finished.\n\n${notes}\n</chat-notes>`;
+  return `${text}\n\n<chat-notes>
+Live working notes for this conversation, kept on disk and re-sent with every turn, written by the user or you. Use them only for short-lived status: the current objective, recent work/progress, next steps and open questions. Keep them short. This is not a research notepad or durable memory: put research notepads and lasting findings in memory files (for example reference/research/<topic>.md), and use the notes pane for what is happening in this chat right now.
+</chat-notes>`;
 }
 
 /**
