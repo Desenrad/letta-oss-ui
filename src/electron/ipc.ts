@@ -203,6 +203,32 @@ const handlers: Handlers = {
   },
   // Media is copied into the app's data directory: a file on a network share or
   // in a temp folder would leave a dead entry in the list once it moved.
+  getStrataStatus: async (): Promise<{ ok: boolean; running: boolean; url: string; models: string[]; error?: string }> => {
+    const url = "http://127.0.0.1:8091";
+    try {
+      const response = await fetch(`${url}/v1/models`, { signal: AbortSignal.timeout(2500) });
+      if (!response.ok) return { ok: false, running: false, url, models: [], error: `HTTP ${response.status}` };
+      const body = (await response.json()) as { data?: Array<{ id?: string }> };
+      const models = (body.data ?? []).map((entry) => String(entry.id ?? "")).filter(Boolean);
+      return { ok: true, running: true, url, models };
+    } catch (error) {
+      return { ok: false, running: false, url, models: [], error: describeError(error) };
+    }
+  },
+  connectStrata: async (): Promise<{ ok: boolean; handle?: string; model?: string; error?: string }> => {
+    const baseUrl = "http://127.0.0.1:8091/v1";
+    try {
+      const response = await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(2500) });
+      if (!response.ok) return { ok: false, error: `Strata is not answering at ${baseUrl} (HTTP ${response.status})` };
+      const body = (await response.json()) as { data?: Array<{ id?: string }> };
+      const model = (body.data ?? []).map((entry) => String(entry.id ?? "")).filter(Boolean)[0];
+      if (!model) return { ok: false, error: "Strata is running but returned no model id" };
+      await connectProvider({ providerId: "openai-compatible", fields: { baseUrl } });
+      return { ok: true, model, handle: `openai-compatible/${model}` };
+    } catch (error) {
+      return { ok: false, error: describeError(error) };
+    }
+  },
   getWireSettings: (): { ok: boolean; agentId: string; conversationId: string; url: string; error?: string } => {
     const wireDir = process.env.LETTA_WIRE_DIR || "C:\\Users\\PC\\Documents\\LettaRemote\\wire";
     try {

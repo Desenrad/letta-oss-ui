@@ -60,6 +60,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Notes tool description, agent-injected chat-notes prompt, NotesPane header/placeholder updated; deep-research notepads remain memory files (reference/research/<topic>.md) per deep-research skill.
 - Notes pane remains Obsidian-style formatted Markdown preview/edit.
 
+### Local engine toggle + llama prompt-cache flags + Strata probe
+- llama-server launch now adds `--cache-reuse 256 --cache-disk %USERPROFILE%\.lmstudio\llama-cache --cache-disk-max-size 20480` for KV-shift prefix reuse and persistent prompt cache across restarts/eviction.
+- Added IPC getStrataStatus/connectStrata probing Strata on :8091 (`/v1/models`) and connecting the openai-compatible provider; verified end-to-end with Strata Qwen4 smoke turn (`openai-compatible/qwen4-35b-a3b-gsq-rco-iq3_xxs` replied STRATA_OK in ~6s).
+- ModelPicker Scan/Download now has an Engine toggle (llama.cpp :8099 vs Strata :8091) with live Strata status, plus an inferred `STRATA-LIKELY` cookbook filter (Qwen4 family; no official manifest).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

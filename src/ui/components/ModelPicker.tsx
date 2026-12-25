@@ -85,6 +85,7 @@ function measuredSpeedFor(
 
 export function ModelPicker({
   value,
+  models,
   onChange,
   className,
 }: {
@@ -116,6 +117,18 @@ export function ModelPicker({
   const [mostUsed, setMostUsed] = useState(true);
   const [modelSpeeds, setModelSpeeds] = useState(readModelSpeeds);
   const [hoveredRow, setHoveredRow] = useState<string | null>(null);
+  const [strataOnly, setStrataOnly] = useState(false);
+  const [strataStatus, setStrataStatus] = useState<{ running: boolean; models: string[] } | null>(null);
+  const [strataMessage, setStrataMessage] = useState("");
+  const [strataBusy, setStrataBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    window.bridge.getStrataStatus().then((status) => {
+      if (live) setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [open]);
   const [hub, setHub] = useState<HubSearchReport | null>(null);
   const [hubBusy, setHubBusy] = useState(false);
   const [hubError, setHubError] = useState("");
@@ -277,7 +290,8 @@ export function ModelPicker({
           (!need.tools || row.capabilities.includes("tools")) &&
           (!need.vision || row.capabilities.includes("vision")) &&
           (!need.thinking || row.capabilities.includes("thinking")),
-      );
+      )
+      .filter((row) => !strataOnly || /qwen4|qwen-4/i.test(row.name));
     if (mostUsed) {
       const used = filtered.filter((row) => (row.usage ?? 0) > 0);
       if (used.length > 0) filtered = used;
@@ -317,7 +331,7 @@ export function ModelPicker({
       const order = av < bv ? -1 : av > bv ? 1 : (b.paramsB ?? 0) - (a.paramsB ?? 0);
       return sort.asc ? order : -order;
     });
-  }, [report, query, device, sort, need, mostUsed]);
+  }, [report, query, device, sort, need, mostUsed, strataOnly]);
 
   const head = (key: SortKey, label: string, title?: string) => (
     <button
@@ -737,6 +751,62 @@ export function ModelPicker({
                 Scans this machine for what your models actually need. Fit and speed are estimates;
                 rescan after changing GPUs.
               </p>
+              <div className="mt-3 rounded-lg border border-border bg-surface-secondary px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Engine</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const llama = models.find((model) => model.handle.startsWith("llama.cpp/"));
+                      if (!llama) {
+                        setStrataMessage("No llama.cpp model is listed yet. Unload Strata and load a llama model first.");
+                        return;
+                      }
+                      choose(llama.handle);
+                      setOpen(false);
+                    }}
+                    className={`chip ${value?.startsWith("llama.cpp/") || value?.startsWith("llama-cpp/") ? "bg-accent text-brand-content" : ""}`}
+                    title="Use the llama.cpp server on port 8099 (with cache-reuse/cache-disk flags)"
+                  >
+                    llama.cpp
+                  </button>
+                  <button
+                    type="button"
+                    disabled={strataBusy}
+                    onClick={async () => {
+                      setStrataBusy(true);
+                      setStrataMessage("");
+                      try {
+                        const result = await window.bridge.connectStrata();
+                        if (result.ok && result.handle) {
+                          choose(result.handle);
+                          setOpen(false);
+                        } else {
+                          setStrataMessage(result.error ?? "Strata is not running on :8091.");
+                        }
+                      } catch (error) {
+                        setStrataMessage(error instanceof Error ? error.message : String(error));
+                      } finally {
+                        setStrataBusy(false);
+                      }
+                    }}
+                    className={`chip ${value?.startsWith("openai-compatible/") ? "bg-accent text-brand-content" : ""}`}
+                    title="Use the Strata engine/OpenAI-compatible endpoint on port 8091"
+                  >
+                    {strataBusy ? "connecting..." : "Strata :8091"}
+                  </button>
+                  <span className="text-[10px] text-muted">
+                    {strataStatus?.running
+                      ? `ready - ${strataStatus.models[0] ?? "model"}`
+                      : "not running (launch Strata first)"}
+                  </span>
+                </div>
+                <p className="mt-1 text-[10px] text-muted-light">
+                  Both engines use the same GPU; stop one before launching the other. Strata:
+                  strata launch --preset &quot;Qwen4-GSQ-IQ3_XXS-128K&quot; --port 8091 --access local --no-api-key --vision off --no-tui
+                </p>
+                {strataMessage ? <p className="mt-1 text-[10px] text-error">{strataMessage}</p> : null}
+              </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <input
@@ -794,6 +864,14 @@ export function ModelPicker({
                     {capability}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  title="Inferred Strata compatibility: Qwen4-family models known to have a Strata pack on this machine. No official manifest exists yet."
+                  onClick={() => setStrataOnly((current) => !current)}
+                  className={`chip uppercase ${strataOnly ? "bg-accent text-brand-content" : ""}`}
+                >
+                  STRATA-LIKELY
+                </button>
               </div>
 
               <div className="mt-2 flex items-center gap-2">

@@ -68,6 +68,8 @@ const METHODS = [
   "readTextFile",
   "writeTextFile",
   "copyText",
+  "getStrataStatus",
+  "connectStrata",
   "getWireSettings",
   "saveWireSettings",
   "saveMediaData",

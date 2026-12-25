@@ -171,6 +171,8 @@ function createBridge() {
     readTextFile: vi.fn(() => ({ ok: true, text: "" })),
     writeTextFile: vi.fn(() => ({ ok: true })),
     copyText: vi.fn(() => true),
+    getStrataStatus: vi.fn(async () => ({ ok: true, running: false, url: "http://127.0.0.1:8091", models: [] })),
+    connectStrata: vi.fn(async () => ({ ok: false, error: "not running" })),
     getWireSettings: vi.fn(() => ({ ok: true, agentId: "agent-test", conversationId: "conv-test", url: "" })),
     saveWireSettings: vi.fn((input: { agentId: string; conversationId: string }) => ({
       ok: true,

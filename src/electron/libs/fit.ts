@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
-import { tmpdir, totalmem } from "node:os";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
+import { homedir, tmpdir, totalmem } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { getSettings } from "./settings.js";
 import type {
@@ -644,6 +644,13 @@ function findMmproj(modelPath: string): string | null {
  * outlives this call on purpose: it keeps serving until unloaded, so it is
  * detached and never waited on here.
  */
+/** Directory for llama-server's persistent prompt cache. */
+function llamaCacheDir(): string {
+  const dir = join(homedir(), ".lmstudio", "llama-cache");
+  try { mkdirSync(dir, { recursive: true }); } catch { /* server reports a bad dir */ }
+  return dir;
+}
+
 export async function loadModel(
   handle: string,
   contextWindow: number | null = null,
@@ -713,6 +720,9 @@ export async function loadModel(
     "--port", String(port),
     "--parallel", "1",
     ...(window ? ["-c", String(window)] : []),
+    // Prompt-cache reuse: KV-shift prefix reuse across turns and a persistent
+    // disk cache so restarts / cache evictions do not force a full 100k+ prefill.
+    "--cache-reuse", "256", "--cache-disk", llamaCacheDir(), "--cache-disk-max-size", "20480",
   ];
   // Dory2 normally caches attention KV per loop (4x). Above 128k context that
   // overflows a 16 GB card; share the last-loop KV so 256k fits.
