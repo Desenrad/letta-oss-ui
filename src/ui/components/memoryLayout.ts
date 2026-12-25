@@ -26,6 +26,8 @@ export type LaidOutNode = {
   label: string;
   /** One level down: "system", "reference/projects", ... */
   folder: string;
+  /** Dynamic map bucket this file belongs to (used by layout editing). */
+  bucket?: string;
   /** In an index or referenced by something: not an outer-shell dot. */
   relevant: boolean;
   position: Vec3;
@@ -409,6 +411,7 @@ export function layoutMemory(
         path: file.path,
         label: labelOf(file.path),
         folder: folderOf(file.path),
+        bucket: key,
         relevant: true,
         position: {
           x: center.x + offset.x,
@@ -428,10 +431,20 @@ export function layoutMemory(
       if (relevant.has(file.path)) continue;
       orphans.push(file);
       // Placeholder until the outer-shell pass below; keep them connected to their hub.
+      let nearestBucket = folder || "system";
+      let nearestDist = Infinity;
+      for (const [bucketKey, center] of bucketCenter) {
+        const d = Math.hypot(hub.x - center.x, hub.z - center.z);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestBucket = bucketKey;
+        }
+      }
       pushNode({
         path: file.path,
         label: labelOf(file.path),
         folder: folderOf(file.path),
+        bucket: nearestBucket,
         relevant: false,
         position: { x: hub.x, y: hub.y, z: hub.z },
         weight: weightOf(file),

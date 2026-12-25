@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "../store";
-import { MemoryMap3D } from "./MemoryMap3D";
+import { DEFAULT_MAP_APPEARANCE, MemoryMap3D, type BucketOffsets, type MapAppearance } from "./MemoryMap3D";
 import type { MemoryLayoutStyle } from "./memoryLayout";
 
 /**
@@ -8,18 +8,34 @@ import type { MemoryLayoutStyle } from "./memoryLayout";
  * interactive 3D space. The layout math lives in memoryLayout.ts and the
  * drawing in MemoryMap3D.tsx; this file is the button and the modal around them.
  */
-const STYLE_KEY = "oss-ui.map.style";
-const LOOK_KEY = "oss-ui.map.look";
-type OrbTheme = "cosmic" | "iridescent";
+const ORPHANS_KEY = "oss-ui.map.orphans";
+const APPEARANCE_KEY = "oss-ui.map.appearance";
+const OFFSETS_KEY = "oss-ui.map.bucketOffsets";
 
-function readStored<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
+function readStored<T>(key: string, fallback: T, allowed: readonly string[] = []): T {
   try {
-    const stored = window.localStorage.getItem(key) as T | null;
-    return stored && allowed.includes(stored) ? stored : fallback;
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    if (typeof fallback === "boolean") return (raw === "1") as T;
+    const parsed = JSON.parse(raw) as T;
+    if (Array.isArray(allowed) && allowed.length > 0 && typeof parsed === "string") {
+      return (allowed.includes(parsed) ? parsed : fallback) as T;
+    }
+    return parsed ?? fallback;
   } catch {
     return fallback;
   }
 }
+
+function saveStored(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, typeof value === "boolean" ? (value ? "1" : "0") : JSON.stringify(value));
+  } catch {
+    // storage unavailable
+  }
+}
+
+type OrbTheme = "cosmic" | "iridescent";
 
 export function MemoryMap({
   onOpen,
@@ -36,28 +52,30 @@ export function MemoryMap({
     () => allFiles.filter((file) => !/(^|\/)MEMORY\.md$/i.test(file.path)),
     [allFiles],
   );
-  const [showOrphans, setShowOrphans] = useState(true);
+  const [showOrphans, setShowOrphans] = useState(() => readStored<boolean>(ORPHANS_KEY, true));
   const [layoutStyle, setLayoutStyle] = useState<MemoryLayoutStyle>(() =>
-    readStored<MemoryLayoutStyle>(STYLE_KEY, "orbital", ["orbital", "sphere", "clusters"]),
+    readStored<MemoryLayoutStyle>("oss-ui.map.style", "orbital", ["orbital", "sphere", "clusters"]),
   );
   const [orbTheme, setOrbTheme] = useState<OrbTheme>(() =>
-    readStored<OrbTheme>(LOOK_KEY, "cosmic", ["cosmic", "iridescent"]),
+    readStored<OrbTheme>("oss-ui.map.look", "cosmic", ["cosmic", "iridescent"]),
   );
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STYLE_KEY, layoutStyle);
-    } catch {
-      // storage unavailable
-    }
-  }, [layoutStyle]);
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(LOOK_KEY, orbTheme);
-    } catch {
-      // storage unavailable
-    }
-  }, [orbTheme]);
+  const [appearance, setAppearance] = useState<MapAppearance>(() => ({
+    ...DEFAULT_MAP_APPEARANCE,
+    ...readStored<Partial<MapAppearance>>(APPEARANCE_KEY, {}),
+  }));
+  const [offsets, setOffsets] = useState<BucketOffsets>(() =>
+    readStored<BucketOffsets>(OFFSETS_KEY, {}),
+  );
+  const [offsetsVersion, setOffsetsVersion] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [showColors, setShowColors] = useState(false);
   const [stats, setStats] = useState<{ fps: number; nodes: number } | null>(null);
+
+  useEffect(() => saveStored(ORPHANS_KEY, showOrphans), [showOrphans]);
+  useEffect(() => saveStored("oss-ui.map.style", layoutStyle), [layoutStyle]);
+  useEffect(() => saveStored("oss-ui.map.look", orbTheme), [orbTheme]);
+  useEffect(() => saveStored(APPEARANCE_KEY, appearance), [appearance]);
+  useEffect(() => saveStored(OFFSETS_KEY, offsets), [offsets]);
 
   if (files.length < 2) {
     return (
@@ -67,12 +85,15 @@ export function MemoryMap({
     );
   }
 
+  const setLook = (patch: Partial<MapAppearance>) => setAppearance((current) => ({ ...current, ...patch }));
+  const percent = (value: number) => Math.round(value * 100);
+
   return (
     <div className="flex h-full w-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 text-xs">
+      <div className="flex h-[50px] shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-border px-3 text-xs">
         <label
-          className="inline-flex cursor-pointer items-center gap-1.5 text-muted transition-colors hover:text-ink-800"
-          title="Files not linked or mentioned by any other memory file (orphans). They sit on the outer ring; hiding them keeps your current map view."
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-muted transition-colors hover:text-ink-800"
+          title="Files not linked or mentioned by any other memory file (orphans). Hidden/shown in place without resetting the view."
         >
           <input
             type="checkbox"
@@ -80,61 +101,165 @@ export function MemoryMap({
             checked={showOrphans}
             onChange={(event) => setShowOrphans(event.target.checked)}
           />
-          <span>Show unreferenced</span>
+          <span>Unreferenced</span>
         </label>
-        <span className="hidden text-[11px] text-muted-light lg:inline">
-          persona center - folder hubs - lines are references
-        </span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {stats ? (
-            <span className="text-[10px] tabular-nums text-muted-light" title="Live renderer rate and visible memory dots">
-              {stats.fps} fps / {stats.nodes} dots
-            </span>
-          ) : null}
-          <label className="inline-flex items-center gap-1.5 text-muted">
-            <span className="whitespace-nowrap">Map style</span>
+        {stats ? (
+          <span className="shrink-0 text-[10px] tabular-nums text-muted-light" title="Live renderer rate and visible memory dots">
+            {stats.fps} fps / {stats.nodes} dots
+          </span>
+        ) : null}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <label className="inline-flex items-center gap-1 text-muted">
+            <span>Style</span>
             <select
               value={layoutStyle}
               onChange={(event) => setLayoutStyle(event.target.value as MemoryLayoutStyle)}
-              className="field h-7 w-auto min-w-[150px] py-0.5 text-xs"
-              title="Try different 3D placement presets"
+              className="field h-7 w-auto min-w-[142px] py-0 text-xs"
+              title="Placement preset"
             >
               <option value="orbital">Solar orbits (flat)</option>
               <option value="sphere">3D sphere shells</option>
               <option value="clusters">Folder clusters (3D)</option>
             </select>
           </label>
-          <label className="inline-flex items-center gap-1.5 text-muted">
-            <span className="whitespace-nowrap">Look</span>
+          <label className="inline-flex items-center gap-1 text-muted">
+            <span>Look</span>
             <select
               value={orbTheme}
               onChange={(event) => setOrbTheme(event.target.value as OrbTheme)}
-              className="field h-7 w-auto min-w-[135px] py-0.5 text-xs"
-              title="Orb shader style; remembered between launches"
+              className="field h-7 w-auto min-w-[136px] py-0 text-xs"
+              title="Orb shader style"
             >
-              <option value="cosmic">Cosmic orbs (fresnel)</option>
+              <option value="cosmic">Cosmic orbs</option>
               <option value="iridescent">Iridescent orbs</option>
             </select>
           </label>
+          <button
+            type="button"
+            className={`chip h-7 ${showColors ? "bg-accent text-brand-content" : ""}`}
+            onClick={() => setShowColors((value) => !value)}
+            title="Colors and opacity for map elements"
+          >
+            Colors
+          </button>
+          <button
+            type="button"
+            className={`chip h-7 ${editing ? "bg-accent text-brand-content" : ""}`}
+            onClick={() => setEditing((value) => !value)}
+            title="Drag buckets on the 2D plane; files follow with jelly motion"
+          >
+            {editing ? "Done" : "Edit"}
+          </button>
+          {editing || Object.keys(offsets).length > 0 ? (
+            <button
+              type="button"
+              className="chip h-7"
+              onClick={() => {
+                setOffsets({});
+                setOffsetsVersion((value) => value + 1);
+                try {
+                  window.localStorage.removeItem(OFFSETS_KEY);
+                } catch {
+                  // ignore
+                }
+              }}
+              title="Reset all moved buckets to the default layout"
+            >
+              Reset
+            </button>
+          ) : null}
           {onToggleExpand ? (
             <button
               type="button"
-              className="chip h-7 whitespace-nowrap"
+              className="chip h-7"
               onClick={onToggleExpand}
               title={expanded ? "Return to split view" : "Full-window memory map"}
             >
-              {expanded ? "Exit full screen" : "Full screen"}
+              {expanded ? "Exit full" : "Full screen"}
             </button>
           ) : null}
         </div>
       </div>
-      <div className="min-h-0 flex-1 pt-2">
+
+      {showColors ? (
+        <div className="grid shrink-0 gap-2 border-b border-border bg-surface-secondary/60 px-3 py-2.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <label className="grid gap-1">
+            <span className="font-medium text-ink-700">Bucket palette</span>
+            <select
+              value={appearance.palette}
+              onChange={(event) => setLook({ palette: event.target.value as MapAppearance["palette"] })}
+              className="field h-7 py-0 text-xs"
+            >
+              <option value="cosmic">Cosmic (teal/blue/purple)</option>
+              <option value="solar">Solar (gold/orange/red)</option>
+              <option value="ocean">Ocean (blue/cyan)</option>
+              <option value="neon">Neon (magenta/violet/cyan)</option>
+              <option value="mono">Mono (silver/white)</option>
+            </select>
+          </label>
+          <label className="grid gap-1">
+            <span className="font-medium text-ink-700">Spline lines</span>
+            <div className="flex items-center gap-2">
+              <input type="color" value={appearance.splineColor} onChange={(event) => setLook({ splineColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" />
+              <input type="range" min={0} max={100} value={percent(appearance.splineOpacity)} onChange={(event) => setLook({ splineOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+              <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance.splineOpacity)}%</span>
+            </div>
+          </label>
+          <label className="grid gap-1">
+            <span className="font-medium text-ink-700">Spline dots</span>
+            <div className="flex items-center gap-2">
+              <input type="color" value={appearance.dotColor} onChange={(event) => setLook({ dotColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" />
+              <input type="range" min={0} max={100} value={percent(appearance.dotOpacity)} onChange={(event) => setLook({ dotOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+              <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance.dotOpacity)}%</span>
+            </div>
+          </label>
+          <label className="grid gap-1">
+            <span className="font-medium text-ink-700">Group labels</span>
+            <div className="flex items-center gap-2">
+              <input type="color" value={appearance.labelColor || "#63e6d6"} onChange={(event) => setLook({ labelColor: event.target.value })} className="h-7 w-9 cursor-pointer rounded border border-border bg-surface" title="Custom group-label color" />
+              <button type="button" className="chip h-7" onClick={() => setLook({ labelColor: "" })} title="Match that bucket's dot color">Match</button>
+              <input type="range" min={0} max={100} value={percent(appearance.labelOpacity)} onChange={(event) => setLook({ labelOpacity: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+              <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance.labelOpacity)}%</span>
+            </div>
+          </label>
+          {([
+            ["orbOpacity", "Orbs"],
+            ["auraOpacity", "Aura"],
+            ["blackHoleOpacity", "Black hole"],
+            ["starOpacity", "Stars"],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="grid gap-1">
+              <span className="font-medium text-ink-700">{label}</span>
+              <div className="flex items-center gap-2">
+                <input type="range" min={0} max={100} value={percent(appearance[key])} onChange={(event) => setLook({ [key]: Number(event.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+                <span className="w-8 shrink-0 text-right tabular-nums text-muted-light">{percent(appearance[key])}%</span>
+              </div>
+            </label>
+          ))}
+        </div>
+      ) : null}
+
+      {editing ? (
+        <div className="shrink-0 border-b border-border bg-surface-secondary/40 px-3 py-1.5 text-[11px] text-muted">
+          Drag bucket names on the plane to move their groups. Memory files follow with jelly motion while you drag. Positions save automatically; Reset restores defaults.
+        </div>
+      ) : null}
+
+      <div className="min-h-0 flex-1">
         <MemoryMap3D
           files={files}
           onOpen={onOpen}
           showOrphans={showOrphans}
           layoutStyle={layoutStyle}
           orbTheme={orbTheme}
+          appearance={appearance}
+          editing={editing}
+          savedOffsets={offsets}
+          offsetsVersion={offsetsVersion}
+          onOffsetsChange={(next) => {
+            setOffsets(next);
+            setOffsetsVersion((value) => value + 1);
+          }}
           onStats={setStats}
         />
       </div>

@@ -220,6 +220,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Thinking level change now shows a notification immediately while reload runs; selector label stays on chosen level.
 - 3D memory dots replaced with a single InstancedMesh fresnel-rim shader (600 draw calls -> 1): glowing rim-lit orbs, fake top light, breathing pulse, distance fog, hover rim boost, per-node bucket color; aura halo retained. New Look dropdown: Cosmic orbs / Iridescent orbs (hue shift); map style + look remembered in localStorage.
 
+### Memory map edit mode, persisted preferences, color/opacity controls, system sun glow, black hole polish
+- Edit button: drag bucket labels on the plane; memory files/orphans follow with jelly springs, positions persist and load with camera preserved; Reset restores default layout.
+- System files/persona glow prominently (warm glow sprites + orb shader boost). Black hole: removed photon ring/white circle and swirl, heavy fades at both disk ends, stronger Doppler. Unreferenced toggle persisted. Map toolbar single 50px row aligned with file header. Colors panel: bucket palettes, spline line/dot color+opacity, group-label color/match+opacity, orbs/aura/black-hole/stars opacity, all persisted.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

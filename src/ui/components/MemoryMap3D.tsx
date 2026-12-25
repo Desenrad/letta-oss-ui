@@ -1,6 +1,44 @@
 import { useEffect, useRef, useState } from "react";
 import { layoutMemory, type MemoryFile, type MemoryLayoutStyle } from "./memoryLayout";
 
+export type MapAppearance = {
+  palette: "cosmic" | "solar" | "ocean" | "neon" | "mono";
+  splineColor: string;
+  splineOpacity: number;
+  dotColor: string;
+  dotOpacity: number;
+  labelColor: string;
+  labelOpacity: number;
+  orbOpacity: number;
+  auraOpacity: number;
+  blackHoleOpacity: number;
+  starOpacity: number;
+};
+
+export const DEFAULT_MAP_APPEARANCE: MapAppearance = {
+  palette: "cosmic",
+  splineColor: "#9af5dc",
+  splineOpacity: 0.16,
+  dotColor: "#9af5dc",
+  dotOpacity: 0.82,
+  labelColor: "",
+  labelOpacity: 1,
+  orbOpacity: 1,
+  auraOpacity: 1,
+  blackHoleOpacity: 1,
+  starOpacity: 0.28,
+};
+
+export type BucketOffsets = Record<string, { dx: number; dz: number }>;
+
+const MAP_PALETTES: Record<MapAppearance["palette"], string[]> = {
+  cosmic: ["#63e6d6", "#7aa7ff", "#c792ea", "#ffd166", "#ff8fab", "#8ce99a", "#ffa94d", "#74c0fc"],
+  solar: ["#ffd166", "#ff9f1c", "#ff6b6b", "#f4a261", "#e76f51", "#ffb703", "#fb8500", "#ffd6a5"],
+  ocean: ["#63e6d6", "#4dabf7", "#3bc9db", "#748ffc", "#38d9a9", "#22b8cf", "#5c7cfa", "#99e9f2"],
+  neon: ["#ff4dd2", "#b197fc", "#63e6d6", "#ffd43b", "#ff6b6b", "#845ef7", "#20c997", "#f783ac"],
+  mono: ["#e6eef5", "#b0bec5", "#cfd8dc", "#90a4ae", "#eceff1", "#78909c", "#ffffff", "#bdbdbd"],
+};
+
 type Props = {
   files: MemoryFile[];
   onOpen: (path: string) => void;
@@ -8,6 +46,11 @@ type Props = {
   layoutStyle?: MemoryLayoutStyle;
   onStats?: (stats: { fps: number; nodes: number }) => void;
   orbTheme?: "cosmic" | "iridescent";
+  appearance?: MapAppearance;
+  editing?: boolean;
+  savedOffsets?: BucketOffsets;
+  offsetsVersion?: number;
+  onOffsetsChange?: (offsets: BucketOffsets) => void;
 };
 
 /** A theme token as a css color string, read live so every theme carries over. */
@@ -39,7 +82,19 @@ function glowTexture(THREE: typeof import("three")): import("three").CanvasTextu
  * (wikilinks, markdown links, index entries, inferred topic links) add extra
  * lines. Circles are small with additive glow halos and never overlap.
  */
-export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital", onStats, orbTheme = "cosmic" }: Props) {
+export function MemoryMap3D({
+  files,
+  onOpen,
+  showOrphans,
+  layoutStyle = "orbital",
+  onStats,
+  orbTheme = "cosmic",
+  appearance = DEFAULT_MAP_APPEARANCE,
+  editing = false,
+  savedOffsets = {},
+  offsetsVersion = 0,
+  onOffsetsChange,
+}: Props) {
   const host = useRef<HTMLDivElement | null>(null);
   const labels = useRef<HTMLDivElement | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -48,12 +103,22 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
   const onStatsRef = useRef(onStats);
   const showOrphansRef = useRef(showOrphans);
   const orbThemeRef = useRef(orbTheme);
+  const appearanceRef = useRef(appearance);
+  const editingRef = useRef(editing);
+  const savedOffsetsRef = useRef(savedOffsets);
+  const onOffsetsChangeRef = useRef(onOffsetsChange);
+  const beginDragRef = useRef<(key: string, event: PointerEvent) => void>(() => undefined);
+  const cameraRestoreRef = useRef<{ p: [number, number, number]; q: [number, number, number, number] } | null>(null);
   useEffect(() => {
     onOpenRef.current = onOpen;
     onStatsRef.current = onStats;
     showOrphansRef.current = showOrphans;
     orbThemeRef.current = orbTheme;
-  }, [onOpen, onStats, showOrphans, orbTheme]);
+    appearanceRef.current = appearance;
+    editingRef.current = editing;
+    savedOffsetsRef.current = savedOffsets;
+    onOffsetsChangeRef.current = onOffsetsChange;
+  }, [onOpen, onStats, showOrphans, orbTheme, appearance, editing, savedOffsets, onOffsetsChange]);
 
   useEffect(() => {
     hoverRef.current = hover;
@@ -67,6 +132,21 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
     let cleanup: (() => void) | undefined;
 
     const layout = layoutMemory(files, undefined, layoutStyle);
+    // Apply saved bucket moves (relative to default layout) before building geometry.
+    const initialOffsets = savedOffsetsRef.current ?? {};
+    for (const bucket of layout.buckets) {
+      const off = initialOffsets[bucket.key];
+      if (!off) continue;
+      bucket.position.x += off.dx;
+      bucket.position.z += off.dz;
+    }
+    for (const node of layout.nodes) {
+      if (!node.bucket) continue;
+      const off = initialOffsets[node.bucket];
+      if (!off) continue;
+      node.position.x += off.dx;
+      node.position.z += off.dz;
+    }
     // Build every node once; toggling "Show unreferenced" only flips visibility,
     // so the camera/zoom is never reset. MEMORY.md indexes are filtered upstream.
     const visible = layout.nodes;
@@ -111,9 +191,16 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       controls.dampingFactor = 0.12;
       controls.minDistance = 2;
       controls.maxDistance = framing * 4;
+      if (cameraRestoreRef.current) {
+        const saved = cameraRestoreRef.current;
+        camera.position.set(saved.p[0], saved.p[1], saved.p[2]);
+        camera.quaternion.set(saved.q[0], saved.q[1], saved.q[2], saved.q[3]);
+        const savedForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+        controls.target.copy(camera.position).addScaledVector(savedForward, PIVOT_DISTANCE);
+      }
 
       const sphere = new THREE.SphereGeometry(1, 16, 12);
-      const palette = ["#63e6d6", "#7aa7ff", "#c792ea", "#ffd166", "#ff8fab", "#8ce99a", "#ffa94d", "#74c0fc"];
+      const paletteOf = (name: MapAppearance["palette"]) => MAP_PALETTES[name] ?? MAP_PALETTES.cosmic;
       // Dots are colored by top-level memory folder (skills/system/notes/reference/
       // attachments), with a stable palette hash for any other folder a user has.
       const bucketOf = (path: string) => {
@@ -130,10 +217,12 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       const bucketColors = new Map<string, import("three").Color>();
       const bucketColor = (path: string) => {
         const key = bucketOf(path);
-        let color = bucketColors.get(key);
+        const palette = paletteOf(appearanceRef.current.palette);
+        const cacheKey = `${appearanceRef.current.palette}:${key}`;
+        let color = bucketColors.get(cacheKey);
         if (!color) {
           color = new THREE.Color(palette[hashString(key) % palette.length] ?? accent);
-          bucketColors.set(key, color);
+          bucketColors.set(cacheKey, color);
         }
         return color;
       };
@@ -167,21 +256,32 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
               ? bucketColor(node.path)
               : new THREE.Color(muted);
         const radius = node.radius;
-        if (node.kind === "persona") addGlow(position, radius * 1.4, accent, 0.22);
-        else if (node.kind === "folder") addGlow(position, radius * 1.5, "#" + bucketColor(node.path).getHexString(), 0.10);
+        const isSystem = node.bucket === "system" || bucketOf(node.path) === "system";
+        if (node.kind === "persona") addGlow(position, radius * 2.1, accent, 0.36);
+        else if (isSystem) addGlow(position, radius * 2.35, "#ffd166", 0.30);
+        else if (node.kind === "folder") addGlow(position, radius * 1.6, "#" + bucketColor(node.path).getHexString(), 0.10);
         return { node, index, position, radius, color };
       });
+      const entriesByBucket = new Map<string, typeof nodes>();
+      for (const entry of nodes) {
+        const key = entry.node.bucket;
+        if (!key) continue;
+        entriesByBucket.set(key, [...(entriesByBucket.get(key) ?? []), entry]);
+      }
       const orbCount = Math.max(1, nodes.length);
       const orbColors = new Float32Array(orbCount * 3);
       const orbPhases = new Float32Array(orbCount);
       const orbIndices = new Float32Array(orbCount);
       const orbRelevant = new Float32Array(orbCount);
+      const orbBoost = new Float32Array(orbCount);
       const orbMesh = new THREE.InstancedMesh(sphere, new THREE.ShaderMaterial({
+        transparent: true,
         uniforms: {
           uTime: { value: 0 },
           uIridescence: { value: 0 },
           uShowOrphans: { value: 1 },
           uHoverIndex: { value: -1 },
+          uOpacity: { value: 1 },
           uRim: { value: new THREE.Color(accent) },
           uFogColor: { value: new THREE.Color(token("--color-surface", "#0b1016")) },
           uFogNear: { value: framing * 1.05 },
@@ -192,6 +292,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           attribute float aPhase;
           attribute float aIndex;
           attribute float aRelevant;
+          attribute float aBoost;
           uniform float uShowOrphans;
           uniform float uHoverIndex;
           uniform float uFogNear;
@@ -202,6 +303,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           varying float vPhase;
           varying float vHover;
           varying float vFog;
+          varying float vBoost;
           void main() {
             if (aRelevant < 0.5 && uShowOrphans < 0.5) {
               gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -213,6 +315,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
             vColor = aColor;
             vPhase = aPhase;
             vHover = abs(aIndex - uHoverIndex) < 0.5 ? 1.0 : 0.0;
+            vBoost = aBoost;
             vFog = smoothstep(uFogNear, uFogFar, distance(cameraPosition, world.xyz));
             gl_Position = projectionMatrix * viewMatrix * world;
           }
@@ -222,12 +325,14 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           uniform vec3 uFogColor;
           uniform float uTime;
           uniform float uIridescence;
+          uniform float uOpacity;
           varying vec3 vNormalW;
           varying vec3 vViewDir;
           varying vec3 vColor;
           varying float vPhase;
           varying float vHover;
           varying float vFog;
+          varying float vBoost;
           void main() {
             vec3 N = normalize(vNormalW);
             vec3 V = normalize(vViewDir);
@@ -240,10 +345,10 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
             float hue = sin(ndv * 6.2831 + uTime * 0.22 + vPhase * 0.65) * 0.5 + 0.5;
             vec3 iri = vec3(hue, sin(hue * 6.2831 + 2.094) * 0.5 + 0.5, sin(hue * 6.2831 + 4.188) * 0.5 + 0.5);
             rimColor = mix(rimColor, iri, uIridescence * 0.42);
-            float rim = fresnel * (1.15 + vHover * 0.95) * pulse;
-            vec3 col = base + rimColor * rim;
+            float rim = fresnel * (1.15 + vHover * 0.95) * pulse * (1.0 + vBoost * 1.35);
+            vec3 col = base * (1.0 + vBoost * 0.45) + rimColor * rim + vColor * vBoost * 0.12;
             col = mix(col, uFogColor, vFog * 0.62);
-            gl_FragColor = vec4(col, 1.0);
+            gl_FragColor = vec4(col, uOpacity);
           }
         `,
       }), orbCount);
@@ -257,6 +362,12 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         orbPhases[i] = (i * 0.618033) % 1;
         orbIndices[i] = i;
         orbRelevant[i] = entry.node.relevant ? 1 : 0;
+        orbBoost[i] =
+          entry.node.kind === "persona"
+            ? 1.5
+            : entry.node.bucket === "system" || bucketOf(entry.node.path) === "system"
+              ? 1.1
+              : 0;
         nodeScale.setScalar(entry.radius);
         nodeMatrix.compose(entry.position, nodeQuat, nodeScale);
         orbMesh.setMatrixAt(i, nodeMatrix);
@@ -265,6 +376,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       sphere.setAttribute("aPhase", new THREE.InstancedBufferAttribute(orbPhases, 1));
       sphere.setAttribute("aIndex", new THREE.InstancedBufferAttribute(orbIndices, 1));
       sphere.setAttribute("aRelevant", new THREE.InstancedBufferAttribute(orbRelevant, 1));
+      sphere.setAttribute("aBoost", new THREE.InstancedBufferAttribute(orbBoost, 1));
       orbMesh.instanceMatrix.needsUpdate = true;
       orbMesh.frustumCulled = false;
       const orbMaterial = orbMesh.material as import("three").ShaderMaterial;
@@ -286,10 +398,12 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       auraGeometry.setAttribute("position", new THREE.Float32BufferAttribute(auraPositions, 3));
       auraGeometry.setAttribute("color", new THREE.Float32BufferAttribute(auraColors, 3));
       auraGeometry.setAttribute("size", new THREE.Float32BufferAttribute(auraSizes, 1));
+      const auraPositionAttr = auraGeometry.getAttribute("position") as import("three").BufferAttribute;
       const auraMaterial = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        uniforms: { uOpacity: { value: 0.58 } },
         vertexShader: `
           attribute float size;
           attribute vec3 color;
@@ -302,6 +416,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           }
         `,
         fragmentShader: `
+          uniform float uOpacity;
           varying vec3 vColor;
           void main() {
             vec2 p = gl_PointCoord - 0.5;
@@ -310,7 +425,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
             float core = smoothstep(0.55, 0.0, d);
             float ring = exp(-pow((d - 0.5) / 0.1, 2.0));
             float alpha = (core * 0.45 + ring * 0.55) * smoothstep(1.0, 0.72, d);
-            gl_FragColor = vec4(vColor * (0.7 + core * 0.5) + vec3(ring * 0.18), alpha * 0.58);
+            gl_FragColor = vec4(vColor * (0.7 + core * 0.5) + vec3(ring * 0.18), alpha * 0.58 * uOpacity);
           }
         `,
       });
@@ -399,7 +514,6 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       });
       const particlePoints = new THREE.Points(particleGeometry, particleMaterial);
       scene.add(particlePoints);
-      const accentRgb = new THREE.Color(accent);
       const particles = Array.from({ length: particleCount }, (_, i) => ({
         segment: hierarchySegments[(i * 7 + 3) % hierarchySegments.length]!,
         t: (i * 0.137 + 0.08) % 1,
@@ -414,19 +528,19 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           particlePositions[i * 3] = from.x + (to.x - from.x) * dot.t;
           particlePositions[i * 3 + 1] = from.y + (to.y - from.y) * dot.t;
           particlePositions[i * 3 + 2] = from.z + (to.z - from.z) * dot.t;
-          // Fade from 80% toward the destination dot.
+          // Fade from 80% toward the destination dot; material color tints.
           const fade = dot.t <= 0.8 ? 1 : Math.max(0, 1 - (dot.t - 0.8) / 0.2);
-          particleColors[i * 3] = accentRgb.r * fade;
-          particleColors[i * 3 + 1] = accentRgb.g * fade;
-          particleColors[i * 3 + 2] = accentRgb.b * fade;
+          particleColors[i * 3] = fade;
+          particleColors[i * 3 + 1] = fade;
+          particleColors[i * 3 + 2] = fade;
         }
         particleGeometry.attributes.position.needsUpdate = true;
         particleGeometry.attributes.color.needsUpdate = true;
       };
 
-      // Cheap black-hole tier from the research: dark shadow + ONE smooth
-      // Doppler-brightened accretion disk + a single thin photon ring + starfield.
-      // No stacked concentric bands (those read as ripples).
+      // Black-hole backdrop: dark shadow + ONE smooth Doppler accretion disk with
+      // heavy fades at both ends + sparse starfield. No photon ring/white circle and
+      // no swirl or stacked bands.
       const diskInner = Math.max(46, framing * 0.8);
       const diskOuter = Math.max(78, framing * 1.16);
       const shadowMaterial = new THREE.MeshBasicMaterial({
@@ -453,6 +567,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           uTime: { value: 0 },
           uInner: { value: diskInner },
           uOuter: { value: diskOuter },
+          uOpacity: { value: 1 },
         },
         vertexShader: `
           varying vec2 vPos;
@@ -466,23 +581,24 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           uniform float uTime;
           uniform float uInner;
           uniform float uOuter;
+          uniform float uOpacity;
           varying vec2 vPos;
           void main() {
             float r = length(vPos);
             float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
-            // One smooth radial profile (bright inner edge, soft outer falloff).
-            float profile = smoothstep(0.0, 0.1, t) * pow(1.0 - t, 1.7);
+            // Heavy fade at BOTH inner and outer ends; no swirl/stripe term.
+            float fadeIn = smoothstep(0.0, 0.34, t);
+            float fadeOut = smoothstep(1.0, 0.66, t);
+            float profile = pow(fadeIn * fadeOut, 1.35);
             float ang = atan(vPos.y, vPos.x);
-            // Doppler beaming: one side noticeably brighter.
-            float doppler = 0.5 + 0.5 * cos(ang - 0.55 - uTime * 0.02);
-            doppler = 0.35 + 0.9 * doppler * doppler;
-            // Very gentle spiral variation, no repeated rings/stripes.
-            float swirl = 0.9 + 0.1 * sin(ang * 2.0 + t * 7.0 - uTime * 0.35);
-            float alpha = clamp(profile * doppler * swirl * 0.55, 0.0, 0.55);
-            vec3 warm = vec3(1.0, 0.82, 0.58);
-            vec3 cool = mix(uColor, vec3(0.88, 0.95, 1.0), 0.35);
-            vec3 col = mix(cool, warm, 0.22 + 0.38 * (1.0 - t));
-            gl_FragColor = vec4(col, alpha);
+            // Strong Doppler beaming: one side clearly brighter, slower rotation.
+            float doppler = 0.5 + 0.5 * cos(ang - 0.55 - uTime * 0.012);
+            doppler = 0.22 + 1.25 * doppler * doppler;
+            float alpha = clamp(profile * doppler * 0.95, 0.0, 0.85);
+            vec3 warm = vec3(1.0, 0.78, 0.46);
+            vec3 cool = mix(uColor, vec3(0.88, 0.95, 1.0), 0.28);
+            vec3 col = mix(cool, warm, 0.28 + 0.52 * (1.0 - t));
+            gl_FragColor = vec4(col, alpha * uOpacity);
           }
         `,
       });
@@ -491,20 +607,6 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       accretionDisk.position.y = -8;
       accretionDisk.renderOrder = -12;
       scene.add(accretionDisk);
-
-      const photonMaterial = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(accent).lerp(new THREE.Color("#ffffff"), 0.55),
-        transparent: true,
-        opacity: 0.42,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const photonGeometry = new THREE.TorusGeometry(diskInner * 0.98, Math.max(0.16, diskInner * 0.006), 8, 160);
-      const photonRing = new THREE.Mesh(photonGeometry, photonMaterial);
-      photonRing.rotation.x = -Math.PI / 2;
-      photonRing.position.y = -7.6;
-      photonRing.renderOrder = -11;
-      scene.add(photonRing);
 
       const starPositions: number[] = [];
       for (let i = 0; i < 240; i += 1) {
@@ -551,6 +653,68 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       window.addEventListener("keydown", onKeyDown);
       window.addEventListener("keyup", onKeyUp);
       window.addEventListener("blur", clearKeys);
+
+      type ActiveDrag = {
+        key: string;
+        start: { x: number; z: number };
+        delta: { x: number; z: number };
+        bucket: (typeof layout.buckets)[number];
+        entries: typeof nodes;
+        baseBucket: { x: number; y: number; z: number };
+        basePositions: Map<number, import("three").Vector3>;
+      };
+      let activeDrag: ActiveDrag | null = null;
+      const planePoint = (clientX: number, clientY: number): { x: number; z: number } | null => {
+        const box = canvas.getBoundingClientRect();
+        const ndc = new THREE.Vector2(((clientX - box.left) / box.width) * 2 - 1, -((clientY - box.top) / box.height) * 2 + 1);
+        raycaster.setFromCamera(ndc, camera);
+        const ray = raycaster.ray;
+        if (Math.abs(ray.direction.y) < 0.0001) return null;
+        const t = -ray.origin.y / ray.direction.y;
+        if (t < 0) return null;
+        return { x: ray.origin.x + ray.direction.x * t, z: ray.origin.z + ray.direction.z * t };
+      };
+      const beginDrag = (key: string, event: PointerEvent) => {
+        const bucket = layout.buckets.find((item) => item.key === key);
+        const start = planePoint(event.clientX, event.clientY);
+        if (!bucket || !start) return;
+        const entries = entriesByBucket.get(key) ?? [];
+        activeDrag = {
+          key,
+          start,
+          delta: { x: 0, z: 0 },
+          bucket,
+          entries,
+          baseBucket: { ...bucket.position },
+          basePositions: new Map(entries.map((entry) => [entry.index, entry.position.clone()])),
+        };
+        const onMove = (ev: PointerEvent) => {
+          if (!activeDrag) return;
+          const p = planePoint(ev.clientX, ev.clientY);
+          if (!p) return;
+          activeDrag.delta.x = p.x - activeDrag.start.x;
+          activeDrag.delta.z = p.z - activeDrag.start.z;
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          const drag = activeDrag;
+          activeDrag = null;
+          if (!drag) return;
+          if (Math.hypot(drag.delta.x, drag.delta.z) > 0.05) {
+            const prior = savedOffsetsRef.current[drag.key] ?? { dx: 0, dz: 0 };
+            onOffsetsChangeRef.current?.({
+              ...savedOffsetsRef.current,
+              [drag.key]: { dx: prior.dx + drag.delta.x, dz: prior.dz + drag.delta.z },
+            });
+          }
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+      };
+      beginDragRef.current = beginDrag;
       const pick = (event: PointerEvent) => {
         const box = canvas.getBoundingClientRect();
         pointer.set(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1);
@@ -659,6 +823,12 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           element.textContent = text;
           element.className = "pointer-events-none absolute -translate-x-1/2 -translate-y-full whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.12em]";
           element.style.textShadow = "0 1px 3px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.85)";
+          element.addEventListener("pointerdown", (event) => {
+            if (!editingRef.current) return;
+            event.preventDefault();
+            event.stopPropagation();
+            beginDragRef.current(key, event);
+          });
           labelHost.appendChild(element);
           bucketLabelElements.set(key, element);
         }
@@ -674,6 +844,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       let lastFrame = performance.now();
       let statFrames = 0;
       let statStarted = performance.now();
+      let appliedPalette = appearanceRef.current.palette;
       const render = () => {
         if (disposed) return;
         const nowMs = performance.now();
@@ -687,11 +858,55 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           statStarted = nowMs;
         }
         const showOrphansNow = showOrphansRef.current;
+        const app = appearanceRef.current;
         orbMaterial.uniforms.uTime.value = nowMs / 1000;
         orbMaterial.uniforms.uShowOrphans.value = showOrphansNow ? 1 : 0;
         orbMaterial.uniforms.uHoverIndex.value = nodeIndexByPath.get(hoverRef.current ?? "") ?? -1;
         orbMaterial.uniforms.uIridescence.value = orbThemeRef.current === "iridescent" ? 1 : 0;
-        if (orphanLines) orphanLines.lines.visible = showOrphansNow;
+        orbMaterial.uniforms.uOpacity.value = app.orbOpacity;
+        auraMaterial.uniforms.uOpacity.value = app.auraOpacity;
+        diskMaterial.uniforms.uOpacity.value = app.blackHoleOpacity;
+        starMaterial.opacity = app.starOpacity;
+        particleMaterial.color.set(app.dotColor);
+        particleMaterial.opacity = app.dotOpacity;
+        const applySplineStyle = (
+          lines: ReturnType<typeof makeLines>,
+          factor: number,
+        ) => {
+          if (!lines) return;
+          lines.material.color.set(app.splineColor);
+          lines.material.opacity = app.splineOpacity * factor;
+        };
+        applySplineStyle(hierarchyLines, 1);
+        applySplineStyle(referenceLines, 0.7);
+        applySplineStyle(orphanLines, 0.5);
+        if (app.palette !== appliedPalette) {
+          appliedPalette = app.palette;
+          bucketColors.clear();
+          nodes.forEach((entry, i) => {
+            const c =
+              entry.node.kind === "persona"
+                ? new THREE.Color(accent)
+                : entry.node.relevant
+                  ? bucketColor(entry.node.path)
+                  : new THREE.Color(muted);
+            orbColors[i * 3] = c.r;
+            orbColors[i * 3 + 1] = c.g;
+            orbColors[i * 3 + 2] = c.b;
+            auraColors[i * 3] = c.r;
+            auraColors[i * 3 + 1] = c.g;
+            auraColors[i * 3 + 2] = c.b;
+          });
+          const orbColorAttr = sphere.getAttribute("aColor") as import("three").BufferAttribute;
+          const auraColorAttr = auraGeometry.getAttribute("color") as import("three").BufferAttribute;
+          orbColorAttr.needsUpdate = true;
+          auraColorAttr.needsUpdate = true;
+        }
+        const draggingNow = activeDrag !== null;
+        if (hierarchyLines) hierarchyLines.lines.visible = !draggingNow;
+        if (referenceLines) referenceLines.lines.visible = !draggingNow;
+        if (orphanLines) orphanLines.lines.visible = !draggingNow && showOrphansNow;
+        particlePoints.visible = !draggingNow;
         updateParticles(dt);
         diskMaterial.uniforms.uTime.value = nowMs / 1000;
         accretionDisk.rotation.z = nowMs * 0.000012;
@@ -724,7 +939,36 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         const cameraDistance = camera.position.length();
         if (cameraDistance < 3) camera.position.setLength(3);
         else if (cameraDistance > framing * 3) camera.position.setLength(framing * 3);
+        if (activeDrag) {
+          const { entries, basePositions, baseBucket, delta, bucket } = activeDrag;
+          const k = 1 - Math.exp(-13 * dt);
+          for (const entry of entries) {
+            const base = basePositions.get(entry.index);
+            if (!base) continue;
+            entry.position.x += (base.x + delta.x - entry.position.x) * k;
+            entry.position.y += (base.y - entry.position.y) * k;
+            entry.position.z += (base.z + delta.z - entry.position.z) * k;
+            nodeScale.setScalar(entry.radius);
+            nodeMatrix.compose(entry.position, nodeQuat, nodeScale);
+            orbMesh.setMatrixAt(entry.index, nodeMatrix);
+            auraPositionAttr.setXYZ(entry.index, entry.position.x, entry.position.y, entry.position.z);
+          }
+          bucket.position.x += (baseBucket.x + delta.x - bucket.position.x) * k;
+          bucket.position.y += (baseBucket.y - bucket.position.y) * k;
+          bucket.position.z += (baseBucket.z + delta.z - bucket.position.z) * k;
+          orbMesh.instanceMatrix.needsUpdate = true;
+          auraPositionAttr.needsUpdate = true;
+        }
         renderer.render(scene, camera);
+        // Preserve camera view across layout rebuilds (bucket move save / reset).
+        const camState = cameraRestoreRef.current ?? (cameraRestoreRef.current = { p: [0, 0, 0], q: [0, 0, 0, 1] });
+        camState.p[0] = camera.position.x;
+        camState.p[1] = camera.position.y;
+        camState.p[2] = camera.position.z;
+        camState.q[0] = camera.quaternion.x;
+        camState.q[1] = camera.quaternion.y;
+        camState.q[2] = camera.quaternion.z;
+        camState.q[3] = camera.quaternion.w;
         const current = hoverRef.current;
         const box = canvas.getBoundingClientRect();
         const fadeRadius = 128;
@@ -786,10 +1030,11 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           const bx = ((projectedBucket.x + 1) / 2) * box.width;
           const by = ((1 - projectedBucket.y) / 2) * box.height;
           let opacity = 0.95;
-          if (mouse.active) {
+          if (mouse.active && !editingRef.current) {
             const dist = Math.hypot(bx - mouse.x, by - mouse.y);
             if (dist < 155) opacity *= Math.min(1, Math.max(0, (dist - 38) / 112));
           }
+          opacity *= app.labelOpacity;
           if (opacity < 0.02) {
             label.style.display = "none";
             continue;
@@ -798,7 +1043,9 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
           label.style.left = `${bx}px`;
           label.style.top = `${by}px`;
           label.style.opacity = opacity.toFixed(2);
-          label.style.color = "#" + bucketColor(bucket.key).getHexString();
+          label.style.pointerEvents = editingRef.current ? "auto" : "none";
+          label.style.cursor = editingRef.current ? "grab" : "default";
+          label.style.color = app.labelColor || "#" + bucketColor(bucket.key).getHexString();
         }
         frame = requestAnimationFrame(render);
       };
@@ -846,9 +1093,6 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
         scene.remove(shadowDisk);
         shadowGeometry.dispose();
         shadowMaterial.dispose();
-        scene.remove(photonRing);
-        photonGeometry.dispose();
-        photonMaterial.dispose();
         diskGeometry.dispose();
         diskMaterial.dispose();
         scene.remove(starPoints);
@@ -870,7 +1114,7 @@ export function MemoryMap3D({ files, onOpen, showOrphans, layoutStyle = "orbital
       disposed = true;
       cleanup?.();
     };
-  }, [files, layoutStyle]);
+  }, [files, layoutStyle, offsetsVersion]);
 
   return (
     <div className="relative h-full w-full">
