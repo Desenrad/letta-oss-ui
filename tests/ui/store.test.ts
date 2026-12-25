@@ -60,6 +60,7 @@ const assistant = (key: string, text: string): ChatRow => ({ kind: "assistant", 
 function createBridge() {
   return {
     platform: "darwin",
+    buildLabel: "",
     onEvent: vi.fn(() => () => undefined),
     getSettings: vi.fn(async () => settings),
     updateSettings: vi.fn(async (update: SettingsUpdate) => ({ ...settings, ...update })),
