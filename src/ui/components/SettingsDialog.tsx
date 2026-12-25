@@ -69,6 +69,7 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
   const [serverUrl, setServerUrl] = useState(settings.serverUrl);
   const [serverToken, setServerToken] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [lite, setLite] = useState(settings.liteMode);
   const [memoryOff, setMemoryOff] = useState(settings.memoryDisabled);
   const [searxng, setSearxng] = useState(settings.searxngUrl);
@@ -134,6 +135,7 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
 
   const save = async () => {
     setSaving(true);
+    setSaved(false);
     setError(null);
     const update: SettingsUpdate = { backend };
     if (backend === "cloud") {
@@ -154,6 +156,8 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
       await saveSettings(update);
       setApiKey("");
       setServerToken("");
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2400);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -430,6 +434,8 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
         <div className="min-w-0 flex-1 text-xs" role="status">
           {error ? (
             <span className="text-error">{error}</span>
+          ) : saved ? (
+            <span className="text-success" role="status">Settings saved.</span>
           ) : !connection || connection.status === "connecting" ? (
             <span className="flex items-center gap-2 text-muted">
               <Spinner className="h-3 w-3" />
@@ -449,8 +455,13 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
         <button type="button" className="button-secondary" onClick={onClose}>
           Close
         </button>
-        <button type="submit" className="button-primary" disabled={!canSave || saving}>
-          Save
+        <button
+          type="submit"
+          className="button-primary"
+          disabled={!canSave || saving}
+          style={saved ? { background: "var(--color-success)", color: "#fff" } : undefined}
+        >
+          {saving ? "Saving..." : saved ? "Saved ?" : "Save"}
         </button>
       </div>
     </form>

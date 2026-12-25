@@ -109,6 +109,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### One-shot presets
 - Presets now apply to the current message only: store clears activePresets[chat] after successful send (and for first message/new conversation); PRESET_RULES text updated accordingly so Deep Research/Critic/etc cannot accidentally carry into the next turn.
 
+### Settings save feedback
+- SettingsDialog Save button now shows Saving..., then Saved check with success background for 2.4s and a "Settings saved." status line, so saving is visibly acknowledged.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
