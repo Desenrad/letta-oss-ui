@@ -239,23 +239,30 @@ export function ChatView() {
   }, [visibleRows]);
 
   const running = activeId ? chat.running : pendingFirstMessage !== null;
-  // Tasks the agent made this conversation: TaskCreate opens one, TaskUpdate
-  // moves it. Read off the transcript so it needs no backend call and works
-  // for old chats too.
+  // Tasks the agent made this conversation: TaskCreate/TaskUpdate (Claude
+  // toolset) or UpdatePlan (Codex/Letta toolsets, which local models use).
   const tasks = useMemo(() => {
     const byId = new Map<string, { id: string; subject: string; status: string }>();
     for (const row of chat.rows) {
       if (row.kind !== "tool_call") continue;
       const input = row.toolInput ?? {};
+      if (row.toolName === "UpdatePlan") {
+        const plan = Array.isArray(input.plan) ? input.plan : [];
+        byId.clear();
+        plan.forEach((raw, index) => {
+          if (!raw || typeof raw !== "object") return;
+          const item = raw as Record<string, unknown>;
+          const subject = String(item.step ?? item.subject ?? "Untitled task");
+          const status = String(item.status ?? "pending");
+          byId.set(`plan-${index}`, { id: `plan-${index}`, subject, status });
+        });
+        continue;
+      }
       if (row.toolName === "TaskCreate") {
-        // The assigned id comes back in the result text, not the input, and a
-        // later TaskUpdate refers to it: fall back to the call id so the entry
-        // still exists if the result is not in yet.
         const assigned = row.result?.content.match(/task_\d+/)?.[0];
         const id = assigned ?? row.toolCallId;
         byId.set(id, { id, subject: String(input.subject ?? "Untitled task"), status: "pending" });
         if (assigned && assigned !== row.toolCallId) {
-          // Keep an update that landed before the create's result resolved.
           const early = byId.get(row.toolCallId);
           if (early) byId.delete(row.toolCallId);
         }
@@ -263,6 +270,10 @@ export function ChatView() {
         const id = String(input.taskId ?? "");
         if (!id) continue;
         const existing = byId.get(id);
+        if (String(input.status ?? "") === "deleted") {
+          byId.delete(id);
+          continue;
+        }
         byId.set(id, {
           id,
           subject: existing?.subject ?? String(input.subject ?? id),

@@ -20,6 +20,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Desktop message attachments (generalized)
 - Composer now supports pending attachments of any file type (images, audio, video, PDF, docs, text, arbitrary files): attach button picks multiple files, drag/drop attaches, and paste handles clipboard images/files or file:// URI lists. Files are copied into userData/media, shown as chips above the input (click to preview, x to remove), and sent with the message via the standard attachment block; conversation Chat Media records them after send. Added saveMediaData IPC.
 
+### Tasks panel + agent model sync
+- Desktop task panel now understands UpdatePlan (Codex/Letta toolset used by local models) in addition to TaskCreate/TaskUpdate, so local agent plans appear as tasks; verified `tasks 0/1` and TaskUpdate deleted-status removal.
+- Desktop setModel and startup refresh now sync the local agent default model to the selected/remembered model (prevents new chats/reflection turns using stale Dory2 when Qwen4 is selected). Verified agent list reports llama.cpp/Qwen4... after update.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

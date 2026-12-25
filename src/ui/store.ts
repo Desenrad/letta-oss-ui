@@ -867,7 +867,25 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const [agents, settings] = await Promise.all([api.listAgents(), api.getSettings()]);
       set({ agents, agentsLoaded: true, settings });
-      void get().refreshModels();
+      await get().refreshModels();
+      const models = get().models;
+      // If the remembered model differs from a stale local agent default (for
+      // example after loading Qwen4 while the agent still said Dory2), align it
+      // so new chats and reflection turns use the actual selected model.
+      const remembered = settings.lastModel;
+      const chosen = remembered ? resolveRememberedModel(remembered, models) : null;
+      const target = chosen ? catalogHandle(serverModelHandle(chosen, models), models) : null;
+      const localAgent = agents.find((item) => item.id === settings.agentId);
+      if (target && localAgent?.model?.startsWith("llama-cpp/") && localAgent.model !== target) {
+        void api
+          .updateAgent(localAgent.id, { model: target })
+          .then((agent) => {
+            set((current) => ({
+              agents: current.agents.map((item) => (item.id === agent.id ? agent : item)),
+            }));
+          })
+          .catch(() => undefined);
+      }
       const connection = get().connection;
       if (connection?.status === "ready" && connection.providers) void get().loadProviders();
 
@@ -1624,6 +1642,22 @@ export const useAppStore = create<AppState>((set, get) => ({
     // Remember it in settings too: the picker lists it while nothing serves it,
     // and the app brings llama-server back up with it on the next launch.
     void get().saveSettings({ lastModel: handle }).catch(() => undefined);
+    // Keep the local agent's default model in sync too (new chats, reflection
+    // integrations, and other background turns use the agent default).
+    const state = get();
+    const agentId = state.agentId;
+    const selected = selectModel(state, state.activeId ?? NEW_CHAT) ?? handle;
+    const target = catalogHandle(serverModelHandle(selected, state.models), state.models);
+    if (agentId && target) {
+      void api
+        .updateAgent(agentId, { model: target })
+        .then((agent) => {
+          set((current) => ({
+            agents: current.agents.map((item) => (item.id === agent.id ? agent : item)),
+          }));
+        })
+        .catch(() => undefined);
+    }
   },
 
   setDraft: (text) =>
