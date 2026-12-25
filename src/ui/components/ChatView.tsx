@@ -590,7 +590,7 @@ export function ChatView() {
         ) : (
           <div
             ref={contentRef}
-            style={{ paddingBottom: `${Math.max(120, dockHeight + 20)}px` }}
+            style={{ paddingBottom: `${Math.max(96, dockHeight + 4)}px` }}
             className="md-body mx-auto grid w-full min-w-0 max-w-[1400px] gap-4 px-6 pt-6"
           >
             {loadingFirstPage && (
