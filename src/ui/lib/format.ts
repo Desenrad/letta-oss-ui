@@ -389,10 +389,10 @@ export function toolLabel(name: string): string {
 const MODEL_SPEED_KEY = "oss-ui.modelSpeed";
 
 /** Measured speed per model handle, from turns that actually ran. */
-export function readModelSpeeds(): Record<string, { tokens: number; seconds: number }> {
+export function readModelSpeeds(): Record<string, { tokens: number; seconds: number; turns?: number }> {
   try {
     const raw = globalThis.localStorage?.getItem(MODEL_SPEED_KEY) ?? "{}";
-    return JSON.parse(raw) as Record<string, { tokens: number; seconds: number }>;
+    return JSON.parse(raw) as Record<string, { tokens: number; seconds: number; turns?: number }>;
   } catch {
     return {};
   }
@@ -401,8 +401,12 @@ export function readModelSpeeds(): Record<string, { tokens: number; seconds: num
 /** Add one turn's token and second counts to a model's running total. */
 export function addModelSpeed(model: string, tokens: number, seconds: number): void {
   const measured = readModelSpeeds();
-  const previous = measured[model] ?? { tokens: 0, seconds: 0 };
-  measured[model] = { tokens: previous.tokens + tokens, seconds: previous.seconds + seconds };
+  const previous = measured[model] ?? { tokens: 0, seconds: 0, turns: 0 };
+  measured[model] = {
+    tokens: previous.tokens + tokens,
+    seconds: previous.seconds + seconds,
+    turns: (previous.turns ?? 0) + 1,
+  };
   try {
     globalThis.localStorage?.setItem(MODEL_SPEED_KEY, JSON.stringify(measured));
   } catch {

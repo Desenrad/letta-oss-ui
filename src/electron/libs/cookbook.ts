@@ -118,6 +118,7 @@ export async function getCookbook(search = ""): Promise<CookbookReport> {
       tps: paramsB ? estimateSpeed(moe ? paramsB / Math.max(2, (info.experts ?? 1) / 12) : paramsB, onGpu) : null,
       score: paramsB ? Math.round(Math.min(30 + paramsB * 0.3, 60) * 10) / 10 : null,
       context: info.window ?? info.nativeWindow ?? null,
+      nativeContext: info.nativeWindow ?? info.window ?? null,
       quantisedContext: info.window !== null,
       fit: level,
       tools: info.capabilities.includes("tools"),

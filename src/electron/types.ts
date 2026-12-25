@@ -115,6 +115,8 @@ export type CookbookRow = {
   /** Heuristic quality score from parameter count, the same shape Odysseus uses. */
   score: number | null;
   context: number | null;
+  /** Largest context the model architecture supports (base capability stat). */
+  nativeContext?: number | null;
   /** True when the window comes from the model file rather than its architecture max. */
   quantisedContext: boolean;
   fit: "perfect" | "good" | "marginal" | "too_tight" | "no_fit" | "unknown";
@@ -673,6 +675,14 @@ export type AppRequests = {
   writeTextFile(path: string, text: string): { ok: boolean; error?: string };
   /** Copy a dropped file next to the app's data so media survives a move or delete. */
   copyText(text: string): boolean;
+  getWireSettings(): { ok: boolean; agentId: string; conversationId: string; url: string; error?: string };
+  saveWireSettings(input: { agentId: string; conversationId: string }): {
+    ok: boolean;
+    agentId: string;
+    conversationId: string;
+    url: string;
+    error?: string;
+  };
   saveMediaData(name: string, dataBase64: string): { ok: boolean; path?: string; error?: string };
   importMedia(path: string): { ok: boolean; path?: string; error?: string };
   /** Media attached to a conversation, persisted per chat. */

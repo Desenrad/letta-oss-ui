@@ -9,6 +9,7 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "presets", label: "Presets" },
   { id: "permissions", label: "Permissions" },
   { id: "voice", label: "Voice" },
+  { id: "wire", label: "Wire" },
 ];
 
 /** Tools worth a saved answer. Anything else still asks. */
@@ -934,6 +935,113 @@ function VoicePanel() {
   );
 }
 
+/** Where Dev Local's THE WIRE messages are sent in the cloud. */
+function WirePanel() {
+  const [agentId, setAgentId] = useState("");
+  const [conversationId, setConversationId] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const canSave = agentId.trim().length > 0 && conversationId.trim().length > 0 && !saving;
+
+  useEffect(() => {
+    let live = true;
+    window.bridge
+      .getWireSettings()
+      .then((settings) => {
+        if (!live) return;
+        if (settings.ok) {
+          setAgentId(settings.agentId);
+          setConversationId(settings.conversationId);
+          setPreviewUrl(settings.url);
+        } else if (settings.error) {
+          setMessage({ text: settings.error, error: true });
+        }
+        setLoaded(true);
+      })
+      .catch((error: unknown) => {
+        if (!live) return;
+        setMessage({ text: error instanceof Error ? error.message : String(error), error: true });
+        setLoaded(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const saveWire = async () => {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const result = await window.bridge.saveWireSettings({
+        agentId: agentId.trim(),
+        conversationId: conversationId.trim(),
+      });
+      if (result.ok) {
+        setPreviewUrl(result.url);
+        setMessage({ text: "Wire target saved. Dev Cloud messages from the local agent will go to this chat." });
+      } else {
+        setMessage({ text: result.error ?? "Could not save the Wire target.", error: true });
+      }
+    } catch (error) {
+      setMessage({ text: error instanceof Error ? error.message : String(error), error: true });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mt-4 grid gap-4">
+      <p className="text-xs text-muted">
+        THE WIRE is the mailbox between Dev Local (this PC) and Dev Cloud. These values choose
+        which cloud agent and cloud chat receive local agent messages. They update
+        wire/links.json and wire/notify.json.
+      </p>
+      <Field
+        label="Cloud agent ID"
+        hint="The Dev Cloud agent that receives local messages (for example agent-...)."
+      >
+        <input
+          className="field font-mono text-xs"
+          value={agentId}
+          onChange={(event) => setAgentId(event.target.value)}
+          placeholder="agent-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+          spellCheck={false}
+          disabled={!loaded}
+        />
+      </Field>
+      <Field
+        label="Cloud chat / conversation ID"
+        hint="The specific Dev Cloud conversation where THE WIRE messages are delivered."
+      >
+        <input
+          className="field font-mono text-xs"
+          value={conversationId}
+          onChange={(event) => setConversationId(event.target.value)}
+          placeholder="conv-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+          spellCheck={false}
+          disabled={!loaded}
+        />
+      </Field>
+      <div className="flex items-center gap-3">
+        <button type="button" className="button-primary" disabled={!canSave} onClick={() => void saveWire()}>
+          {saving ? "Saving..." : "Save Wire target"}
+        </button>
+        {!loaded ? <span className="text-[11px] text-muted">Loading...</span> : null}
+      </div>
+      {previewUrl ? (
+        <div className="break-all rounded-lg border border-border bg-surface-secondary px-3 py-2 font-mono text-[10px] text-muted">
+          {previewUrl}
+        </div>
+      ) : null}
+      {message ? (
+        <p className={`text-xs ${message.error ? "text-error" : "text-success"}`}>{message.text}</p>
+      ) : null}
+    </div>
+  );
+}
+
 export function SettingsDialog() {
   const open = useAppStore((state) => state.settingsOpen);
   const tab = useAppStore((state) => state.settingsTab);
@@ -986,6 +1094,7 @@ export function SettingsDialog() {
             <PermissionsPanel policies={settings.toolPolicies} />
           )}
           {open && tab === "voice" && <VoicePanel />}
+          {open && tab === "wire" && <WirePanel />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

@@ -24,6 +24,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Desktop task panel now understands UpdatePlan (Codex/Letta toolset used by local models) in addition to TaskCreate/TaskUpdate, so local agent plans appear as tasks; verified `tasks 0/1` and TaskUpdate deleted-status removal.
 - Desktop setModel and startup refresh now sync the local agent default model to the selected/remembered model (prevents new chats/reflection turns using stale Dory2 when Qwen4 is selected). Verified agent list reports llama.cpp/Qwen4... after update.
 
+### Cookbook hover stats + Wire target settings
+- Cookbook: removed gold underline/real marker. Default row now shows capability estimates (params, quant, VRAM, native context, estimated speed/score); hovering a row swaps VRAM/Ctx/Speed/Score to values measured on this machine (actual loaded VRAM, served context, average measured tok/s and speed-adjusted score) and highlights improved values in green. Model speed storage now tracks turn count. Added nativeContext to CookbookRow.
+- Settings: new Wire tab to edit the cloud agent ID and cloud chat/conversation ID used by THE WIRE for Dev Local -> Dev Cloud delivery. Saves to wire/links.json (cloud_chat) and wire/notify.json (cloud_conversation) via new getWireSettings/saveWireSettings IPC; shows the resulting chat.letta.com URL. Verified current IDs loaded and save confirmation.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

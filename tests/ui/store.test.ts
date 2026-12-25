@@ -171,6 +171,13 @@ function createBridge() {
     readTextFile: vi.fn(() => ({ ok: true, text: "" })),
     writeTextFile: vi.fn(() => ({ ok: true })),
     copyText: vi.fn(() => true),
+    getWireSettings: vi.fn(() => ({ ok: true, agentId: "agent-test", conversationId: "conv-test", url: "" })),
+    saveWireSettings: vi.fn((input: { agentId: string; conversationId: string }) => ({
+      ok: true,
+      agentId: input.agentId,
+      conversationId: input.conversationId,
+      url: "",
+    })),
     saveMediaData: vi.fn((name: string): { ok: boolean; path?: string } => ({ ok: true, path: `C:/data/media/1-${name}` })),
     importMedia: vi.fn((path: string): { ok: boolean; path?: string; error?: string } => ({
       ok: true,

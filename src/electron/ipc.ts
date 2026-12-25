@@ -1,6 +1,6 @@
 import { BrowserWindow, clipboard, dialog, ipcMain } from "electron";
 import { copyFileSync, mkdirSync } from "node:fs";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { app } from "electron";import type { AppEvent, AppRequests } from "./types.js";
 import {
@@ -203,6 +203,64 @@ const handlers: Handlers = {
   },
   // Media is copied into the app's data directory: a file on a network share or
   // in a temp folder would leave a dead entry in the list once it moved.
+  getWireSettings: (): { ok: boolean; agentId: string; conversationId: string; url: string; error?: string } => {
+    const wireDir = process.env.LETTA_WIRE_DIR || "C:\\Users\\PC\\Documents\\LettaRemote\\wire";
+    try {
+      const links = JSON.parse(readFileSync(join(wireDir, "links.json"), "utf8")) as Record<string, unknown>;
+      const cloud = (links.cloud_chat ?? {}) as Record<string, unknown>;
+      const agentId = String(cloud.agent_id ?? "");
+      const conversationId = String(cloud.conversation_id ?? "");
+      const url = String(cloud.url ?? "");
+      return { ok: true, agentId, conversationId, url };
+    } catch (error) {
+      return { ok: false, agentId: "", conversationId: "", url: "", error: describeError(error) };
+    }
+  },
+  saveWireSettings: (input: { agentId: string; conversationId: string }): { ok: boolean; agentId: string; conversationId: string; url: string; error?: string } => {
+    const wireDir = process.env.LETTA_WIRE_DIR || "C:\\Users\\PC\\Documents\\LettaRemote\\wire";
+    const agentId = String(input?.agentId ?? "").trim();
+    const conversationId = String(input?.conversationId ?? "").trim();
+    if (!agentId || !conversationId) {
+      return { ok: false, agentId, conversationId, url: "", error: "Agent ID and chat/conversation ID are both required." };
+    }
+    const url = `https://chat.letta.com/chat/${encodeURIComponent(agentId)}?conversation=${encodeURIComponent(conversationId)}`;
+    const writeJson = (file: string, doc: unknown): void => {
+      const target = join(wireDir, file);
+      const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
+      writeFileSync(tmp, JSON.stringify(doc, null, 1), "utf8");
+      renameSync(tmp, target);
+    };
+    try {
+      const linksPath = join(wireDir, "links.json");
+      const links = JSON.parse(readFileSync(linksPath, "utf8")) as Record<string, unknown>;
+      const existing = (links.cloud_chat ?? {}) as Record<string, unknown>;
+      links.cloud_chat = {
+        ...existing,
+        label: String(existing.label || "Dev Cloud chat"),
+        url,
+        agent_id: agentId,
+        conversation_id: conversationId,
+      };
+      writeJson("links.json", links);
+    } catch (error) {
+      return { ok: false, agentId, conversationId, url, error: `Could not update links.json: ${describeError(error)}` };
+    }
+    try {
+      const notifyPath = join(wireDir, "notify.json");
+      const notify = JSON.parse(readFileSync(notifyPath, "utf8")) as Record<string, unknown>;
+      const cloud = (notify.cloud_conversation ?? {}) as Record<string, unknown>;
+      notify.cloud_conversation = {
+        ...cloud,
+        agent_id: agentId,
+        conversation_id: conversationId,
+        url,
+      };
+      writeJson("notify.json", notify);
+    } catch {
+      // notify.json is optional (no watcher configured); links.json is enough for wire.py.
+    }
+    return { ok: true, agentId, conversationId, url };
+  },
   copyText: (text: string): boolean => {
     try {
       clipboard.writeText(String(text));

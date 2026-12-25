@@ -65,6 +65,24 @@ function HubBadge({ repo }: { repo: HubModelRepo }) {
 
 type SortKey = "fit" | "name" | "paramsB" | "requiredGb" | "context" | "tps" | "score" | "mode";
 
+function normalizeSpeedKey(value: string): string {
+  return value
+    .replace(/^(?:llama\.cpp|llama-cpp|ollama)\//i, "")
+    .replace(/\.gguf$/i, "")
+    .trim();
+}
+
+function measuredSpeedFor(
+  rowName: string,
+  speeds: Record<string, { tokens: number; seconds: number; turns?: number }>,
+) {
+  const key = normalizeSpeedKey(rowName);
+  for (const [name, run] of Object.entries(speeds)) {
+    if (normalizeSpeedKey(name) === key && run.seconds > 0) return run;
+  }
+  return null;
+}
+
 export function ModelPicker({
   value,
   onChange,
@@ -96,6 +114,8 @@ export function ModelPicker({
   // The left search box drives both; the right pane only ever shows details.
   const [showInstalled, setShowInstalled] = useState(true);
   const [mostUsed, setMostUsed] = useState(true);
+  const [modelSpeeds, setModelSpeeds] = useState(readModelSpeeds);
+  const [hoveredRow, setHoveredRow] = useState<string | null>(null);
   const [hub, setHub] = useState<HubSearchReport | null>(null);
   const [hubBusy, setHubBusy] = useState(false);
   const [hubError, setHubError] = useState("");
@@ -202,17 +222,8 @@ export function ModelPicker({
       setScanning(true);
       try {
         const scanned = await window.bridge.getCookbook(term);
-        // Speeds measured in past turns replace the estimate for their model:
-        // the estimate is a formula, the measurement is what it actually ran at.
-        const measured = readModelSpeeds();
-        setReport({
-          ...scanned,
-          rows: scanned.rows.map((row) => {
-            const run = measured[row.name];
-            if (!run || run.seconds <= 0) return row;
-            return { ...row, tps: Math.round((run.tokens / run.seconds) * 10) / 10, tpsMeasured: true };
-          }),
-        });
+        setReport(scanned);
+        setModelSpeeds(readModelSpeeds());
       } finally {
         setScanning(false);
       }
@@ -881,9 +892,38 @@ export function ModelPicker({
                   <tbody>
                     {rows.map((row) => {
                       const selected = (value ?? "").replace(/^ollama\//, "") === row.name;
+                      const hovered = hoveredRow === row.name;
+                      const run = measuredSpeedFor(row.name, modelSpeeds);
+                      const actualTps =
+                        run && run.seconds > 0 ? Math.round((run.tokens / run.seconds) * 10) / 10 : null;
+                      const actualVram =
+                        row.servedVramGb && row.servedVramGb > 0 ? row.servedVramGb : null;
+                      const baseContext = row.nativeContext ?? row.context ?? null;
+                      const actualContext = row.quantisedContext ? row.context : row.context;
+                      const actualScore =
+                        actualTps !== null && row.tps && row.score !== null
+                          ? Math.round(
+                              row.score *
+                                Math.min(1.25, Math.max(0.75, actualTps / Math.max(1, row.tps))) *
+                                10,
+                            ) / 10
+                          : null;
+                      const showVram = hovered && actualVram !== null ? actualVram : row.requiredGb;
+                      const showContext = hovered && actualContext !== null ? actualContext : baseContext;
+                      const showTps = hovered && actualTps !== null ? actualTps : row.tps;
+                      const showScore = hovered && actualScore !== null ? actualScore : row.score;
+                      const betterVram = hovered && actualVram !== null && actualVram < row.requiredGb;
+                      const betterContext = hovered && actualContext !== null && baseContext !== null && actualContext > baseContext;
+                      const betterTps = hovered && actualTps !== null && row.tps !== null && actualTps > row.tps;
+                      const betterScore = hovered && actualScore !== null && row.score !== null && actualScore > row.score;
+                      const statClass = (better: boolean) =>
+                        `py-1.5 pr-3 text-right tabular-nums ${better ? "font-semibold text-success" : "text-muted"}`;
                       return (
                         <tr
                           key={row.name}
+                          title="Hover to compare the model's capability estimates with stats measured on this system"
+                          onMouseEnter={() => setHoveredRow(row.name)}
+                          onMouseLeave={() => setHoveredRow((name) => (name === row.name ? null : name))}
                           onClick={() => {
                             // A served model is addressed by its own name, not an
                             // ollama/ handle: Ollama does not own that process.
@@ -975,31 +1015,17 @@ export function ModelPicker({
                             {row.paramsB ? `${row.paramsB}B` : "?"}
                           </td>
                           <td className="py-1.5 pr-3 font-mono text-[10px] text-muted">{row.quant ?? "?"}</td>
-                          <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
-                            {row.requiredGb.toFixed(1)}
+                          <td className={statClass(betterVram)} title={hovered && actualVram === null ? "No measured VRAM yet" : undefined}>
+                            {showVram !== null && showVram !== undefined ? Number(showVram).toFixed(1) : "?"}
                           </td>
-                          <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
-                            {row.context ? `${Math.round(row.context / 1024)}k` : "?"}
+                          <td className={statClass(betterContext)}>
+                            {showContext ? `${Math.round(showContext / 1024)}k` : "?"}
                           </td>
-                          <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
-                            <span
-                              style={
-                                row.tpsMeasured
-                                  ? {
-                                      textDecoration: "underline",
-                                      textDecorationColor: "#d4a72c",
-                                      textDecorationThickness: "2px",
-                                      textUnderlineOffset: "3px",
-                                    }
-                                  : undefined
-                              }
-                              title={row.tpsMeasured ? "Measured from turns this model ran" : undefined}
-                            >
-                              {row.tps ? `${row.tps} t/s` : "?"}
-                            </span>
+                          <td className={statClass(betterTps)} title={hovered && actualTps === null ? "No measured speed yet" : undefined}>
+                            {showTps ? `${showTps} t/s` : "?"}
                           </td>
-                          <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
-                            {row.score ?? "?"}
+                          <td className={statClass(betterScore)}>
+                            {showScore ?? "?"}
                           </td>
                           <td className="py-1.5 text-muted">
                             {row.source === "server" ? "server" : row.mode}
