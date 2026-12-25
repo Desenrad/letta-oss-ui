@@ -877,9 +877,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       const target = chosen ? catalogHandle(serverModelHandle(chosen, models), models) : null;
       const localAgent = agents.find((item) => item.id === settings.agentId);
       if (target && localAgent?.model?.startsWith("llama-cpp/") && localAgent.model !== target) {
-        void api
-          .updateAgent(localAgent.id, { model: target })
+        void Promise.resolve(api.updateAgent(localAgent.id, { model: target }))
           .then((agent) => {
+            if (!agent) return;
             set((current) => ({
               agents: current.agents.map((item) => (item.id === agent.id ? agent : item)),
             }));
@@ -1649,9 +1649,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const selected = selectModel(state, state.activeId ?? NEW_CHAT) ?? handle;
     const target = catalogHandle(serverModelHandle(selected, state.models), state.models);
     if (agentId && target) {
-      void api
-        .updateAgent(agentId, { model: target })
+      void Promise.resolve(api.updateAgent(agentId, { model: target }))
         .then((agent) => {
+          if (!agent) return;
           set((current) => ({
             agents: current.agents.map((item) => (item.id === agent.id ? agent : item)),
           }));
