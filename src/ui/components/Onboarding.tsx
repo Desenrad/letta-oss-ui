@@ -262,7 +262,7 @@ export function Onboarding() {
 
   if (phase === "phone-ask" || phase === "phone-guide") {
     return (
-      <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/65 p-6">
+      <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/65 p-6 pointer-events-auto" style={{ pointerEvents: "auto" }} onPointerDown={(event) => event.stopPropagation()}>
         <div role="dialog" aria-modal="false" aria-label="Phone access" className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl">
           {phase === "phone-ask" ? (
             <>
@@ -299,7 +299,7 @@ export function Onboarding() {
 
   if (phase === "map") {
     return (
-      <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/65 p-6">
+      <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/65 p-6 pointer-events-auto" style={{ pointerEvents: "auto" }} onPointerDown={(event) => event.stopPropagation()}>
         <div role="dialog" aria-modal="false" aria-label="Feature map" className="flex max-h-[90vh] w-[min(94vw,64rem)] flex-col rounded-2xl border border-border bg-surface p-6 shadow-2xl">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -350,7 +350,7 @@ export function Onboarding() {
   const imageLeft = tipLeft - imageWidth - 14 >= 12 ? tipLeft - imageWidth - 14 : Math.min(window.innerWidth - imageWidth - 12, tipLeft + tipWidth + 14);
 
   return (
-    <div className="fixed inset-0 z-[95]" role="dialog" aria-modal="false" aria-label="Welcome tour">
+    <div className="fixed inset-0 z-[95] pointer-events-auto" style={{ pointerEvents: "auto" }} role="dialog" aria-modal="false" aria-label="Welcome tour" onPointerDown={(event) => event.stopPropagation()}>
       <div className="pointer-events-none absolute inset-0">
         {rect ? (
           <div

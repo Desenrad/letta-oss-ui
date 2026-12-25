@@ -1328,7 +1328,7 @@ export function SettingsDialog() {
   const openSettings = useAppStore((state) => state.openSettings);
 
   return (
-    <Dialog.Root open={open} onOpenChange={setSettingsOpen}>
+    <Dialog.Root open={open} onOpenChange={setSettingsOpen} modal={false}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]" />
         <Dialog.Content
