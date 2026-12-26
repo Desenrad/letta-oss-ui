@@ -469,6 +469,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Tour permissions step, interactive Providers step, last-step Start chatting, folder tip clamp, mojibake fix
 - Added permission modes safety step; Providers clickable during tour with now-or-later note; Start chatting moved to final step; folder tip measured/clamped on-screen; fixed literal ? in note.
 
+### Strata auto-load notifications/sound + missing Qwen4 preflight guidance
+- Switching to Strata from Cookbook/engine toggle now shows progress toast, completion/error toast, and load/error chime; missing Strata or Qwen4 files explain how to install/prepare.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

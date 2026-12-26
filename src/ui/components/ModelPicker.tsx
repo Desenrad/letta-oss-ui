@@ -648,14 +648,22 @@ export function ModelPicker({
         return;
       }
       setStrataBusy(true);
+      const notice = startNotice("Starting Strata...", "Loading the Qwen4 preset on :8091");
       try {
         const result = await window.bridge.connectStrata();
         if (result.ok && result.handle) {
+          notice.finish("Strata ready - Qwen4 loaded", "done", result.model ?? result.handle);
           choose(result.handle);
           setOpen(false);
         } else {
-          setStrataMessage(result.error ?? "Strata is not available.");
+          const message = result.error ?? "Strata is not available.";
+          setStrataMessage(message);
+          notice.finish("Could not start Strata", "error", message);
         }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setStrataMessage(message);
+        notice.finish("Could not start Strata", "error", message);
       } finally {
         setStrataBusy(false);
       }
@@ -1151,6 +1159,7 @@ export function ModelPicker({
                       if (localEngine === "llama") return;
                       setStrataBusy(true);
                       setStrataMessage("Stopping Strata and loading llama.cpp...");
+                      const notice = startNotice("Switching to llama.cpp...", "Stopping Strata and loading the model on :8099");
                       try {
                         const result = await window.bridge.switchLocalEngine({ engine: "llama" });
                         if (result.ok && result.handle) {
@@ -1159,11 +1168,16 @@ export function ModelPicker({
                           await useAppStore.getState().refreshModels(true);
                           setStrataStatus({ running: false, models: [] });
                           setStrataMessage(`Active engine: llama.cpp - ${result.model ?? result.handle}`);
+                          notice.finish(`${result.model ?? result.handle} loaded`, "done", "llama.cpp is ready on :8099");
                         } else {
-                          setStrataMessage(result.error ?? "Could not switch to llama.cpp.");
+                          const message = result.error ?? "Could not switch to llama.cpp.";
+                          setStrataMessage(message);
+                          notice.finish("Could not switch to llama.cpp", "error", message);
                         }
                       } catch (error) {
-                        setStrataMessage(error instanceof Error ? error.message : String(error));
+                        const message = error instanceof Error ? error.message : String(error);
+                        setStrataMessage(message);
+                        notice.finish("Could not switch to llama.cpp", "error", message);
                       } finally {
                         setStrataBusy(false);
                       }
@@ -1180,6 +1194,12 @@ export function ModelPicker({
                       if (localEngine === "strata" && strataStatus?.running) return;
                       setStrataBusy(true);
                       setStrataMessage(localEngine === "strata" ? "Starting Strata on :8091... this can take up to a minute." : "Stopping llama.cpp and starting Strata on :8091... this can take up to a minute.");
+                      const notice = startNotice(
+                        "Starting Strata...",
+                        localEngine === "strata"
+                          ? "Loading the Qwen4 preset on :8091"
+                          : "Stopping llama.cpp and loading the Qwen4 preset on :8091",
+                      );
                       try {
                         const result = await window.bridge.switchLocalEngine({ engine: "strata" });
                         if (result.ok && result.handle) {
@@ -1188,11 +1208,16 @@ export function ModelPicker({
                           await useAppStore.getState().refreshModels(true);
                           setStrataStatus({ running: true, models: result.model ? [result.model] : [] });
                           setStrataMessage(`Active engine: Strata - ${result.model ?? result.handle}`);
+                          notice.finish(`Strata ready - ${result.model ?? "Qwen4"} loaded`, "done", "Strata is serving on :8091");
                         } else {
-                          setStrataMessage(result.error ?? "Could not switch to Strata.");
+                          const message = result.error ?? "Could not switch to Strata.";
+                          setStrataMessage(message);
+                          notice.finish("Could not start Strata", "error", message);
                         }
                       } catch (error) {
-                        setStrataMessage(error instanceof Error ? error.message : String(error));
+                        const message = error instanceof Error ? error.message : String(error);
+                        setStrataMessage(message);
+                        notice.finish("Could not start Strata", "error", message);
                       } finally {
                         setStrataBusy(false);
                       }

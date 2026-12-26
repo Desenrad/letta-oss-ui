@@ -7,7 +7,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getSettings } from "./settings.js";
 
@@ -87,6 +87,53 @@ export async function probeStrataModels(): Promise<string[]> {
   }
 }
 
+/** Check that Strata's saved Qwen4 preset config and its model/pack files exist.
+ * Strata's launch command serves existing files; it does not install models. */
+function checkStrataPresetFiles(): { ok: true } | { ok: false; error: string } {
+  const launchDir = join(process.env.LOCALAPPDATA || "", "Strata", "launch");
+  const presetFile = join(launchDir, `${STRATA_PRESET.toLowerCase()}.json`);
+  if (!existsSync(presetFile)) {
+    return {
+      ok: false,
+      error:
+        "Strata is installed, but its Qwen4 preset has not been set up yet. Open Strata and download/prepare Qwen4 (or run: strata install), then try again - or use llama.cpp/Ollama instead.",
+    };
+  }
+  try {
+    const config = JSON.parse(readFileSync(presetFile, "utf8")) as {
+      args?: string[];
+      tokenizer?: string;
+    };
+    const args = Array.isArray(config.args) ? config.args : [];
+    const pathFlags = new Set([
+      "--pack",
+      "--native",
+      "--native-dense-gguf",
+      "--ple-gguf",
+      "--expert-profile",
+      "--qwen4-mtp",
+      "--dfly-model",
+    ]);
+    const paths: string[] = [];
+    for (let i = 0; i < args.length; i += 1) {
+      const flag = args[i];
+      if (flag && pathFlags.has(flag) && args[i + 1]) paths.push(args[i + 1]!);
+    }
+    if (config.tokenizer) paths.push(config.tokenizer);
+    const missing = [...new Set(paths)].filter((item) => !existsSync(item));
+    if (missing.length > 0) {
+      const names = missing.map((item) => item.split(/[\\/]/).pop() || item).slice(0, 4);
+      return {
+        ok: false,
+        error: `Strata's Qwen4 preset is missing model files (${names.join(", ")}). Open Strata and finish downloading/preparing Qwen4 (or run: strata install), then try again - or use llama.cpp/Ollama instead.`,
+      };
+    }
+  } catch {
+    // Unreadable preset config: let the launcher report its own error.
+  }
+  return { ok: true };
+}
+
 /**
  * Strata up and serving on :8091. When it is down, launch the preset and poll
  * until it answers; a cold load of the 128K preset takes minutes, so the poll
@@ -100,8 +147,14 @@ export async function ensureStrata(
   if (models.length === 0) {
     const launcher = strataLauncherPath();
     if (!existsSync(launcher)) {
-      return { ok: false, error: `Strata launcher not found: ${launcher}` };
+      return {
+        ok: false,
+        error:
+          "Strata is not installed on this PC. Install Strata to use its Qwen4 preset, or switch to llama.cpp/Ollama instead.",
+      };
     }
+    const preflight = checkStrataPresetFiles();
+    if (!preflight.ok) return { ok: false, error: preflight.error };
     if (!launchStrataPreset()) {
       return { ok: false, error: `Strata launcher failed to start: ${launcher}` };
     }
