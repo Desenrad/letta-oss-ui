@@ -292,6 +292,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Developer mode source search
 - Added Search code button (Alt+Shift+F) in developer toolbar and Vite `/__source-search` endpoint scanning src files; results show file:line + snippet and open the file in Files pane.
 
+### In-file search, code pane header alignment, developer buttons in chat header, manual code-comment pass
+- FilePane: in-file Find (Ctrl+F / Find button in Developer mode) with highlight, match count, prev/next, active-match scroll; pane header now h-12 and top-aligned with chat header.
+- Inspect and Search code moved from bottom-left toolbar to chat header far left of chat title.
+- Started manual module-header documentation comments across store, main, ipc, runtime, FilePane, ModelPicker, MemoryMap3D, DeveloperInspector.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

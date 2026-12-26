@@ -1,3 +1,14 @@
+/*
+ * Model chip + Cookbook modal.
+ *
+ * The chip opens the Cookbook and shows model loaded state: loaded models get
+ * an X to unload (Strata's X stops the engine through the verified
+ * unloadStrata IPC); unloaded ones get a checkmark to load. It also hosts the
+ * AgentStatusIcon (light blue when loaded, grey unloaded, glow while running).
+ * The modal handles local llama.cpp/Ollama/Strata models, dependencies,
+ * providers handoff and model scanning/loading. Engine switches stop the other
+ * engine first because both need the same GPU.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CookbookReport,

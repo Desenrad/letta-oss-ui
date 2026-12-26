@@ -1,3 +1,12 @@
+/*
+ * Native request table exposed to the renderer as `window.bridge.*`.
+ *
+ * Each key matches an `AppRequests` method in types.ts; preload.cts forwards
+ * the call through IPC and wraps the result in a Promise. This module is the
+ * boundary for filesystem, dialogs, memory, models/engines (llama-server,
+ * Ollama, Strata), providers, voice, settings and model preloading. If you add
+ * a bridge method, update types.ts, preload.cts and the test mock together.
+ */
 import { BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain } from "electron";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";

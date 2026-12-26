@@ -7,6 +7,7 @@ import { AppearanceBar } from "./AppearanceBar";
 import { ApprovalPanel } from "./ApprovalPanel";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { Composer, FolderMenu } from "./Composer";
+import { DeveloperInspector } from "./DeveloperInspector";
 import { ModelPicker } from "./ModelPicker";
 import { NotesPane } from "./NotesPane";
 import { TranscriptRow } from "./Transcript";
@@ -459,6 +460,9 @@ export function ChatView() {
       style={{ "--agent-name": JSON.stringify(agent?.name || "Dev") } as CSSProperties}
     >
       <header className="app-drag relative flex h-12 shrink-0 items-center justify-center gap-2 border-b border-border px-6">
+        <div className="absolute left-3 top-0 flex h-12 items-center gap-2">
+          <DeveloperInspector />
+        </div>
         <div className="absolute right-3 top-0 flex h-12 items-center gap-2">
           <ArtifactsPanel rows={rows} />
           <AppearanceBar />

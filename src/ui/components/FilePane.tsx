@@ -1,4 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+/*
+ * Right-hand code/file pane.
+ *
+ * Opens from a file click, drag/drop or Developer mode source links
+ * (`openDroppedFile`). Shows the file read view, switches to a textarea on
+ * click, autosaves after a pause, follows changes written by the agent, tracks
+ * changed lines, supports selecting text to reference in the composer, and in
+ * Developer mode offers in-file Find (Ctrl+F) with highlighted matches and
+ * next/previous navigation. Its h-12 header aligns with the chat header.
+ */
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAppStore } from "../store";
 import { CloseIcon } from "./icons";
 import { SplitHandle } from "./SplitHandle";
@@ -40,6 +50,10 @@ export function FilePane() {
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
+  const developerMode = useAppStore((state) => state.settings?.developerMode ?? false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findText, setFindText] = useState("");
+  const [matchIndex, setMatchIndex] = useState(0);
 
   const path = pane?.path ?? "";
   const base = pane?.text ?? "";
@@ -79,19 +93,61 @@ export function FilePane() {
   useEffect(() => {
     if (!pane) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && developerMode) {
+        event.preventDefault();
+        setEditing(false);
+        setFindOpen(true);
+        return;
+      }
+      if (event.key !== "Escape" || !findOpen) return;
+      if (findOpen) {
+        event.stopPropagation();
+        setFindOpen(false);
+        return;
+      }
       // Leave the pane open while editing or a selection is pending.
       if (editing || selection) return;
       close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pane, editing, selection, close]);
-
-  if (!pane) return null;
+  }, [pane, editing, selection, close, findOpen, developerMode]);
 
   const lines = value.split("\n");
   const lineOf = (index: number) => value.slice(0, index).split("\n").length;
+  const needle = findText.trim().toLowerCase();
+  const matches: Array<{ line: number; start: number; end: number }> = [];
+  if (needle) {
+    lines.forEach((line, lineIndex) => {
+      const lower = line.toLowerCase();
+      let at = 0;
+      while (at <= lower.length) {
+        const found = lower.indexOf(needle, at);
+        if (found < 0) break;
+        matches.push({ line: lineIndex, start: found, end: found + needle.length });
+        at = found + Math.max(1, needle.length);
+      }
+    });
+  }
+  const matchesByLine = new Map<number, Array<{ start: number; end: number; index: number }>>();
+  matches.forEach((match, index) => {
+    const list = matchesByLine.get(match.line) ?? [];
+    list.push({ start: match.start, end: match.end, index });
+    matchesByLine.set(match.line, list);
+  });
+  const activeMatch = matches.length ? Math.min(matchIndex, matches.length - 1) : 0;
+
+  useEffect(() => {
+    if (!findOpen || !needle) return;
+    const timer = window.setTimeout(() => {
+      const mark = contentRef.current?.querySelector<HTMLElement>(`[data-file-match="${activeMatch}"]`);
+      mark?.scrollIntoView({ block: "center" });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [findOpen, needle, activeMatch, value]);
+
+  if (!pane) return null;
+
   const name = pane.path.split(/[\\/]/).pop() ?? pane.path;
 
   /**
@@ -130,11 +186,11 @@ export function FilePane() {
           the floating AppearanceBar with the hardware and zoom controls sits
           above that line, and must never be covered by an opened file. */}
       <aside
-        className="flex min-w-0 shrink-0 flex-col border-l border-border bg-surface-secondary pt-12"
+        className="flex min-w-0 shrink-0 flex-col border-l border-border bg-surface-secondary"
         style={{ width: `${Math.round(paneWidth * 100)}%` }}
       >
-        {/* Close sits on the left edge, away from the controls floating above. */}
-        <div className="flex shrink-0 items-center gap-2 border-b border-border py-2 pl-3 pr-3">
+        {/* Same h-12 as the chat header so the top borders line up. */}
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border pl-3 pr-3">
           <button
             type="button"
             className="shrink-0 rounded-md p-1 text-muted hover:bg-surface-tertiary hover:text-ink-800"
@@ -158,12 +214,76 @@ export function FilePane() {
             </button>
           ) : null}
           {status ? <span className="shrink-0 text-[10px] text-muted">{status}</span> : null}
+          {developerMode ? (
+            <button
+              type="button"
+              className="shrink-0 rounded-md px-1.5 py-1 text-[10px] text-muted hover:bg-surface-tertiary hover:text-ink-800"
+              title="Find in this file (Ctrl+F)"
+              onClick={() => {
+                setEditing(false);
+                setFindOpen(true);
+              }}
+            >
+              Find
+            </button>
+          ) : null}
           {pane.path ? (
             <button type="button" className="chip shrink-0" onClick={() => void save(value)}>
               Save
             </button>
           ) : null}
         </div>
+
+        {findOpen ? (
+          <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-1.5 text-[11px]">
+            <input
+              autoFocus
+              value={findText}
+              onChange={(event) => {
+                setFindText(event.target.value);
+                setMatchIndex(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  if (matches.length) setMatchIndex((current) => (current + (event.shiftKey ? -1 : 1) + matches.length) % matches.length);
+                }
+              }}
+              placeholder="Find in file..."
+              spellCheck={false}
+              className="field h-7 min-w-0 flex-1 py-0 text-xs"
+            />
+            <span className="w-12 shrink-0 text-right tabular-nums text-muted">
+              {matches.length ? `${activeMatch + 1}/${matches.length}` : "0/0"}
+            </span>
+            <button
+              type="button"
+              className="rounded px-1.5 py-0.5 text-muted hover:bg-surface-tertiary hover:text-ink-800 disabled:opacity-35"
+              disabled={!matches.length}
+              title="Previous match (Shift+Enter)"
+              onClick={() => setMatchIndex((current) => (current - 1 + matches.length) % matches.length)}
+            >
+              ?
+            </button>
+            <button
+              type="button"
+              className="rounded px-1.5 py-0.5 text-muted hover:bg-surface-tertiary hover:text-ink-800 disabled:opacity-35"
+              disabled={!matches.length}
+              title="Next match (Enter)"
+              onClick={() => setMatchIndex((current) => (current + 1) % matches.length)}
+            >
+              ?
+            </button>
+            <button
+              type="button"
+              className="rounded px-1.5 py-0.5 text-muted hover:bg-surface-tertiary hover:text-ink-800"
+              title="Close find (Esc)"
+              onClick={() => setFindOpen(false)}
+            >
+              ?
+            </button>
+          </div>
+        ) : null}
 
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {/* Reading view: text wraps, and a changed line is tinted in place. Click
@@ -218,7 +338,29 @@ export function FilePane() {
                   });
                 }}
               >
-                {line || " "}
+                {(() => {
+                  const hits = matchesByLine.get(index);
+                  if (!hits || hits.length === 0) return line || " ";
+                  const parts: ReactNode[] = [];
+                  let cursor = 0;
+                  for (const hit of hits) {
+                    if (hit.start > cursor) parts.push(line.slice(cursor, hit.start));
+                    parts.push(
+                      <mark
+                        key={hit.index}
+                        data-file-match={hit.index}
+                        className={`rounded-sm ${
+                          hit.index === activeMatch ? "bg-accent/50 text-ink-900" : "bg-accent/20 text-ink-900"
+                        }`}
+                      >
+                        {line.slice(hit.start, hit.end)}
+                      </mark>,
+                    );
+                    cursor = hit.end;
+                  }
+                  if (cursor < line.length) parts.push(line.slice(cursor));
+                  return parts;
+                })()}
               </div>
             ))}
           </div>

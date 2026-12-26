@@ -1,3 +1,15 @@
+/*
+ * 3D memory map (Three.js) for the Memory view.
+ *
+ * Builds the scene from `layoutMemory`: InstancedMesh fresnel orbs with a
+ * custom shader, inner-glow aura points, hierarchy/reference lines rendered
+ * behind orbs, traveling spline dots, twinkling stars, a curved black-hole
+ * bowl whose shadow/ring fade at the edges, and HTML bucket labels at one
+ * height above the orbs. Also implements bucket edit-drag (jelly motion +
+ * persisted offsets), camera orbit/fly/WASD easing, and applies MapAppearance
+ * settings from MemoryMap. The bowl is centered on actual node bounds so
+ * dragged buckets never leave it behind.
+ */
 import { useEffect, useRef, useState } from "react";
 import { layoutMemory, type MemoryFile, type MemoryLayoutStyle } from "./memoryLayout";
 

@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { AgentSettingsDialog } from "./components/AgentSettingsDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConnectionBanner } from "./components/ConnectionBanner";
-import { DeveloperInspector } from "./components/DeveloperInspector";
 import { ChatView } from "./components/ChatView";
 import { FilePane } from "./components/FilePane";
 import { FileViewer } from "./components/FileViewer";
@@ -91,7 +90,6 @@ export default function App() {
         <FilePane />
       </div>
       <ConnectionBanner />
-      <DeveloperInspector />
       <SettingsDialog />
       <NewAgentDialog />
       <AgentSettingsDialog />

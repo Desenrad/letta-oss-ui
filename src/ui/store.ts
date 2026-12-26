@@ -1,3 +1,14 @@
+/*
+ * Renderer state and behavior hub (Zustand).
+ *
+ * Everything the React UI reads lives here: connection/settings, agents,
+ * conversations and transcript rows, running turns, notices, presets, notes,
+ * media and the right-hand file pane. Native work goes through `window.bridge`
+ * (see preload.cts / ipc.ts); events arrive in `handleEvent` and are reduced
+ * into state. LocalStorage persistence helpers live at the top of their
+ * sections. Keep side effects out of components when the state is shared, and
+ * keep the AppRequests/AppEvents types in sync with src/electron/types.ts.
+ */
 import { create } from "zustand";
 import { addModelSpeed,
   readModelSpeeds,

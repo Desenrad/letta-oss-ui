@@ -1,3 +1,12 @@
+/*
+ * Letta runtime adapter.
+ *
+ * Wraps the @letta-ai/letta-agent-sdk session: connect/reconnect, send turns,
+ * stream transcript rows/tool calls/usage back as AppEvents, approvals and
+ * conversation lifecycle. It also handles memory notes and compaction
+ * reminders. Transport/socket errors surface here (including the automatic
+ * reconnect after "App-server socket closed").
+ */
 import { randomUUID } from "node:crypto";
 import {
   LettaAgentClient,

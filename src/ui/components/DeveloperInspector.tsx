@@ -1,3 +1,13 @@
+/*
+ * Developer mode tools (only rendered when Settings ? Developer is enabled).
+ *
+ * 1. Inspect (Alt+Shift+I): click a UI element to read its React fiber owner
+ *    chain, map component names to source via /__component-sources (Vite dev
+ *    middleware), and open the file in the right pane.
+ * 2. Search code (Alt+Shift+F): query /__source-search and list
+ *    file:line + snippet matches; click to open in the right pane.
+ * File mapping is dev-server only; production falls back to component names.
+ */
 import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "../store";
 import { CloseIcon } from "./icons";
@@ -188,21 +198,21 @@ export function DeveloperInspector() {
 
   return (
     <>
-      <div data-dev-inspector className="fixed bottom-3 left-3 z-[180] flex items-center gap-1.5">
+      <div data-dev-inspector className="flex items-center gap-1.5">
         <button
           type="button"
           onClick={() => {
             setActive((value) => !value);
             setRect(null);
           }}
-          className={`rounded-full border px-3 py-1.5 text-[11px] font-medium shadow-card transition-colors ${
+          className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
             active
-              ? "border-accent bg-accent text-brand-content"
-              : "border-border bg-surface/95 text-ink-800 hover:border-accent/50 hover:text-accent"
+              ? "border-accent bg-accent/15 text-accent shadow-[0_0_10px_rgba(154,245,220,0.25)]"
+              : "border-border bg-surface-secondary/90 text-muted hover:border-accent/50 hover:text-ink-800 hover:shadow-[0_0_10px_rgba(154,245,220,0.18)]"
           }`}
           title="Inspect element (Alt+Shift+I): click any UI element to see its source file and line"
         >
-          {active ? "Selecting element... (Esc)" : "Inspect"}
+          {active ? "Selecting..." : "Inspect"}
         </button>
         <button
           type="button"
@@ -210,10 +220,10 @@ export function DeveloperInspector() {
             setSearchOpen((value) => !value);
             setActive(false);
           }}
-          className={`rounded-full border px-3 py-1.5 text-[11px] font-medium shadow-card transition-colors ${
+          className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
             searchOpen
-              ? "border-accent bg-accent text-brand-content"
-              : "border-border bg-surface/95 text-ink-800 hover:border-accent/50 hover:text-accent"
+              ? "border-accent bg-accent/15 text-accent shadow-[0_0_10px_rgba(154,245,220,0.25)]"
+              : "border-border bg-surface-secondary/90 text-muted hover:border-accent/50 hover:text-ink-800 hover:shadow-[0_0_10px_rgba(154,245,220,0.18)]"
           }`}
           title="Search source code (Alt+Shift+F): find text in files, click a result to open it"
         >

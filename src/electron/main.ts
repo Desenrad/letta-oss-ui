@@ -1,3 +1,12 @@
+/*
+ * Electron main-process entry point.
+ *
+ * Owns the app lifecycle and BrowserWindow/splash, registers IPC handlers
+ * (`registerIpc`), initializes the Letta runtime session, starts the phone
+ * portal bridge, restores the last model/engine, and brings Strata up in the
+ * background when `localEngine === "strata"`. UI code never imports this file
+ * directly; it calls the bridge exposed by preload.cts.
+ */
 import {
   app,
   BrowserWindow,
