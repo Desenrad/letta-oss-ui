@@ -40,7 +40,7 @@ const api = window.bridge;
 
 /** Key for the chat that has not been sent yet. */
 export const NEW_CHAT = "new";
-const HISTORY_PAGE = 2000;
+const HISTORY_PAGE = 250;
 
 function friendlyMediaName(name: string): string {
   return name.replace(/^\d{13}-/, "");

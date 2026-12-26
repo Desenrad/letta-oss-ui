@@ -1,0 +1,170 @@
+/*
+ * Reads the full local backend conversation transcript (`messages.jsonl`) and
+ * projects it into ChatRows. The SDK's listMessages only returns the post-
+ * compaction in-context window; the JSONL keeps every message/tool/compaction,
+ * so scrolling to the top of a long chat can reload genuine older history.
+ */
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { ChatRow } from "../types.js";
+import { projectHistory } from "./transcript.js";
+
+type RawRow = Record<string, unknown>;
+
+const cache = new Map<string, { mtimeMs: number; size: number; rows: ChatRow[] }>();
+
+function localBackendDir(): string {
+  return process.env.LETTA_LOCAL_BACKEND_DIR || join(homedir(), ".letta", "lc-local-backend");
+}
+
+function conversationDir(conversationId: string): string {
+  const key = Buffer.from(`conversation:${conversationId}`, "utf8").toString("base64").replace(/=+$/, "");
+  return join(localBackendDir(), "conversations", key);
+}
+
+function textParts(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => {
+      if (typeof part === "string") return part;
+      if (!part || typeof part !== "object") return "";
+      const record = part as RawRow;
+      return record.type === "text" && typeof record.text === "string" ? record.text : "";
+    })
+    .join("");
+}
+
+function stampOf(row: RawRow, message: RawRow): unknown {
+  const metadata = message.metadata as RawRow | undefined;
+  return (
+    message.timestamp ??
+    metadata?.created_at ??
+    row.timestamp ??
+    metadata?.updated_at
+  );
+}
+
+/** Convert one raw local message row into the SDK's history message shape. */
+function convertMessage(row: RawRow, message: RawRow, out: RawRow[]): void {
+  const role = typeof message.role === "string" ? message.role : "";
+  const id = typeof message.id === "string" ? message.id : `${String(row.id ?? "msg")}`;
+  const date = stampOf(row, message);
+  const content = message.content as unknown;
+  if (role === "user") {
+    const text = textParts(content);
+    if (!text.trim()) return;
+    out.push({
+      id,
+      otid: typeof message.otid === "string" ? message.otid : undefined,
+      message_type: "user_message",
+      content: [{ type: "text", text }],
+      date,
+    });
+    return;
+  }
+  if (role === "assistant") {
+    const parts = Array.isArray(content) ? content : [{ type: "text", text: textParts(content) }];
+    let textBuffer = "";
+    const flushText = () => {
+      if (!textBuffer.trim()) {
+        textBuffer = "";
+        return;
+      }
+      out.push({
+        id: `${id}:text:${out.length}`,
+        message_type: "assistant_message",
+        content: [{ type: "text", text: textBuffer }],
+        date,
+      });
+      textBuffer = "";
+    };
+    parts.forEach((rawPart, index) => {
+      if (!rawPart || typeof rawPart !== "object") return;
+      const part = rawPart as RawRow;
+      if (part.type === "thinking" && typeof part.thinking === "string" && part.thinking.trim()) {
+        flushText();
+        out.push({
+          id: `${id}:thinking:${index}`,
+          message_type: "reasoning_message",
+          reasoning: part.thinking,
+          content: [{ type: "text", text: part.thinking }],
+          date,
+        });
+      } else if (part.type === "text" && typeof part.text === "string") {
+        textBuffer += part.text;
+      } else if (part.type === "toolCall" && typeof part.id === "string") {
+        flushText();
+        out.push({
+          id: `${id}:tool:${part.id}`,
+          message_type: "tool_call_message",
+          tool_call: {
+            id: part.id,
+            name: typeof part.name === "string" ? part.name : "tool",
+            arguments: part.arguments ?? {},
+          },
+          date,
+        });
+      }
+    });
+    flushText();
+    return;
+  }
+  if (role === "toolResult") {
+    const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : "";
+    if (!toolCallId) return;
+    out.push({
+      id: `${id}:result`,
+      message_type: "tool_return_message",
+      tool_call_id: toolCallId,
+      status: message.isError ? "error" : "success",
+      content: [{ type: "text", text: textParts(content) }],
+      date,
+    });
+  }
+}
+
+/** Full projected transcript for a local-backend conversation, or null when unavailable. */
+export function loadLocalConversationRows(conversationId: string): ChatRow[] | null {
+  const path = join(conversationDir(conversationId), "messages.jsonl");
+  if (!existsSync(path)) return null;
+  let stat;
+  try {
+    stat = statSync(path);
+  } catch {
+    return null;
+  }
+  const cached = cache.get(path);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.rows;
+  try {
+    const lines = readFileSync(path, "utf8").split(/\r?\n/);
+    const converted: RawRow[] = [];
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      let row: RawRow;
+      try {
+        row = JSON.parse(trimmed) as RawRow;
+      } catch {
+        continue;
+      }
+      if (row.type === "message" && row.message && typeof row.message === "object") {
+        convertMessage(row, row.message as RawRow, converted);
+      } else if (row.type === "compaction") {
+        // Include the embedded summarization alert (so projectHistory emits the
+        // compaction divider) plus the record itself (for full summary/stats).
+        if (row.message && typeof row.message === "object") {
+          convertMessage(row, row.message as RawRow, converted);
+        }
+        converted.push(row);
+      }
+    }
+    // projectHistory expects newest-first input when called with order "desc".
+    const rows = projectHistory([...converted].reverse() as never);
+    cache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, rows });
+    return rows;
+  } catch {
+    return null;
+  }
+}

@@ -24,7 +24,7 @@ import { TranscriptRow } from "./Transcript";
 import { ArrowDownIcon, CloseIcon, Spinner } from "./icons";
 
 const FOLLOW_THRESHOLD = 80;
-const HISTORY_STEP = 100;
+const HISTORY_STEP = 500;
 
 /** Seconds a turn has been running, so a long wait shows progress instead of a guess. */
 function useElapsed(startedAt: number | undefined, running: boolean): number {

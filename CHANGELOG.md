@@ -320,6 +320,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Scrolling near the top now auto-fetches the previous history page while preserving scroll; history verified intact on disk (Main has 500+ readable messages).
 - Fresh-install memory map defaults now match the refined clusters/cosmic/mono/2.2/2 style (bucket offsets stay empty) on desktop + mobile; legend explicitly calls out left-click + WASD movement.
 
+### Full local conversation history loader
+- Root cause of missing older history: SDK listMessages only returns post-compaction in-context rows. New localHistory.ts reads lc-local-backend messages.jsonl (full transcript + tool calls + compactions) and runtime.loadHistory serves it in 250-row pages (HISTORY_STEP 500, auto-load at top). Main converts to 1856 rows from Dec 22.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

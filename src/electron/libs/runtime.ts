@@ -48,6 +48,7 @@ import {
   updateSettings,
 } from "./settings.js";
 import { describeError, mergeHistory, projectHistory, toChatRow } from "./transcript.js";
+import { loadLocalConversationRows } from "./localHistory.js";
 import { recordUsage } from "./usage.js";
 import { fetchPageText, webSearch, configureSearch } from "./search.js";
 import { getNotes, notesTool } from "./notes.js";
@@ -700,6 +701,27 @@ export async function forkConversation(
 }
 
 export async function loadHistory(conversationId: string, limit: number): Promise<HistoryResult> {
+  // Local conversations keep the complete transcript on disk. The SDK only
+  // returns the in-context window after compaction, which made old history
+  // appear permanently missing. Prefer the local file in bounded pages.
+  const localRows = loadLocalConversationRows(conversationId);
+  if (localRows && localRows.length > 0) {
+    const pageSize = Math.max(1, Math.min(localRows.length, limit || localRows.length));
+    const windowRows = localRows.slice(-pageSize);
+    const turn = turns.get(conversationId);
+    return {
+      rows: turn
+        ? mergeHistory(
+            windowRows,
+            turn.accumulator.rows().map((row) => toChatRow(row, turn.rowTimes.get(row.key) ?? Date.now())),
+          )
+        : windowRows,
+      hasMore: localRows.length > windowRows.length,
+      running: Boolean(turn),
+      activity: turn?.activity ?? null,
+      approvals: turn ? [...turn.approvals.values()].map((pending) => pending.request) : [],
+    };
+  }
   const sdk = await ensureClient();
   const page = await sdk.conversations.listMessages(conversationId, { limit, order: "desc" });
   const history = projectHistory(page.messages);
