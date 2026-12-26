@@ -174,8 +174,6 @@ export function ModelPicker({
     const onCloseRequest = () => setOpen(false);
     window.addEventListener("keydown", onKey);
     window.addEventListener("oss-ui-close-model-picker", onCloseRequest);
-    const onOpenRequest = () => openWindow();
-    window.addEventListener("oss-ui-open-model-picker", onOpenRequest);
     const onViewRequest = (event: Event) => {
       const installed = Boolean((event as CustomEvent<{ installed?: boolean }>).detail?.installed);
       setShowInstalled(installed);
@@ -188,7 +186,6 @@ export function ModelPicker({
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("oss-ui-close-model-picker", onCloseRequest);
-      window.removeEventListener("oss-ui-open-model-picker", onOpenRequest);
       window.removeEventListener("oss-ui-cookbook-view", onViewRequest);
     };
   }, [open]);
@@ -437,6 +434,14 @@ export function ModelPicker({
     if (!hub) void searchHub("", 25);
     if (!report) void scan();
   };
+
+  // Chat guard's Open Cookbook / any external request must work while the
+  // modal is closed too.
+  useEffect(() => {
+    const onOpenRequest = () => openWindow();
+    window.addEventListener("oss-ui-open-model-picker", onOpenRequest);
+    return () => window.removeEventListener("oss-ui-open-model-picker", onOpenRequest);
+  }, [openWindow]);
 
   // Probe the usual llama-server ports so the Serve tab can say what is up.
   const probeServers = useCallback(async () => {
@@ -740,12 +745,15 @@ export function ModelPicker({
               aria-label="Load Strata model"
               title="Start Strata and load the selected model on :8091"
               disabled={loading || strataUnloading}
-              className="inline-flex h-3 w-3 shrink-0 items-center justify-center text-[10px] font-bold leading-none text-muted hover:text-ink-900 disabled:opacity-40"
+              className="relative inline-flex h-3 w-3 shrink-0 items-center justify-center text-[10px] font-bold leading-none text-muted hover:text-ink-900 disabled:opacity-40"
               onClick={(event) => {
                 event.stopPropagation();
                 void load(value);
               }}
             >
+              <span className="load-hint-glow pointer-events-none absolute bottom-[calc(100%+5px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-accent/40 bg-surface px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-accent">
+                Click here to load
+              </span>
               {"\u2713"}
             </button>
           ) : !strataSelected && selectedLoaded ? (
@@ -785,12 +793,15 @@ export function ModelPicker({
               aria-label="Load model"
               title="Load into memory"
               disabled={loading}
-              className="inline-flex h-3 w-3 shrink-0 items-center justify-center text-[10px] font-bold leading-none text-muted hover:text-ink-900 disabled:opacity-40"
+              className="relative inline-flex h-3 w-3 shrink-0 items-center justify-center text-[10px] font-bold leading-none text-muted hover:text-ink-900 disabled:opacity-40"
               onClick={(event) => {
                 event.stopPropagation();
                 void load(value);
               }}
             >
+              <span className="load-hint-glow pointer-events-none absolute bottom-[calc(100%+5px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-accent/40 bg-surface px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-accent">
+                Click here to load
+              </span>
               {"\u2713"}
             </button>
           ) : null}

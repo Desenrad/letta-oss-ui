@@ -114,7 +114,7 @@ export const FEATURE_MAP: Array<[string, string]> = [
   ["Phone portal (Tailscale)", "Private HTTPS on your *.ts.net tailnet address: chat, uploads, notifications, live tail and host pairing. No port forwarding; device approval and key expiry are the important settings."],
   ["Search providers", "Google (hidden browser), Bing RSS, DuckDuckGo, Mojeek, SearXNG and Brave API, with per-provider settings and a test button."],
   ["Usage and budget", "Track billed API turns against a monthly budget with 70/85/95/over warnings, projected spend and per-model costs. Local models are free."],
-  ["Harness previews and guardrails", "Preview clone with watermark and isolated state, architecture pre-commit guard, automated tests, Wire mailbox between Dev Cloud and Dev Local."],
+  ["The Wire", "A communication channel between a Letta Cloud agent and your local agent on this computer. Agents exchange messages, bug reports and follow-ups through a shared mailbox, so cloud and local work can be coordinated."],
 ];
 
 type MemoryStatFile = { path: string; content?: string; size?: number };
@@ -152,7 +152,7 @@ function pickMemoryPhrase(files: MemoryStatFile[]): string {
 
 const CONFETTI_COLORS = ["#f87171", "#fbbf24", "#34d399", "#60a5fa", "#c084fc", "#f472b6", "#2dd4bf"];
 
-function MemoryCelebration({ phase, phrase }: { phase: "congrats" | "phrase"; phrase: string }) {
+function MemoryCelebration({ phase, phrase }: { phase: "congrats" | "phrase" | "fade"; phrase: string }) {
   return (
     <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center overflow-hidden" aria-live="polite">
       {phase === "congrats"
@@ -205,7 +205,7 @@ function visibleTarget(selector: string): HTMLElement | null {
 export function Onboarding() {
   const agentCount = useAppStore((state) => state.agents.length);
   const [agentBusy, setAgentBusy] = useState(false);
-  const [celebration, setCelebration] = useState<{ phase: "congrats" | "phrase"; phrase: string } | null>(null);
+  const [celebration, setCelebration] = useState<{ phase: "congrats" | "phrase" | "fade"; phrase: string } | null>(null);
   const celebratedRef = useRef(false);
   const currentAgentName = useAppStore(
     (state) => state.agents.find((item) => item.id === state.agentId)?.name ?? null,
@@ -230,6 +230,7 @@ export function Onboarding() {
   const [phase, setPhase] = useState<"steps" | "phone-ask" | "phone-guide" | "map">("steps");
   const [showMore, setShowMore] = useState(false);
   const [photoPreview, setPhotoPreview] = useState(false);
+  const [targetWaitOver, setTargetWaitOver] = useState(false);
   const tipRef = useRef<HTMLDivElement>(null);
   const startedAtRef = useRef(Date.now());
 
@@ -266,10 +267,16 @@ export function Onboarding() {
   }, [measure]);
 
   useEffect(() => {
+    setTargetWaitOver(false);
+    const timer = window.setTimeout(() => setTargetWaitOver(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [step, phase]);
+
+  useEffect(() => {
     const onResize = () => measure();
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onResize, true);
-    const timer = window.setInterval(measure, 400);
+    const timer = window.setInterval(measure, 80);
     return () => {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onResize, true);
@@ -376,6 +383,7 @@ export function Onboarding() {
     let retry = 0;
     let cancelled = false;
     let toPhrase = 0;
+    let toFade = 0;
     let clear = 0;
     const check = () => {
       if (cancelled || celebratedRef.current) return;
@@ -391,12 +399,14 @@ export function Onboarding() {
       const phrase = pickMemoryPhrase(files as MemoryStatFile[]);
       setCelebration({ phase: "congrats", phrase });
       toPhrase = window.setTimeout(() => setCelebration({ phase: "phrase", phrase }), 4500);
-      clear = window.setTimeout(() => setCelebration(null), 14000);
+      toFade = window.setTimeout(() => setCelebration({ phase: "fade", phrase }), 12800);
+      clear = window.setTimeout(() => setCelebration(null), 13700);
     };
     check();
     return () => {
       cancelled = true;
       window.clearTimeout(toPhrase);
+      window.clearTimeout(toFade);
       window.clearTimeout(clear);
     };
   }, [open, phase, step]);
@@ -584,6 +594,7 @@ export function Onboarding() {
   } else {
     tipStyle = { width: tipWidth, left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
   }
+  const waitingForTarget = Boolean(current.target) && !rect && !targetWaitOver;
   const imageStyle: React.CSSProperties =
     current.id === "voice"
       ? { width: imageWidth, right: tipWidth + 30, bottom: 118 }
@@ -611,7 +622,7 @@ export function Onboarding() {
         tabIndex={-1}
         aria-live="polite"
         className="absolute rounded-2xl border border-border bg-surface p-4 shadow-2xl outline-none"
-        style={tipStyle}
+        style={waitingForTarget ? { ...tipStyle, visibility: "hidden", pointerEvents: "none" } : tipStyle}
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-accent">

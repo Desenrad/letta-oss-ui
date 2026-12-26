@@ -442,6 +442,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Step 3 providers retries opening; folder root step added after Cookbook; celebration stays 4.5s and crossfades smoothly.
 - New notification/error/model load (reversed)/unload SFX wired; default cwd Documents; memory map edit hint restored and drag no longer rebuilds 3D scene.
 
+### Open Cookbook fix, smooth celebration fade-out, notes tip pre-position, The Wire card, pulsing Click here to load hint
+- Open Cookbook works while modal closed; celebration fades out smoothly; notes tour box waits for target instead of flashing center; Features card describes The Wire; unloaded model checkmark shows glowing pulsing Click here to load.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
