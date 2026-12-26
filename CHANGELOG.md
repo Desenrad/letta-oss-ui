@@ -272,6 +272,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Strata unload waits up to 60s for :8091 to stop and verifies probe before reporting success; X disables while stopping, error if still serving; model chip has no status dot (only unload X when loaded). AgentStatusIcon: light blue when model loaded, grey/dim unloaded, cyan glow only while agent running.
 - Removed stray one-shot text from folder menu; Templates and Presets headers explain draft insertion vs one-shot instructions; Search toggle reduced to Off/Auto/Always with temporary notice explaining selection (Deep Research lives in Presets).
 
+### Model load checkmark + Strata recovery, header lock/alignment, spline name tag, blur edge, copy cleanup
+- Restored checkmark load button on model chip when model/Strata unloaded; X unloads loaded model/engine; engine toggle can start Strata when already selected but stopped; Strata stop verified before success.
+- Agent icon: light blue loaded, grey unloaded, glow running, 450ms fade transitions. Header is full-width and locked when notes open; title/notes/tasks aligned from one parent; NotesPane fills below header. Spline agent tag is vertical dynamic name pill. Composer blur stops before scrollbar.
+- Removed stray folder-menu one-shot text; Template/Preset menu headers explain difference; search modes Off/Auto/Always with notice.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

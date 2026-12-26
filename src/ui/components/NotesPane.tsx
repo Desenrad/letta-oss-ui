@@ -49,8 +49,8 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
 
   return (
     <div
-      className="mt-12 flex min-h-0 shrink-0"
-      style={{ width: `${Math.round(width * 100)}%`, height: "calc(100% - 3rem)" }}
+      className="flex min-h-0 shrink-0"
+      style={{ width: `${Math.round(width * 100)}%`, height: "100%" }}
     >
       <SplitHandle value={width} onChange={setWidth} />
       <section className="flex h-full min-w-0 min-h-0 flex-1 flex-col border-l border-border bg-surface">

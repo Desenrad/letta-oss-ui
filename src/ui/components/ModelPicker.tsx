@@ -455,6 +455,50 @@ export function ModelPicker({
 
   const loading = loadingModel !== null;
 
+  /** Load the selected model/engine into memory from the chip check button. */
+  const load = useCallback(
+    async (handle: string) => {
+      if (loadingModel !== null) return;
+      setLoadingModel(handle);
+      try {
+        if (handle.startsWith("openai-compatible/")) {
+          const notice = startNotice("Starting Strata...", "Stopping llama.cpp and loading the Qwen4 preset on :8091");
+          const result = await window.bridge.switchLocalEngine({ engine: "strata" });
+          if (result.ok && result.handle) {
+            void useAppStore.getState().refreshModels(true);
+            onChange(result.handle);
+            const status = await window.bridge.getStrataStatus();
+            setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
+            notice.finish("Strata ready", "done", result.model ?? result.handle);
+          } else {
+            notice.finish("Could not start Strata", "error", result.error);
+          }
+          return;
+        }
+        const name = handle.replace(/^ollama\//, "").split(/[\\/]/).pop() ?? handle;
+        const notice = startNotice(`Loading ${name}...`, "Pulling the weights into memory");
+        const result = handle.startsWith("ollama/")
+          ? await window.bridge.warmModel(handle).then((entry) => ({ ok: entry.ok, model: entry.model, detail: undefined as string | undefined }))
+          : await window.bridge.loadModel(handle, windowLimit);
+        if (result.ok) {
+          notice.finish(`${result.model} loaded`, "done");
+          void playChime("load");
+          onChange(result.model);
+        } else {
+          notice.finish(`Could not load ${result.model}`, "error", result.detail);
+        }
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        startNotice("Could not load model", detail).finish("Could not load model", "error", detail);
+      } finally {
+        await refreshLoaded();
+        void useAppStore.getState().refreshModels(true);
+        setLoadingModel(null);
+      }
+    },
+    [loadingModel, onChange, refreshLoaded, startNotice, windowLimit],
+  );
+
   return (
     <>
       <AgentStatusIcon running={Boolean(running)} loaded={loadedNow} />
@@ -527,6 +571,20 @@ export function ModelPicker({
             >
               {strataUnloading ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted" /> : "\u2715"}
             </button>
+          ) : strataSelected && value ? (
+            <button
+              type="button"
+              aria-label="Load Strata model"
+              title="Start Strata and load the selected model on :8091"
+              disabled={loading || strataUnloading}
+              className="inline-flex h-3 w-3 shrink-0 items-center justify-center text-[10px] font-bold leading-none text-muted hover:text-ink-900 disabled:opacity-40"
+              onClick={(event) => {
+                event.stopPropagation();
+                void load(value);
+              }}
+            >
+              {"\u2713"}
+            </button>
           ) : !strataSelected && selectedLoaded ? (
             <button
               type="button"
@@ -558,6 +616,20 @@ export function ModelPicker({
               }}
             >
               {"\u2715"}
+            </button>
+          ) : value ? (
+            <button
+              type="button"
+              aria-label="Load model"
+              title="Load into memory"
+              disabled={loading}
+              className="inline-flex h-3 w-3 shrink-0 items-center justify-center text-[10px] font-bold leading-none text-muted hover:text-ink-900 disabled:opacity-40"
+              onClick={(event) => {
+                event.stopPropagation();
+                void load(value);
+              }}
+            >
+              {"\u2713"}
             </button>
           ) : null}
           {/* The loaded name is exact (tag included); the cold one is just the handle. */}
@@ -820,9 +892,9 @@ export function ModelPicker({
                     type="button"
                     disabled={strataBusy}
                     onClick={async () => {
-                      if (localEngine === "strata") return;
+                      if (localEngine === "strata" && strataStatus?.running) return;
                       setStrataBusy(true);
-                      setStrataMessage("Stopping llama.cpp and starting Strata on :8091...");
+                      setStrataMessage(localEngine === "strata" ? "Starting Strata on :8091... this can take up to a minute." : "Stopping llama.cpp and starting Strata on :8091... this can take up to a minute.");
                       try {
                         const result = await window.bridge.switchLocalEngine({ engine: "strata" });
                         if (result.ok && result.handle) {
@@ -843,7 +915,7 @@ export function ModelPicker({
                     className={`chip ${localEngine === "strata" ? "bg-accent text-brand-content" : ""}`}
                     title="Switch to Strata on :8091 (stops llama.cpp so the GPU is free)"
                   >
-                    {strataBusy ? "switching..." : "Strata :8091"}
+                    {strataBusy ? (localEngine === "strata" ? "starting..." : "switching...") : localEngine === "strata" && strataStatus?.running ? "Strata :8091" : "Start Strata"}
                   </button>
                   <span className="text-[10px] text-muted">
                     {strataStatus?.running

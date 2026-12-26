@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { EMPTY_CHAT, NEW_CHAT, selectCwd, selectModel, useAppStore } from "../store";
 import { formatDuration } from "../lib/format";
 import { copyText } from "../lib/clipboard";
@@ -143,6 +143,7 @@ function inspectText(row: ChatRow): string {
 
 export function ChatView() {
   const activeId = useAppStore((state) => state.activeId);
+  const agent = useAppStore((state) => state.agents.find((item) => item.id === state.agentId));
   const notesOpen = useAppStore((state) => (activeId ? (state.notesOpen[activeId] ?? false) : false));
   const toggleNotes = useAppStore((state) => state.toggleNotes);
   // Keep notes with the chat they belong to: open the panel's text on demand.
@@ -453,13 +454,16 @@ export function ChatView() {
   };
 
   return (
-    <main className="relative flex min-w-0 flex-1 bg-surface">
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+    <main
+      className="relative flex min-w-0 flex-1 flex-col bg-surface"
+      style={{ "--agent-name": JSON.stringify(agent?.name || "Dev") } as CSSProperties}
+    >
       <header className="app-drag relative flex h-12 shrink-0 items-center justify-center gap-2 border-b border-border px-6">
         <div className="absolute right-3 top-0 flex h-12 items-center">
           <AppearanceBar />
         </div>
-        <span className="truncate text-sm font-medium text-ink-700">
+        <div className="flex min-w-0 items-center justify-center gap-2">
+        <span className="truncate text-sm font-medium leading-none text-ink-700">
           {activeId ? title || "New chat" : "New chat"}
         </span>
         {activeId ? (
@@ -480,7 +484,7 @@ export function ChatView() {
                 window.setTimeout(() => setCopiedId(false), 1_200);
               })();
             }}
-            className="shrink-0 rounded border border-border bg-surface-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted hover:text-ink-800"
+            className="inline-flex h-5 shrink-0 items-center rounded border border-border bg-surface-secondary px-1.5 font-mono text-[10px] leading-none text-muted hover:text-ink-800"
           >
             {copiedId ? "copied" : activeId.length <= 18 ? activeId : `${activeId.slice(0, 8)}…${activeId.slice(-4)}`}
           </button>
@@ -491,7 +495,7 @@ export function ChatView() {
             data-tour="notes"
             onClick={() => void toggleNotes(activeId)}
             title="Notes for this chat: kept per conversation and sent to the agent every turn"
-            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${
+            className={`inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[10px] leading-none ${
               notesOpen
                 ? "border-accent bg-accent text-brand-content"
                 : "border-border bg-surface-secondary text-muted hover:text-ink-800"
@@ -505,7 +509,7 @@ export function ChatView() {
             type="button"
             onClick={() => setShowTasks((open) => !open)}
             title="Tasks this conversation's agent created"
-            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${
+            className={`inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[10px] leading-none ${
               showTasks
                 ? "border-accent bg-accent text-brand-content"
                 : "border-border bg-surface-secondary text-muted hover:text-ink-800"
@@ -579,10 +583,13 @@ export function ChatView() {
             </>
           ) : null}
         </div>
+        </div>
       </header>
 
+      <div className="relative flex min-h-0 flex-1">
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
       {noProvider ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-warning/40 bg-warning/10 px-4 py-1.5 text-xs text-ink-800">
+        <div className="absolute inset-x-0 top-0 z-30 flex items-center gap-2 border-b border-warning/40 bg-warning/10 px-4 py-1.5 text-xs text-ink-800">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />
           <span className="min-w-0 flex-1 truncate">No model provider is connected - add an API key or local server to chat.</span>
           <button
@@ -597,7 +604,7 @@ export function ChatView() {
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        className="absolute inset-x-0 bottom-0 top-12 overflow-y-auto overflow-x-hidden"
+        className="absolute inset-x-0 bottom-0 top-0 overflow-y-auto overflow-x-hidden"
       >
         {showPlaceholder ? (
           <Placeholder />
@@ -903,6 +910,7 @@ export function ChatView() {
       ) : null}
       {/* Right of the chat, like the file pane: half its width, per chat. */}
       {activeId && notesOpen ? <NotesPane key={activeId} conversationId={activeId} /> : null}
+      </div>
     </main>
   );
 }
