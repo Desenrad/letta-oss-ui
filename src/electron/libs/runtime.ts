@@ -1113,16 +1113,23 @@ function withMedia(conversationId: string, text: string): string {
   return `${text}\n\n<chat-media>\nFiles attached to this chat, on this computer. Read one with your file tools when it is relevant:\n${lines}\n</chat-media>`;
 }
 
-async function runTurn(turn: Turn, text: string, otid: string): Promise<void> {
+async function runTurn(turn: Turn, text: string, otid: string, searchMode: "auto" | "always" | "off" = "off"): Promise<void> {
   let failure: string | undefined;
   let costUsd: number | undefined;
   try {
     // A conversation left waiting on an approval (for example, the app quit
     // mid-turn) stays wedged until the runtime re-drives it through canUseTool.
     await turn.session.recoverPendingApprovals({ timeoutMs: 5_000 }).catch(() => undefined);
-    const outboundText = getMemoryDisabled()
+    const baseOutbound = getMemoryDisabled()
       ? withMedia(turn.conversationId, text)
       : withMedia(turn.conversationId, withNotes(turn.conversationId, text));
+    const searchNote =
+      searchMode === "off"
+        ? "\n\n<harness-preset>\n[WEB SEARCH IS OFF: Do not call web_search, fetch_webpage, read_webpage, browser tools, or fetch online docs/guides/URLs. Answer from your existing memory, loaded skills, files and knowledge. If the question needs current/live external information (news, prices, versions, weather, recent releases, external lookups), tell the user clearly that web search is turned off and they can turn it on with the Search control in the composer.]\n</harness-preset>"
+        : searchMode === "always"
+          ? "\n\n<harness-preset>\n[Search the web using your available web tools before answering. Cite the sources you used.]\n</harness-preset>"
+          : "";
+    const outboundText = `${baseOutbound}${searchNote}`;
     await turn.session.send(outboundText, { otid });
 
     for await (const message of turn.session.stream()) {
@@ -1314,6 +1321,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   conversations.set(conversation.id, conversation);
 
   const memoryDisabled = getMemoryDisabled();
+  const searchMode = input.searchMode ?? "off";
   const effectiveModel = normalizeModelHandle(input.model ?? conversation.model ?? getSettings().lastModel);
   const turn: Turn = {
     conversationId: conversation.id,
@@ -1360,7 +1368,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
       // The notes tool joins them: the notes are injected into every turn (see
       // withNotes), and without a tool the agent could read them but never
       // write them. It is per conversation, since the notes are per chat.
-      tools: [...webTools, notesTool(conversation.id)],
+      tools: searchMode === "off" ? [notesTool(conversation.id)] : [...webTools, notesTool(conversation.id)],
       canUseTool: (toolName, toolInput, context) =>
         new Promise<CanUseToolResponse>((resolve) => {
           const request: ApprovalRequest = {
@@ -1379,7 +1387,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   };
   turns.set(conversation.id, turn);
   emit({ type: "turn.started", conversationId: conversation.id });
-  void runTurn(turn, [...queued, text].join("\n\n"), input.otid);
+  void runTurn(turn, [...queued, text].join("\n\n"), input.otid, searchMode);
 
   return conversation;
 }

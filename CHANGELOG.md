@@ -413,6 +413,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Fit accounts for GPU+RAM offload (Qwen4 IQ3 marginal not NO FIT); context >=999k shown as 1m.
 - Context limit sync queries actual engine-served window instead of hardcoded 262144/128k.
 
+### Tour bottom-right lock, web search off by default with harness notice, quit Cancel stays open
+- Engines + Cookbook tour boxes lock to the Cookbook dialog bottom-right corner.
+- Search mode defaults to off; runtime removes external web tools and sends a harness preset telling agent to answer from memory and inform the user when web search is off; user can cycle Search to auto/always.
+- Quit prompt now intercepts window close before destruction; Cancel keeps/reopens the window.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

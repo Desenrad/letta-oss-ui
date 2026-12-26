@@ -1473,6 +1473,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         text: outbound,
         otid,
         cwd,
+        searchMode: get().searchMode,
         ...(model ? { model } : {}),
       });
       if (quoted) set({ references: [] });
@@ -1827,7 +1828,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setLastSources: (urls) => set({ lastSources: urls }),
   webSearch: null,
   setWebSearch: (search) => set({ webSearch: search }),
-  searchMode: "auto",
+  searchMode: "off",
   setSearchMode: (mode) => set({ searchMode: mode }),
 
   activePresets: {},

@@ -545,6 +545,8 @@ export type SendMessageInput = {
   cwd: string;
   /** Voice-mode turn: skip the model's thinking for a quick spoken reply. */
   fast?: boolean;
+  /** Web search policy for this turn; off by default (agent tells user when a web lookup is needed). */
+  searchMode?: "auto" | "always" | "off";
   model?: string;
 };
 

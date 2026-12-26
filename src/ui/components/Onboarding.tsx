@@ -510,9 +510,18 @@ export function Onboarding() {
   const tipHeightGuess = current.more ? (showMore ? 470 : 250) : 230;
   const imageWidth = 360;
   let tipStyle: React.CSSProperties;
-  if (current.id === "cookbook") {
-    // Bottom-right, above the taskbar, never covering the Cookbook's model table.
-    tipStyle = { width: tipWidth, right: 16, bottom: SAFE_BOTTOM };
+  if (current.id === "engines" || current.id === "cookbook") {
+    // Lock the tour box to the Cookbook dialog's bottom-right corner (both the
+    // engines explanation and the Cookbook step happen inside the open dialog).
+    if (rect) {
+      tipStyle = {
+        width: tipWidth,
+        right: Math.max(12, window.innerWidth - (rect.left + rect.width) + 8),
+        bottom: Math.max(12, window.innerHeight - (rect.top + rect.height) + 8),
+      };
+    } else {
+      tipStyle = { width: tipWidth, right: 16, bottom: SAFE_BOTTOM };
+    }
   } else if (current.id === "voice") {
     // Above the composer on the right, with the phone image as a second bubble to its left.
     tipStyle = { width: tipWidth, right: 16, bottom: 118 };

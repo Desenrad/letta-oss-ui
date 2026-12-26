@@ -136,6 +136,62 @@ async function unloadLoadedModels(): Promise<void> {
   }
 }
 
+let quitPromptPending = false;
+
+/**
+ * Single quit path for both the window X button and menu/OS quit. The window
+ * stays alive until the user chooses, so Cancel reopens/keeps the app usable.
+ */
+async function promptQuitAndExit(): Promise<void> {
+  if (quitting || quitPromptPending) return;
+  quitPromptPending = true;
+  let modelLoaded = false;
+  try {
+    const loaded = await getLoadedModels();
+    modelLoaded = loaded.models.length > 0 || (await probeStrataModels()).length > 0;
+  } catch {
+    modelLoaded = false;
+  }
+  let unloadBeforeExit = Boolean(getSettings().unloadOnQuit);
+  if (modelLoaded) {
+    const options = {
+      type: "question" as const,
+      buttons: ["Unload the model and Exit", "Exit", "Cancel"],
+      defaultId: 0,
+      cancelId: 2,
+      title: "Model still loaded",
+      message: "A model is still loaded in memory.",
+      detail:
+        "Unload it first to free GPU memory and stop the local engine, or exit and leave it loaded. Cancel keeps the app open.",
+      noLink: true,
+    };
+    const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+    const answer = parent
+      ? await dialog.showMessageBox(parent, options)
+      : await dialog.showMessageBox(options);
+    if (answer.response === 2) {
+      quitPromptPending = false;
+      if (parent) {
+        parent.show();
+        parent.focus();
+      }
+      return;
+    }
+    unloadBeforeExit = answer.response === 0;
+  }
+  quitting = true;
+  quitPromptPending = false;
+  closePairPopup();
+  portalBridge?.close();
+  portalBridge = null;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
+  const stopTurns = new Promise((resolve) => setTimeout(resolve, QUIT_TIMEOUT_MS));
+  const unload = new Promise((resolve) => setTimeout(resolve, UNLOAD_TIMEOUT_MS));
+  void Promise.race([disconnect(), stopTurns])
+    .then(() => (unloadBeforeExit ? Promise.race([unloadLoadedModels(), unload]) : undefined))
+    .finally(() => app.exit(0));
+}
+
 /**
  * The id a llama-server on `port` serves the GGUF at `path` by. /props names
  * the file it was started with, and /v1/models gives the id the harness can
@@ -626,6 +682,14 @@ function createWindow(): void {
     webPreferences: { preload: getPreloadPath() },
   });
 
+  // Closing the window is also a quit request: prompt first while the window
+  // still exists, so Cancel leaves the app usable instead of closing it.
+  mainWindow.on("close", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    void promptQuitAndExit();
+  });
+
   // Electron renders no menu for a misspelled word by itself; this is what gives
   // right-click spelling suggestions and "add to dictionary" in the editor.
   mainWindow.webContents.on("context-menu", (_event, params) => {
@@ -785,54 +849,10 @@ if (!app.requestSingleInstanceLock()) {
   // Stop running turns and the Letta runtime, free the loaded model, then exit.
   // `app.exit` is used for the last step because the quit sequence was already
   // interrupted once.
-  let quitPromptPending = false;
   app.on("before-quit", (event) => {
+    if (quitting) return;
     event.preventDefault();
-    if (quitting || quitPromptPending) return;
-    quitPromptPending = true;
-    void (async () => {
-      let modelLoaded = false;
-      try {
-        const loaded = await getLoadedModels();
-        modelLoaded = loaded.models.length > 0 || (await probeStrataModels()).length > 0;
-      } catch {
-        modelLoaded = false;
-      }
-      let unloadBeforeExit = Boolean(getSettings().unloadOnQuit);
-      if (modelLoaded) {
-        const options = {
-          type: "question" as const,
-          buttons: ["Unload the model and Exit", "Exit", "Cancel"],
-          defaultId: 0,
-          cancelId: 2,
-          title: "Model still loaded",
-          message: "A model is still loaded in memory.",
-          detail:
-            "Unload it first to free GPU memory and stop the local engine, or exit and leave it loaded. Cancel keeps the app open.",
-          noLink: true,
-        };
-        const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
-        const answer = parent
-          ? await dialog.showMessageBox(parent, options)
-          : await dialog.showMessageBox(options);
-        if (answer.response === 2) {
-          quitPromptPending = false;
-          return;
-        }
-        unloadBeforeExit = answer.response === 0;
-      }
-      quitting = true;
-      quitPromptPending = false;
-      closePairPopup();
-      portalBridge?.close();
-      portalBridge = null;
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
-      const stopTurns = new Promise((resolve) => setTimeout(resolve, QUIT_TIMEOUT_MS));
-      const unload = new Promise((resolve) => setTimeout(resolve, UNLOAD_TIMEOUT_MS));
-      void Promise.race([disconnect(), stopTurns])
-        .then(() => (unloadBeforeExit ? Promise.race([unloadLoadedModels(), unload]) : undefined))
-        .finally(() => app.exit(0));
-    })();
+    void promptQuitAndExit();
   });
 
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
