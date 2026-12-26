@@ -21,6 +21,8 @@ const METHODS = [
   "getMemoryMigrationStatus",
   "getAgentToolset",
   "setAgentToolset",
+  "getDreamStatus",
+  "runDream",
   "createAgent",
   "importAgent",
   "listImportableAgents",

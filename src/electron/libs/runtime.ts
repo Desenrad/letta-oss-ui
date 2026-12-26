@@ -23,6 +23,7 @@ import {
   type TranscriptRow,
 } from "@letta-ai/letta-agent-sdk";
 import type {
+  DreamStatus,
   AgentToolsetStatus,
   AgentDetails,
   AgentSummary,
@@ -1016,6 +1017,51 @@ export async function importAgent(input: {
   }
   report("Agent installed", total, total, 100);
   return { agent, importedFiles, totalFiles: total, warnings };
+}
+
+export function getDreamStatus(agentId: string, conversationId: string): DreamStatus {
+  const safe = (value: string) => value.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const root = process.env.LETTA_TRANSCRIPT_ROOT?.trim() || join(homedir(), ".letta", "transcripts");
+  const statePath = join(root, safe(agentId), safe(conversationId || "default"), "state.json");
+  const empty: DreamStatus = {
+    exists: false,
+    totalCompletedSteps: 0,
+    reflectedCompletedSteps: 0,
+    stepsSinceLastReflection: 0,
+    lastReflectionStartedAt: null,
+    lastReflectionSucceededAt: null,
+    running: false,
+  };
+  try {
+    if (!existsSync(statePath)) return empty;
+    const raw = JSON.parse(readFileSync(statePath, "utf8")) as {
+      total_completed_steps?: number;
+      reflected_completed_steps?: number;
+      steps_since_last_successful_reflection?: number;
+      last_reflection_started_at?: string | null;
+      last_reflection_succeeded_at?: string | null;
+    };
+    const started = raw.last_reflection_started_at || null;
+    const succeeded = raw.last_reflection_succeeded_at || null;
+    const startedAt = started ? Date.parse(started) : NaN;
+    const succeededAt = succeeded ? Date.parse(succeeded) : NaN;
+    const running =
+      Boolean(started) &&
+      (!succeeded || (Number.isFinite(startedAt) && (!Number.isFinite(succeededAt) || startedAt > succeededAt))) &&
+      Number.isFinite(startedAt) &&
+      Date.now() - startedAt < 10 * 60_000;
+    return {
+      exists: true,
+      totalCompletedSteps: Number(raw.total_completed_steps ?? 0),
+      reflectedCompletedSteps: Number(raw.reflected_completed_steps ?? 0),
+      stepsSinceLastReflection: Number(raw.steps_since_last_successful_reflection ?? 0),
+      lastReflectionStartedAt: started,
+      lastReflectionSucceededAt: succeeded,
+      running,
+    };
+  } catch {
+    return empty;
+  }
 }
 
 export async function createMemoryMigrationAgent(input: {

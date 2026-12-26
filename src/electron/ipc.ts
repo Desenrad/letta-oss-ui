@@ -29,6 +29,7 @@ import {
   getMemoryMigrationStatus,
   getAgentToolset,
   setAgentToolset,
+  getDreamStatus,
   listConversations,
   loadHistory,
   updateConversationContext as updateConversationContextRequest,
@@ -71,6 +72,7 @@ import { listMemoryLog, memoryCommitDiff } from "./libs/memoryLog.js";
 import { configureSearch, findSearxng, probeSearch, researchBrief, searchBrief, webSearch } from "./libs/search.js";
 import { researchRead, researchSessions, researchStart, researchSweep } from "./libs/research.js";
 import {
+  runDream as runDreamRequest,
   compactConversation as compactConversationRequest,
   getReflectionSettings as getReflectionSettingsRequest,
   setReflectionSettings as setReflectionSettingsRequest,
@@ -122,6 +124,7 @@ const handlers: Handlers = {
   getMemoryMigrationStatus,
   getAgentToolset,
   setAgentToolset,
+  getDreamStatus,
   createAgent,
   importAgent,
   listImportableAgents,
@@ -258,6 +261,7 @@ const handlers: Handlers = {
   },
   compactConversation: async (conversationId: string): Promise<{ ok: boolean; error?: string }> =>
     compactConversationRequest(conversationId),
+  runDream: async (agentId: string, conversationId: string) => runDreamRequest(agentId, conversationId),
   updateConversationContext: async (
     conversationId: string,
     contextWindowLimit: number,

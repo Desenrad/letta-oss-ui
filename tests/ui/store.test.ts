@@ -78,6 +78,8 @@ function createBridge() {
     getMemoryMigrationStatus: vi.fn(async () => ({ pending: false })),
     getAgentToolset: vi.fn(async () => ({ preference: "auto", current: null, available: [] })),
     setAgentToolset: vi.fn(async () => ({ preference: "auto", current: null, available: [] })),
+    getDreamStatus: vi.fn(async () => ({ exists: false, totalCompletedSteps: 0, reflectedCompletedSteps: 0, stepsSinceLastReflection: 0, lastReflectionStartedAt: null, lastReflectionSucceededAt: null, running: false })),
+    runDream: vi.fn(async () => ({ ok: true, output: "Started a reflection pass." })),
     createAgent: vi.fn(),
     importAgent: vi.fn(),
     listImportableAgents: vi.fn(async () => []),

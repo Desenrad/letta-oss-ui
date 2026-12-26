@@ -523,6 +523,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Compaction row full-width glow + spinning context ring while compacting
 - Compaction divider stretches full width with accent glow; context ring spins and tooltip/popup says Compacting context while compaction is running.
 
+### Dream status card + Run Dream now
+- Gear -> Dreaming now shows reflection step counters, running spinner, last Dream time, and a manual Run Dream now button backed by the local backend reflect command.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

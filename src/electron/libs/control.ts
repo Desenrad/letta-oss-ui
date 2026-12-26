@@ -109,6 +109,23 @@ export async function serverBackend(): Promise<string | null> {
   }
 }
 
+/** Start a manual reflection (Dream) pass for a conversation. */
+export async function runDream(
+  agentId: string,
+  conversationId: string,
+): Promise<{ ok: boolean; output?: string; error?: string }> {
+  try {
+    const reply = await request<Reply & { output?: string }>("execute_command", {
+      runtime: { agent_id: agentId, conversation_id: conversationId || "default" },
+      command_id: "reflect",
+      args: "",
+    });
+    return { ok: true, output: reply.output ?? "Started a reflection pass." };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /** Ask the app server to compact a conversation's in-context messages. */
 export async function compactConversation(conversationId: string): Promise<{ ok: boolean; error?: string }> {
   try {

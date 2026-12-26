@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { isCriticalTool, useAppStore, type SettingsTab } from "../store";
-import type { AgentToolsetStatus, AppSettings, BackendKind, Preset, SettingsUpdate, ToolPolicy } from "../types";
+import type { AgentToolsetStatus, AppSettings, BackendKind, DreamStatus, Preset, SettingsUpdate, ToolPolicy } from "../types";
 import { CloseIcon, Spinner } from "./icons";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { FEATURE_MAP } from "./Onboarding";
@@ -1547,6 +1547,27 @@ function DreamPanel() {
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [dreamStatus, setDreamStatus] = useState<DreamStatus | null>(null);
+  const [runningDream, setRunningDream] = useState(false);
+  const [runMessage, setRunMessage] = useState("");
+
+  useEffect(() => {
+    if (!agentId) return;
+    let live = true;
+    const poll = () =>
+      window.bridge
+        .getDreamStatus(agentId, conversationId)
+        .then((status) => {
+          if (live) setDreamStatus(status);
+        })
+        .catch(() => undefined);
+    poll();
+    const timer = window.setInterval(poll, 2500);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [agentId, conversationId]);
 
   useEffect(() => {
     if (!agentId) {
@@ -1582,6 +1603,27 @@ function DreamPanel() {
       live = false;
     };
   }, [agentId, conversationId]);
+
+  const runDreamNow = async () => {
+    if (!agentId || runningDream) return;
+    setRunningDream(true);
+    setRunMessage("");
+    setError(null);
+    try {
+      const result = await window.bridge.runDream(agentId, conversationId);
+      if (result.ok) {
+        setRunMessage(result.output ?? "Started a reflection pass for this conversation.");
+      } else {
+        setError(result.error ?? "Could not start Dream.");
+      }
+      const status = await window.bridge.getDreamStatus(agentId, conversationId).catch(() => null);
+      if (status) setDreamStatus(status);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setRunningDream(false);
+    }
+  };
 
   const saveDream = async () => {
     if (!agentId || !current) return;
@@ -1625,6 +1667,67 @@ function DreamPanel() {
           Dream is Letta's reflection pass over memory. Choose when it runs and whether its memory changes are
           applied automatically or reviewed by the agent first.
         </p>
+      </div>
+      <div className="rounded-xl border border-border bg-surface-secondary p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Dream status</span>
+          {dreamStatus?.running ? (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-accent">
+              <span
+                aria-hidden="true"
+                className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-accent/25 border-t-accent"
+              />
+              Dreaming now...
+            </span>
+          ) : (
+            <span className="text-[11px] text-muted">Idle</span>
+          )}
+        </div>
+        {dreamStatus ? (
+          <div className="mt-2 grid gap-1 text-[11px] text-ink-700">
+            <div>
+              Steps since last Dream: <strong className="tabular-nums">{dreamStatus.stepsSinceLastReflection}</strong>
+              {current.trigger === "step-count" ? (
+                <span className="text-muted"> / {current.step_count}</span>
+              ) : null}
+            </div>
+            <div>
+              Completed steps: <span className="tabular-nums">{dreamStatus.totalCompletedSteps}</span> - reflected
+              through: <span className="tabular-nums">{dreamStatus.reflectedCompletedSteps}</span>
+            </div>
+            <div>
+              Last Dream:{" "}
+              {dreamStatus.lastReflectionSucceededAt
+                ? new Date(dreamStatus.lastReflectionSucceededAt).toLocaleString()
+                : "Never"}
+            </div>
+            {dreamStatus.running && dreamStatus.lastReflectionStartedAt ? (
+              <div className="text-accent">
+                Started: {new Date(dreamStatus.lastReflectionStartedAt).toLocaleString()}
+              </div>
+            ) : null}
+            {!dreamStatus.exists ? (
+              <div className="text-muted">No reflection transcript yet for this chat - send a message first.</div>
+            ) : null}
+          </div>
+        ) : (
+          <p className="mt-2 text-[11px] text-muted">Checking reflection state...</p>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="button-secondary h-7 px-2.5 text-xs"
+            disabled={runningDream || Boolean(dreamStatus?.running) || !agentId}
+            onClick={() => void runDreamNow()}
+          >
+            {runningDream || dreamStatus?.running ? <Spinner className="h-3 w-3" /> : null}
+            {dreamStatus?.running ? "Dreaming..." : runningDream ? "Starting..." : "Run Dream now"}
+          </button>
+          <span className="text-[10px] leading-snug text-muted">
+            Runs in the background on the current model; it queues behind active chat turns.
+          </span>
+        </div>
+        {runMessage ? <p className="mt-2 text-xs text-success">{runMessage}</p> : null}
       </div>
       <div className="grid gap-2">
         <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Run Dream</div>

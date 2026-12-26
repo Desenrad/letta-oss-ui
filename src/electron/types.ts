@@ -403,6 +403,16 @@ export type ToolsetOption = {
   description: string;
 };
 
+export type DreamStatus = {
+  exists: boolean;
+  totalCompletedSteps: number;
+  reflectedCompletedSteps: number;
+  stepsSinceLastReflection: number;
+  lastReflectionStartedAt: string | null;
+  lastReflectionSucceededAt: string | null;
+  running: boolean;
+};
+
 export type AgentToolsetStatus = {
   preference: string;
   current: string | null;
@@ -656,6 +666,8 @@ export type AppRequests = {
   };
   getAgentToolset(agentId: string): AgentToolsetStatus;
   setAgentToolset(agentId: string, preference: string): AgentToolsetStatus;
+  getDreamStatus(agentId: string, conversationId: string): DreamStatus;
+  runDream(agentId: string, conversationId: string): Promise<{ ok: boolean; output?: string; error?: string }>;
   createAgent(input: { name?: string; model?: string; personality?: string; description?: string }): AgentSummary;
   /** Create a local agent from an exported Letta Agent File (.af/.json) or memory folder. */
   importAgent(input: {
