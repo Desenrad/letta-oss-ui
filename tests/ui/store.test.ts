@@ -40,6 +40,7 @@ const settings: AppSettings = {
   reasoningLevel: "",
   unloadOnQuit: false,
   developerMode: false,
+  voiceNoThink: false,
 };
 
 const agents: AgentSummary[] = [
@@ -138,6 +139,7 @@ function createBridge() {
     applyReasoningLevel: vi.fn(async () => ({ ok: true })),
     saveMapSettings: vi.fn(async () => true),
     unloadStrata: vi.fn(async () => ({ ok: true })),
+    compactConversation: vi.fn(async () => ({ ok: true })),
     researchStart: vi.fn(() => ({ path: "", notepad: "" })),
     researchSweep: vi.fn(async () => ({
       ok: false,

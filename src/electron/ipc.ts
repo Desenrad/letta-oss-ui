@@ -61,6 +61,7 @@ import {
 import { listMemoryLog, memoryCommitDiff } from "./libs/memoryLog.js";
 import { configureSearch, findSearxng, probeSearch, researchBrief, searchBrief, webSearch } from "./libs/search.js";
 import { researchRead, researchSessions, researchStart, researchSweep } from "./libs/research.js";
+import { compactConversation as compactConversationRequest } from "./libs/control.js";
 import { getCookbook } from "./libs/cookbook.js";
 import { getDependencies } from "./libs/deps.js";
 import { hubRepoDetail, pullHubFile, searchHub } from "./libs/hub.js";
@@ -211,6 +212,8 @@ const handlers: Handlers = {
       return { ok: false, error: describeError(error) };
     }
   },
+  compactConversation: async (conversationId: string): Promise<{ ok: boolean; error?: string }> =>
+    compactConversationRequest(conversationId),
   researchStart,
   researchSweep,
   researchRead,

@@ -822,6 +822,8 @@ type VoiceSettingsState = {
 };
 
 function VoicePanel() {
+  const appSettings = useAppStore((state) => state.settings);
+  const [reloadingModel, setReloadingModel] = useState(false);
   const [data, setData] = useState<VoiceSettingsState | null>(null);
   const [backend, setBackend] = useState("phonon");
   const [voice, setVoice] = useState("");
@@ -1079,6 +1081,52 @@ function VoicePanel() {
           className="field font-mono"
         />
       </Field>
+      <div className="rounded-xl border border-border bg-surface-secondary p-3">
+        <label className="flex cursor-pointer items-start gap-2 text-sm text-ink-800">
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-[var(--color-accent)]"
+            checked={Boolean(appSettings?.voiceNoThink)}
+            disabled={reloadingModel}
+            onChange={(event) => {
+              const on = event.target.checked;
+              const current = useAppStore.getState().settings;
+              const restore = current?.voiceRestoreLevel ?? current?.reasoningLevel ?? "";
+              setReloadingModel(true);
+              setNote(on ? "Reloading local model without thinking..." : "Reloading local model with your saved thinking level...");
+              void useAppStore
+                .getState()
+                .saveSettings(
+                  on
+                    ? { voiceNoThink: true, voiceRestoreLevel: restore, reasoningLevel: "none" }
+                    : { voiceNoThink: false, reasoningLevel: restore },
+                )
+                .then(async () => await window.bridge.applyReasoningLevel())
+                .then((result) => {
+                  setNote(
+                    result.ok
+                      ? on
+                        ? "Voice mode: thinking is off (model reloaded)."
+                        : "Voice mode: thinking restored (model reloaded)."
+                      : result.error ?? "Could not reload the model",
+                  );
+                })
+                .catch((failure: unknown) =>
+                  setNote(failure instanceof Error ? failure.message : String(failure)),
+                )
+                .finally(() => setReloadingModel(false));
+            }}
+          />
+          <span>
+            <span className="block font-medium">Voice mode: thinking off</span>
+            <span className="mt-0.5 block text-xs leading-snug text-muted">
+              Toggling reloads the local model once with reasoning disabled (llama.cpp --reasoning off /
+              Strata --thinking off). Simple voice chat already runs without thinking; this also covers
+              task/complex voice turns routed through the full agent.
+            </span>
+          </span>
+        </label>
+      </div>
       {note ? <p className="text-xs text-muted">{note}</p> : null}
       {error ? (
         <p className="text-xs text-error" role="alert">

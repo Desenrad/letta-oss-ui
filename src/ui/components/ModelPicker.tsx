@@ -23,6 +23,7 @@ import { judgeHubSize, memoryPlanFor, readModelSpeeds } from "../lib/format";
 import { playChime } from "../lib/chime";
 import { useAppStore } from "../store";
 import { AgentStatusIcon } from "./AgentStatusIcon";
+import MDContent from "../render/markdown";
 
 /**
  * The model window, modelled on Odysseus's cookbook: hardware chips from a scan,
@@ -191,6 +192,8 @@ export function ModelPicker({
     };
   }, []);
   const [hub, setHub] = useState<HubSearchReport | null>(null);
+  const [hubSort, setHubSort] = useState<"trending" | "likes" | "downloads" | "created" | "updated" | "params" | "params-asc">("trending");
+  const [hubSortOpen, setHubSortOpen] = useState(false);
   const [hubBusy, setHubBusy] = useState(false);
   const [hubError, setHubError] = useState("");
   // Which hub request is the newest, so a stale response cannot overwrite it.
@@ -199,7 +202,7 @@ export function ModelPicker({
   const [detailBusy, setDetailBusy] = useState(false);
   // What the runtime is holding right now, so the chip itself says loaded or not.
   const [loaded, setLoaded] = useState<LoadedModel[]>([]);
-  // Serve and Dependencies are real tabs; Settings hands off to the app dialog.
+  // Download, Serve and Dependencies are the Cookbook tabs; Settings lives in the app dialog.
   const [tab, setTab] = useState<"download" | "serve" | "dependencies">("download");
   const [serverProbe, setServerProbe] = useState<Array<{ port: number; models: string[] }>>([]);
   const [depReport, setDepReport] = useState<DepReport | null>(null);
@@ -280,6 +283,30 @@ export function ModelPicker({
     }, 350);
     return () => clearTimeout(timer);
   }, [query, searchHub]);
+
+  const HUB_SORT_LABELS: Record<typeof hubSort, string> = {
+    trending: "Trending",
+    likes: "Most likes",
+    downloads: "Most downloads",
+    created: "Recently created",
+    updated: "Recently updated",
+    params: "Most parameters",
+    "params-asc": "Least parameters",
+  };
+  const sortedHubRows = useMemo(() => {
+    const list = [...(hub?.rows ?? [])];
+    const stamp = (value: string | undefined) => (value ? Date.parse(value) || 0 : 0);
+    switch (hubSort) {
+      case "likes": list.sort((a, b) => b.likes - a.likes); break;
+      case "downloads": list.sort((a, b) => b.downloads - a.downloads); break;
+      case "created": list.sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt)); break;
+      case "updated": list.sort((a, b) => stamp(b.lastModified) - stamp(a.lastModified)); break;
+      case "params": list.sort((a, b) => (b.paramsB ?? 0) - (a.paramsB ?? 0)); break;
+      case "params-asc": list.sort((a, b) => (a.paramsB ?? 0) - (b.paramsB ?? 0)); break;
+      default: list.sort((a, b) => b.downloads + b.likes * 8 - (a.downloads + a.likes * 8)); break;
+    }
+    return list;
+  }, [hub, hubSort]);
 
   const openDetail = (repo: string) => {
     setDetailBusy(true);
@@ -761,26 +788,14 @@ export function ModelPicker({
             </header>
 
             <div className="flex shrink-0 gap-4 border-b border-border px-4 pt-2 text-xs">
-              {(["download", "serve", "dependencies", "settings"] as const).map((item) => {
-                const label =
-                  item === "download"
-                    ? "Download"
-                    : item === "serve"
-                      ? "Serve"
-                      : item === "dependencies"
-                        ? "Dependencies"
-                        : "Settings";
-                const active = item !== "settings" && tab === item;
+              {(["download", "serve", "dependencies"] as const).map((item) => {
+                const label = item === "download" ? "Download" : item === "serve" ? "Serve" : "Dependencies";
+                const active = tab === item;
                 return (
                   <button
                     key={item}
                     type="button"
                     onClick={() => {
-                      if (item === "settings") {
-                        openSettings("connection");
-                        setOpen(false);
-                        return;
-                      }
                       setTab(item);
                       if (item === "serve") void probeServers();
                       if (item === "dependencies" && !depReport) void checkDependencies();
@@ -1283,9 +1298,38 @@ export function ModelPicker({
                 </table>
                 ) : (
                   <div className="space-y-1">
+                    <div className="relative mb-2 inline-block">
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-secondary px-2.5 py-1.5 text-[11px] text-ink-800 hover:border-accent/50"
+                        onClick={() => setHubSortOpen((value) => !value)}
+                        title="Sort Hugging Face results"
+                      >
+                        <span className="text-muted">?</span> Sort: {HUB_SORT_LABELS[hubSort]}
+                      </button>
+                      {hubSortOpen ? (
+                        <div className="absolute left-0 top-full z-30 mt-1 min-w-[180px] rounded-lg border border-border bg-surface p-1 shadow-elevated">
+                          {(Object.keys(HUB_SORT_LABELS) as Array<typeof hubSort>).map((key) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => {
+                                setHubSort(key);
+                                setHubSortOpen(false);
+                              }}
+                              className={`block w-full rounded px-2.5 py-1.5 text-left text-[11px] hover:bg-surface-tertiary ${
+                                key === hubSort ? "text-accent" : "text-ink-800"
+                              }`}
+                            >
+                              {HUB_SORT_LABELS[key]}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
                     {hubBusy ? <p className="py-4 text-[11px] text-muted">Searching Hugging Face...</p> : null}
                     {hubError ? <p className="py-2 text-[11px] text-error">{hubError}</p> : null}
-                    {(hub?.rows ?? []).map((repo) => (
+                    {sortedHubRows.map((repo) => (
                       <button
                         key={repo.id}
                         type="button"
@@ -1296,6 +1340,9 @@ export function ModelPicker({
                       >
                         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-800">
                           {repo.id}
+                        </span>
+                        <span className="shrink-0 text-[9px] tabular-nums text-muted">
+                          ? {repo.downloads.toLocaleString()} ? ? {repo.likes.toLocaleString()}
                         </span>
                         {repo.installed ? (
                           <span className="rounded px-1 py-[1px] text-[9px] uppercase text-success">
@@ -1334,9 +1381,43 @@ export function ModelPicker({
                     </h3>
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted">
                       <span>{detail.downloads.toLocaleString()} downloads</span>
-                      <span>{detail.likes} likes</span>
+                      <span>{detail.likes.toLocaleString()} likes</span>
+                      {detail.createdAt ? <span>created {detail.createdAt.slice(0, 10)}</span> : null}
+                      {detail.lastModified ? <span>updated {detail.lastModified.slice(0, 10)}</span> : null}
                       {detail.license ? <span>{detail.license}</span> : null}
                       <HubBadge repo={detail} />
+                      <a
+                        href={`https://huggingface.co/${detail.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-accent underline underline-offset-2"
+                      >
+                        Open on Hugging Face ?
+                      </a>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {[
+                        detail.pipelineTag,
+                        detail.library,
+                        detail.license,
+                        ...(detail.tags ?? []).filter(
+                          (tag) =>
+                            !tag.startsWith("region:") &&
+                            !tag.startsWith("dataset:") &&
+                            !tag.startsWith("base_model:") &&
+                            !tag.startsWith("license:"),
+                        ).slice(0, 10),
+                      ]
+                        .filter((tag): tag is string => Boolean(tag))
+                        .filter((tag, index, list) => list.indexOf(tag) === index)
+                        .map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-md border border-border bg-surface-secondary px-2 py-1 text-[10px] text-ink-700"
+                          >
+                            {tag}
+                          </span>
+                        ))}
                     </div>
                     <div className="rounded border border-border bg-surface-secondary px-2 py-1 text-[11px] text-ink-800">
                       {detail.vramGb.toFixed(0)} GB VRAM + {detail.ramGb.toFixed(0)} GB RAM detected
@@ -1399,6 +1480,16 @@ export function ModelPicker({
                         </div>
                       );
                     })}
+                    {detail.readme ? (
+                      <div className="mt-3 rounded-lg border border-border bg-surface-secondary p-3">
+                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                          Model notes
+                        </div>
+                        <div className="max-h-[40vh] overflow-y-auto text-[11px] leading-relaxed text-ink-800">
+                          <MDContent text={detail.readme} />
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
               </div>

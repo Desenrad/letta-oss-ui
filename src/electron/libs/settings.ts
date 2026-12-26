@@ -64,6 +64,8 @@ type StoredSettings = {
    *  the port after the app is gone, so quitting frees both. */
   unloadOnQuit?: boolean;
   developerMode?: boolean;
+  voiceNoThink?: boolean;
+  voiceRestoreLevel?: string;
 };
 
 export type ConnectionConfig = {
@@ -162,6 +164,8 @@ export function getSettings(): AppSettings {
     memoryDisabled: stored.memoryDisabled ?? false,
     unloadOnQuit: stored.unloadOnQuit ?? true,
     developerMode: false,
+    voiceNoThink: stored.voiceNoThink ?? false,
+    voiceRestoreLevel: stored.voiceRestoreLevel,
   };
 }
 
@@ -202,6 +206,8 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
   if (update.plainAgentId !== undefined) next.plainAgentId = update.plainAgentId.trim();
   if (update.reasoningLevel !== undefined) next.reasoningLevel = update.reasoningLevel.trim();
   if (update.memoryDisabled !== undefined) next.memoryDisabled = update.memoryDisabled;
+  if (update.voiceNoThink !== undefined) next.voiceNoThink = Boolean(update.voiceNoThink);
+  if (update.voiceRestoreLevel !== undefined) next.voiceRestoreLevel = update.voiceRestoreLevel.trim();
   save(next);
 
   if (update.agentId !== undefined) setAgentId(update.agentId);

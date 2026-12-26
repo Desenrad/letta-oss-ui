@@ -70,6 +70,10 @@ export type AppSettings = {
   unloadOnQuit: boolean;
   /** Show in-app developer tools such as Inspect element. */
   developerMode: boolean;
+  /** Voice mode preference: reload the local model with thinking disabled. */
+  voiceNoThink: boolean;
+  /** Previous reasoning level saved while voiceNoThink is on. */
+  voiceRestoreLevel?: string;
 };
 
 /**
@@ -323,6 +327,8 @@ export type SettingsUpdate = {
   plainAgentId?: string;
   reasoningLevel?: string;
   developerMode?: boolean;
+  voiceNoThink?: boolean;
+  voiceRestoreLevel?: string;
 };
 
 export type Preset = {
@@ -714,6 +720,8 @@ export type AppRequests = {
   /** Set the agent's reasoning effort: none, minimal, low, medium or high. */
   setReasoningEffort(agentId: string, level: string): { ok: boolean; error?: string };
   applyReasoningLevel(): Promise<{ ok: boolean; detail?: string; error?: string }>;
+  /** Summarize earlier messages and shrink the conversation context. */
+  compactConversation(conversationId: string): { ok: boolean; error?: string };
   saveMapSettings(settings: Record<string, unknown>): Promise<boolean>;
   /** Pick files from disk and return their paths. */
   pickFiles(): string[];
@@ -804,6 +812,12 @@ export type HubModelRepo = {
   vramGb: number;
   ramGb: number;
   tags?: string[];
+  pipelineTag?: string | null;
+  library?: string | null;
+  createdAt?: string;
+  lastModified?: string;
+  /** Public README description (images stripped, length bounded). */
+  readme?: string;
   license?: string | null;
   files?: HubModelFile[];
   /** Already pulled locally, so there is nothing left to download. */

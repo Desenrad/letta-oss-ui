@@ -108,3 +108,13 @@ export async function serverBackend(): Promise<string | null> {
     return null;
   }
 }
+
+/** Ask the app server to compact a conversation's in-context messages. */
+export async function compactConversation(conversationId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await request("conversation_compact", { conversation_id: conversationId, body: {} });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}

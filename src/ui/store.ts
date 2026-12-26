@@ -266,6 +266,7 @@ type AppState = {
   /** Copy a chat up to and including one message, then open the copy. */
   branchFrom: (conversationId: string, messageId: string) => Promise<void>;
   saveSettings: (update: SettingsUpdate) => Promise<void>;
+  compactConversation: (conversationId: string) => Promise<void>;
   loadProviders: () => Promise<void>;
   connectProvider: (input: {
     providerId: string;
@@ -1768,6 +1769,21 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   saveSettings: async (update) => {
     set({ settings: await api.updateSettings(update) });
+  },
+  compactConversation: async (conversationId) => {
+    const notice = get().startNotice("Compacting conversation context...");
+    try {
+      const result = await api.compactConversation(conversationId);
+      if (result.ok) {
+        const chat = get().chats[conversationId];
+        await get().loadHistory(conversationId, Math.max(chat?.limit ?? 250, 250));
+        notice.finish("Context compacted", "done");
+      } else {
+        notice.finish("Could not compact context", "error", result.error);
+      }
+    } catch (error) {
+      notice.finish("Could not compact context", "error", error instanceof Error ? error.message : String(error));
+    }
   },
 
   loadProviders: async () => {

@@ -328,6 +328,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Local history loads compaction records + alerts; live new compaction emitted as collapsed Context compacted block.
 - Voice: lean simple-chat path works with Strata :8091 or llama :8099 even when desktop running; fast turns drop skills index; full agent retained for tasks/complex turns.
 
+### Cookbook settings tab removal, HF notes/cards/sort, slash commands + /compact, voice thinking toggle
+- Removed Cookbook Settings tab; HF search shows sort menu + downloads/likes counts; detail pulls README notes, capabilities/tags, links, dates.
+- Composer slash menu renders /compact and /help; /compact invokes conversation_compact protocol, reloads history, shows compaction divider.
+- Voice settings toggle reloads local model with thinking off (restores saved level when off); simple voice chat lean routing retained.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

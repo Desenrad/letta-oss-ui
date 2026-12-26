@@ -654,6 +654,7 @@ export function Composer({ disabled }: { disabled: boolean }) {
   const setDraft = useAppStore((state) => state.setDraft);
   const setModel = useAppStore((state) => state.setModel);
   const send = useAppStore((state) => state.send);
+  const compactConversation = useAppStore((state) => state.compactConversation);
   const stop = useAppStore((state) => state.stop);
   // Every row of this conversation: what has actually gone into the context.
   const rows = useAppStore((state) => (activeId ? state.chats[activeId]?.rows : undefined));
@@ -772,7 +773,43 @@ export function Composer({ disabled }: { disabled: boolean }) {
     }
     return "";
   };
+  const SLASH_COMMANDS = [
+    { name: "/compact", description: "Summarize earlier messages and shrink the conversation context" },
+    { name: "/help", description: "Show available slash commands" },
+  ];
+  const slashQuery = draft.startsWith("/") && !draft.includes("\n") ? draft.trim().toLowerCase() : "";
+  const slashMatches = slashQuery
+    ? SLASH_COMMANDS.filter((command) => command.name.startsWith(slashQuery.split(" ")[0] ?? ""))
+    : [];
+  const runSlashCommand = async (raw: string) => {
+    const name = raw.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    if (name === "/compact") {
+      if (!activeId) {
+        useAppStore.getState().setNotice("Open a chat before running /compact", "info");
+        return;
+      }
+      setDraft("");
+      setAttached([]);
+      await compactConversation(activeId);
+      return;
+    }
+    if (name === "/help") {
+      setDraft("");
+      useAppStore
+        .getState()
+        .setNotice("Available commands: /compact (summarize and shrink context), /help", "info");
+      return;
+    }
+  };
   const submit = async () => {
+    const trimmedDraft = draft.trim();
+    if (trimmedDraft.startsWith("/")) {
+      const name = trimmedDraft.split(/\s+/)[0]?.toLowerCase() ?? "";
+      if (name === "/compact" || name === "/help") {
+        await runSlashCommand(trimmedDraft);
+        return;
+      }
+    }
     const grounded = draft;
     if (!grounded.trim() && attached.length === 0) return;
     const marker =
@@ -873,6 +910,28 @@ export function Composer({ disabled }: { disabled: boolean }) {
             <button type="button" className="text-[11px] text-muted hover:text-ink-800" onClick={clearReferences}>
               clear
             </button>
+          </div>
+        ) : null}
+        {slashMatches.length > 0 ? (
+          <div className="mx-3 mt-2 overflow-hidden rounded-lg border border-border bg-surface shadow-card">
+            <div className="border-b border-border px-2.5 py-1 text-[10px] uppercase tracking-wide text-muted">
+              Commands
+            </div>
+            {slashMatches.map((command) => (
+              <button
+                key={command.name}
+                type="button"
+                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-surface-tertiary"
+                onClick={() => {
+                  if (command.name === "/help") void runSlashCommand("/help");
+                  else setDraft(`${command.name} `);
+                  inputRef.current?.focus();
+                }}
+              >
+                <span className="font-mono font-semibold text-accent">{command.name}</span>
+                <span className="min-w-0 truncate text-[11px] text-muted">{command.description}</span>
+              </button>
+            ))}
           </div>
         ) : null}
         <textarea

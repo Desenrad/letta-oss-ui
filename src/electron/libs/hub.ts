@@ -48,9 +48,9 @@ export async function searchHub(query: string, limit = 25): Promise<HubSearchRep
   const trimmed = query.trim();
   const params = new URLSearchParams({ filter: "gguf", limit: String(limit), sort: "downloads", direction: "-1" });
   if (trimmed) params.set("search", trimmed);
-  const repos = await hfJson<Array<{ id: string; downloads?: number; likes?: number }>>(
-    `/api/models?${params.toString()}`,
-  );
+  const repos = await hfJson<
+    Array<{ id: string; downloads?: number; likes?: number; createdAt?: string; lastModified?: string }>
+  >(`/api/models?${params.toString()}`);
 
   const fit = await getFitReport();
   const vramGb = fit.vramGb;
@@ -68,6 +68,8 @@ export async function searchHub(query: string, limit = 25): Promise<HubSearchRep
     id: repo.id,
     downloads: repo.downloads ?? 0,
     likes: repo.likes ?? 0,
+    createdAt: repo.createdAt,
+    lastModified: repo.lastModified,
     paramsB: null,
     bestFile: null,
     bestSizeGb: 0,
@@ -107,14 +109,37 @@ export async function hubRepoDetail(repo: string): Promise<HubModelRepo> {
   const fit = await getFitReport();
   const vramGb = fit.vramGb;
   const ramGb = totalmem() / GIB;
-  const [meta, tree] = await Promise.all([
-    hfJson<{ id: string; downloads?: number; likes?: number; tags?: string[]; cardData?: { license?: string } }>(
-      `/api/models/${repo}`,
-    ),
+  const [meta, tree, readme] = await Promise.all([
+    hfJson<{
+      id: string;
+      downloads?: number;
+      likes?: number;
+      tags?: string[];
+      createdAt?: string;
+      lastModified?: string;
+      pipeline_tag?: string;
+      library_name?: string;
+      cardData?: { license?: string; pipeline_tag?: string; library_name?: string };
+    }>(`/api/models/${repo}`),
     hfJson<Array<{ path: string; size?: number; lfs?: { size?: number } }>>(
       `/api/models/${repo}/tree/main?recursive=1`,
     ),
+    fetch(`https://huggingface.co/${repo}/raw/main/README.md`, { signal: AbortSignal.timeout(12_000) })
+      .then((response) => (response.ok ? response.text() : ""))
+      .catch(() => ""),
   ]);
+  const cleanedReadme = (() => {
+    let text = readme.replace(/^---[\s\S]*?---\s*/, "");
+    text = text
+      .replace(/<script[\s\S]*?<\/script>/gi, "")
+      .replace(/<style[\s\S]*?<\/style>/gi, "")
+      .replace(/<img[^>]*>/gi, "")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    if (text.length > 14_000) text = `${text.slice(0, 14_000)}\n\n... (description truncated)`;
+    return text;
+  })();
   const files: HubModelFile[] = tree
     .filter((entry) => entry.path.endsWith(".gguf"))
     .map((entry) => ({ name: entry.path, sizeGb: Math.round((fileSize(entry) / 1e9) * 100) / 100 }))
@@ -131,6 +156,11 @@ export async function hubRepoDetail(repo: string): Promise<HubModelRepo> {
     vramGb,
     ramGb,
     tags: meta.tags ?? [],
+    pipelineTag: meta.pipeline_tag ?? meta.cardData?.pipeline_tag ?? null,
+    library: meta.library_name ?? meta.cardData?.library_name ?? null,
+    createdAt: meta.createdAt,
+    lastModified: meta.lastModified,
+    readme: cleanedReadme,
     license: meta.cardData?.license ?? null,
     files,
   };

@@ -63,6 +63,7 @@ const METHODS = [
   "researchBrief",
   "setReasoningEffort",
   "applyReasoningLevel",
+  "compactConversation",
   "saveMapSettings",
   "researchStart",
   "researchSweep",
