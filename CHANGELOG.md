@@ -309,6 +309,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Dev Mode watermark is full-viewport and not pushed/clipped by code pane; Inspect ignores dev overlay via data-dev-ignore while keeping Inspect/Search buttons clickable.
 - Module header comments added to all remaining 49 source files + CSS section map.
 
+### Persistent inspected-line highlight, code syntax highlighting, inline comments
+- Inspected file line stays highlighted until clicking elsewhere/another inspected element; syntax highlighting added to code view with syntax token colors.
+- Continued manual comment pass with inline section comments in MemoryMap3D, store, runtime.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

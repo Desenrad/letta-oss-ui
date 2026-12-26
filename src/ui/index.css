@@ -977,3 +977,13 @@ input:focus-visible {
   user-select: none;
   pointer-events: none;
 }
+
+/* Code view syntax highlighting (highlight.js token classes) */
+.file-code .hljs-keyword, .file-code .hljs-selector-tag, .file-code .hljs-literal, .file-code .hljs-type { color: #c792ea; }
+.file-code .hljs-string, .file-code .hljs-attr, .file-code .hljs-template-variable { color: #a5d6a7; }
+.file-code .hljs-comment, .file-code .hljs-quote { color: #7f8c9a; font-style: italic; }
+.file-code .hljs-number, .file-code .hljs-symbol, .file-code .hljs-bullet { color: #f6c177; }
+.file-code .hljs-title, .file-code .hljs-section, .file-code .hljs-function { color: #82aaff; }
+.file-code .hljs-variable, .file-code .hljs-params, .file-code .hljs-property { color: #e6edf3; }
+.file-code .hljs-tag, .file-code .hljs-name, .file-code .hljs-attribute { color: #ff8fab; }
+.file-code .hljs-built_in, .file-code .hljs-meta { color: #7dd3fc; }

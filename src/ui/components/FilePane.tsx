@@ -8,10 +8,61 @@
  * Developer mode offers in-file Find (Ctrl+F) with highlighted matches and
  * next/previous navigation. Its h-12 header aligns with the chat header.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import hljs from "highlight.js/lib/common";
 import { useAppStore } from "../store";
 import { CloseIcon } from "./icons";
 import { SplitHandle } from "./SplitHandle";
+
+const CODE_LANGUAGES: Record<string, string> = {
+  ts: "typescript",
+  tsx: "typescript",
+  js: "javascript",
+  jsx: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  css: "css",
+  scss: "scss",
+  json: "json",
+  md: "markdown",
+  py: "python",
+  sh: "bash",
+  yml: "yaml",
+  yaml: "yaml",
+  html: "xml",
+  xml: "xml",
+};
+
+function languageForPath(path: string): string | null {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  return CODE_LANGUAGES[ext] ?? null;
+}
+
+/** Split syntax-highlighted HTML at newlines while keeping spans valid per line. */
+function splitHighlightedLines(html: string): string[] {
+  const lines: string[] = [];
+  const open: string[] = [];
+  let current = "";
+  const tokens = html.split(/(<[^>]+>|\n)/g);
+  for (const token of tokens) {
+    if (token === "\n") {
+      current += "</span>".repeat(open.length);
+      lines.push(current);
+      current = open.join("");
+    } else if (token.startsWith("<span")) {
+      open.push(token);
+      current += token;
+    } else if (token === "</span>") {
+      open.pop();
+      current += token;
+    } else {
+      current += token;
+    }
+  }
+  current += "</span>".repeat(open.length);
+  lines.push(current);
+  return lines;
+}
 
 /** The block of lines that differ between two versions, as 0-based indices. */
 function changedLines(before: string, after: string): number[] {
@@ -38,6 +89,7 @@ function changedLines(before: string, after: string): number[] {
 export function FilePane() {
   const pane = useAppStore((state) => state.rightPane);
   const close = useAppStore((state) => state.closePane);
+  const clearPaneLine = useAppStore((state) => state.clearPaneLine);
   const save = useAppStore((state) => state.savePane);
   const setPaneText = useAppStore((state) => state.setPaneText);
   const addReference = useAppStore((state) => state.addReference);
@@ -54,12 +106,23 @@ export function FilePane() {
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState("");
   const [matchIndex, setMatchIndex] = useState(0);
-  const [flashLine, setFlashLine] = useState<number | null>(null);
+
 
   const path = pane?.path ?? "";
   const base = pane?.text ?? "";
   const value = edited ?? base;
   const dirty = edited !== null && edited !== base;
+  const highlightedLines = useMemo(() => {
+    if (!path || value.length > 500_000) return null;
+    const language = languageForPath(path);
+    if (!language) return null;
+    try {
+      const html = hljs.highlight(value, { language, ignoreIllegals: true }).value;
+      return splitHighlightedLines(html);
+    } catch {
+      return null;
+    }
+  }, [path, value]);
 
   // Autosave two seconds after the typing stops.
   useEffect(() => {
@@ -150,18 +213,27 @@ export function FilePane() {
   useEffect(() => {
     const targetLine = pane?.line;
     if (!targetLine) return;
-    let flashTimer = 0;
-    const scrollTimer = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       const row = contentRef.current?.querySelector<HTMLElement>(`[data-line="${targetLine}"]`);
       row?.scrollIntoView({ block: "center" });
-      setFlashLine(targetLine);
-      flashTimer = window.setTimeout(() => setFlashLine(null), 1800);
     }, 30);
-    return () => {
-      window.clearTimeout(scrollTimer);
-      window.clearTimeout(flashTimer);
-    };
+    return () => window.clearTimeout(timer);
   }, [pane?.line, pane?.lineTick, pane?.path]);
+
+  // Keep the inspected line highlighted until clicking away (or inspecting another line/file).
+  useEffect(() => {
+    const targetLine = pane?.line;
+    if (!targetLine) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(`[data-line="${targetLine}"]`)) return;
+      if (target.closest("[data-dev-inspector]")) return;
+      clearPaneLine();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [pane?.line, clearPaneLine]);
 
   if (!pane) return null;
 
@@ -349,7 +421,7 @@ export function FilePane() {
                 data-line={index + 1}
                 className={`file-pane-line relative whitespace-pre-wrap break-words ${
                   marked.includes(index) ? "bg-success/20" : ""
-                } ${flashLine === index + 1 ? "bg-accent/25 ring-1 ring-accent/50" : ""}`}
+                } ${pane.line === index + 1 ? "bg-accent/20 ring-1 ring-accent/50" : ""}`}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   addReference({
@@ -362,7 +434,12 @@ export function FilePane() {
               >
                 {(() => {
                   const hits = matchesByLine.get(index);
-                  if (!hits || hits.length === 0) return line || " ";
+                  if (!hits || hits.length === 0) {
+                    if (highlightedLines?.[index]) {
+                      return <span className="file-code" dangerouslySetInnerHTML={{ __html: highlightedLines[index]! }} />;
+                    }
+                    return line || " ";
+                  }
                   const parts: ReactNode[] = [];
                   let cursor = 0;
                   for (const hit of hits) {

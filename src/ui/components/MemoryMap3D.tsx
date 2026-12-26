@@ -576,6 +576,11 @@ export function MemoryMap3D({
         particleGeometry.attributes.color.needsUpdate = true;
       };
 
+      // ---- Black hole backdrop ---------------------------------------------
+      // Bowl is centered on the real map bounds (after saved bucket offsets), so
+      // dragged maps keep it underneath. Shadow + accretion ring are drawn as a
+      // background layer (negative renderOrder, depthTest off) so they never
+      // cover orbs/lines from low or underneath camera angles.
       // Black-hole BOWL: curved geometry below the whole map (never a flat plane
       // cutting through orbs). Shadow and accretion ring share one bowl profile.
       // Center the black-hole bowl under the actual map bounds, not world origin:
@@ -717,6 +722,9 @@ export function MemoryMap3D({
         controls.target.set(mapCenterX, 0, mapCenterZ);
       }
 
+      // ---- Starfield --------------------------------------------------------
+      // 480 points on a shell around the map; per-star size/tint/phase/speed and
+      // an occasional bright twinkle. Additive, depth-write off, behind the bowl.
       // 2x starfield with varied size/brightness and occasional twinkle.
       const STAR_COUNT = 480;
       const starPositions: number[] = [];
@@ -1008,6 +1016,10 @@ export function MemoryMap3D({
       let statFrames = 0;
       let statStarted = performance.now();
       let appliedPalette = appearanceRef.current.palette;
+      // ---- Animation loop ---------------------------------------------------
+      // Applies appearance uniforms, animates zoom/fly velocity, drag spring
+      // physics, camera bounds, orbit controls, then projects HTML labels into
+      // screen space (orbs first, then bucket names at one height above the map).
       const render = () => {
         if (disposed) return;
         const nowMs = performance.now();
@@ -1230,6 +1242,9 @@ export function MemoryMap3D({
       const resizer = new ResizeObserver(onResize);
       resizer.observe(element);
 
+      // ---- Teardown ---------------------------------------------------------
+      // Remove listeners, dispose every geometry/material/texture and the WebGL
+      // context; React StrictMode/HMR re-runs the whole effect on config changes.
       cleanup = () => {
         cancelAnimationFrame(frame);
         resizer.disconnect();

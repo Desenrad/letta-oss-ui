@@ -279,6 +279,10 @@ let connection: ConnectionState = { status: "connecting", backend: "local" };
 const turns = new Map<string, Turn>();
 const conversations = new Map<string, ConversationSummary>();
 
+// ---- Session + event bridge ------------------------------------------------
+// initRuntime builds one LettaAgentClient and owns its session lifecycle. Turn
+// streaming listens to SDK messages and re-emits AppEvents (turn.rows,
+// turn.activity, turn.finished, connection) for the renderer and portal.
 export function initRuntime(emitter: (event: AppEvent) => void): void {
   emit = emitter;
   connection = { status: "connecting", backend: getConnectionConfig().backend };

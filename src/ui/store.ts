@@ -164,6 +164,8 @@ type AppState = {
   attachFiles: () => Promise<void>;
   /** Open a file dropped anywhere in the app, given its path. */
   openDroppedFile: (path: string, line?: number) => Promise<void>;
+  /** Remove the highlighted target line from the open code pane. */
+  clearPaneLine: () => void;
   closePane: () => void;
   savePane: (text: string) => Promise<void>;
   /** Adopt text that changed on disk without writing it back. */
@@ -660,6 +662,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  // ---- Main-process event reducer -----------------------------------------
+  // Every AppEvent lands here: connection state/auto-retry, turn lifecycle,
+  // streamed rows/activity/progress, approvals, model preloading, notices and
+  // portal mirroring. Components only dispatch actions; state mutation lives here.
   handleEvent: (event) => {
     switch (event.type) {
       case "connection": {
@@ -1252,6 +1258,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  // ---- Sending a turn -----------------------------------------------------
+  // Creates the conversation/optimistic row when needed, attaches media notes
+  // and preset blocks, queues mid-turn sends, reconciles streamed rows and
+  // restores the draft on failure.
   send: async (rawText, outboundText, attachments) => {
     const text = rawText.trim();
     const state = get();
@@ -1518,6 +1528,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (activeId) await get().addMedia(activeId, first);
   },
 
+  // ---- File pane / previews -----------------------------------------------
+  // Binary previews route to FileViewer/audio; text opens the editable right
+  // pane. Developer source clicks pass `line` so FilePane can jump + highlight.
   openDroppedFile: async (path, line) => {
     // Preview first: never readTextFile a binary (a 25 MB m4a decoded as text
     // froze the renderer). Text opens in the editor pane; media/documents open
@@ -1547,6 +1560,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   closePane: () => set({ rightPane: null }),
+  clearPaneLine: () => {
+    const pane = get().rightPane;
+    if (!pane || pane.line === undefined) return;
+    set({ rightPane: { path: pane.path, text: pane.text } });
+  },
 
   setPaneWidth: (width) => {
     const clamped = Math.min(MAX_PANE_WIDTH, Math.max(MIN_PANE_WIDTH, width));
