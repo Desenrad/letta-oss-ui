@@ -337,6 +337,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Model notes moved above downloads with bounded 15rem scroll; sort icon fixed; Browse All / empty Enter shows HF models; Strata-Compatible rename; README strips comments and converts images to links.
 - Compaction rows get robot icon on spline; context ring uses exact contextTokensAfter; turn-end check shows Total Turn tok; footer tok/s removed.
 
+### Dream settings tab, terminal total alignment, Cookbook polish
+- Settings ? Dream: trigger Off / On compaction / Every N steps; merge auto vs agent explicit review; review instructions; saved through reflection settings protocol.
+- Total Turn label muted and aligned to checkmark height; compaction ring uses exact stats.contextTokensAfter; Cookbook notes reorder/scroll, sort icon, Browse All, Strata-Compatible, README comment/image links.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

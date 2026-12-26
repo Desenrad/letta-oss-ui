@@ -20,6 +20,7 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "wire", label: "Wire" },
   { id: "usage", label: "Usage" },
   { id: "developer", label: "Developer" },
+  { id: "dream", label: "Dream" },
 ];
 
 /** Tools worth a saved answer. Anything else still asks. */
@@ -1391,6 +1392,182 @@ function WirePanel() {
   );
 }
 
+function DreamPanel() {
+  const agentId = useAppStore((state) => state.agentId);
+  const activeId = useAppStore((state) => state.activeId);
+  const conversations = useAppStore((state) => state.conversations);
+  const conversationId = activeId ?? conversations[0]?.id ?? "default";
+  const [current, setCurrent] = useState<{
+    trigger: "off" | "step-count" | "compaction-event";
+    step_count: number;
+    merge: "auto" | "explicit";
+    merge_instructions: string;
+    agent_id?: string;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!agentId) {
+      setLoading(false);
+      return;
+    }
+    let live = true;
+    setLoading(true);
+    setError(null);
+    Promise.resolve(window.bridge.getReflectionSettings(agentId, conversationId))
+      .then((snapshot) => {
+        if (!live) return;
+        setCurrent(
+          snapshot
+            ? {
+                agent_id: snapshot.agent_id,
+                trigger: snapshot.trigger,
+                step_count: snapshot.step_count,
+                merge: snapshot.merge,
+                merge_instructions: snapshot.merge_instructions,
+              }
+            : { trigger: "off", step_count: 25, merge: "auto", merge_instructions: "" },
+        );
+      })
+      .catch((failure: unknown) => {
+        if (!live) return;
+        setError(failure instanceof Error ? failure.message : String(failure));
+      })
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [agentId, conversationId]);
+
+  const saveDream = async () => {
+    if (!agentId || !current) return;
+    setSaving(true);
+    setNote("");
+    setError(null);
+    try {
+      const result = await window.bridge.setReflectionSettings(agentId, conversationId, {
+        trigger: current.trigger,
+        step_count: Math.max(1, Math.round(current.step_count || 25)),
+        merge: current.merge,
+        merge_instructions: current.merge_instructions,
+      });
+      if (result.ok) {
+        setNote("Dream settings saved.");
+      } else {
+        setError(result.error ?? "Could not save Dream settings.");
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 text-xs text-muted">
+        <Spinner className="h-3.5 w-3.5" /> Loading Dream settings...
+      </div>
+    );
+  }
+  if (!agentId || !current) {
+    return <p className="text-xs text-muted">Select an agent to configure Dream.</p>;
+  }
+  return (
+    <div className="grid max-w-xl gap-4 text-sm">
+      <div>
+        <h2 className="text-sm font-semibold text-ink-900">Dream settings</h2>
+        <p className="mt-1 text-xs text-muted">
+          Dream is Letta's reflection pass over memory. Choose when it runs and whether its memory changes are
+          applied automatically or reviewed by the agent first.
+        </p>
+      </div>
+      <div className="grid gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Run Dream</div>
+        <div className="grid gap-1.5 rounded-xl border border-border bg-surface-secondary p-3">
+          {[
+            { value: "off" as const, label: "Off", detail: "Never run Dream automatically." },
+            { value: "compaction-event" as const, label: "On compaction", detail: "Run Dream after the context is compacted." },
+            { value: "step-count" as const, label: "Every N steps", detail: "Run periodically after a number of steps." },
+          ].map((option) => (
+            <label key={option.value} className="flex cursor-pointer items-start gap-2">
+              <input
+                type="radio"
+                name="dream-trigger"
+                className="mt-1 accent-[var(--color-accent)]"
+                checked={current.trigger === option.value}
+                onChange={() => setCurrent({ ...current, trigger: option.value })}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm text-ink-800">{option.label}</span>
+                <span className="block text-[11px] text-muted">{option.detail}</span>
+              </span>
+              {option.value === "step-count" ? (
+                <input
+                  type="number"
+                  min={1}
+                  value={current.step_count}
+                  onChange={(event) =>
+                    setCurrent({ ...current, step_count: Math.max(1, Number(event.target.value) || 1) })
+                  }
+                  className="field h-7 w-20 py-0 text-right font-mono text-xs"
+                  aria-label="Steps between Dream runs"
+                />
+              ) : null}
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Memory updates</div>
+        <div className="grid gap-1.5 rounded-xl border border-border bg-surface-secondary p-3">
+          {[
+            { value: "auto" as const, label: "Apply automatically", detail: "Dream writes its memory updates directly." },
+            { value: "explicit" as const, label: "Agent reviews before applying", detail: "Dream returns proposals for the agent to review." },
+          ].map((option) => (
+            <label key={option.value} className="flex cursor-pointer items-start gap-2">
+              <input
+                type="radio"
+                name="dream-merge"
+                className="mt-1 accent-[var(--color-accent)]"
+                checked={current.merge === option.value}
+                onChange={() => setCurrent({ ...current, merge: option.value })}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm text-ink-800">{option.label}</span>
+                <span className="block text-[11px] text-muted">{option.detail}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </div>
+      <label className="grid gap-1">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Review instructions</span>
+        <textarea
+          value={current.merge_instructions}
+          onChange={(event) => setCurrent({ ...current, merge_instructions: event.target.value })}
+          rows={4}
+          placeholder="Additional instructions for reviewing memory updates"
+          className="field resize-y font-mono text-xs"
+        />
+      </label>
+      {error ? <p className="text-xs text-error" role="alert">{error}</p> : null}
+      {note ? <p className="text-xs text-success">{note}</p> : null}
+      <div className="flex items-center gap-2">
+        <button type="button" className="button-primary" disabled={saving} onClick={() => void saveDream()}>
+          {saving ? <Spinner className="h-3.5 w-3.5" /> : null}
+          Save Dream settings
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsDialog() {
   const open = useAppStore((state) => state.settingsOpen);
   const tab = useAppStore((state) => state.settingsTab);
@@ -1471,6 +1648,7 @@ export function SettingsDialog() {
               onBudget={(monthlyBudgetUsd) => void saveSettings({ monthlyBudgetUsd })}
             />
           )}
+          {open && tab === "dream" && <DreamPanel />}
           {open && tab === "developer" && (
             <div className="grid gap-3">
               <label className="flex cursor-pointer items-start gap-2 text-sm text-ink-800">

@@ -991,9 +991,15 @@ input:focus-visible {
 .turn-terminal-total {
   position: absolute;
   left: calc(var(--spline-x) + 18px);
-  bottom: 3px;
-  font: 9px var(--mono, monospace);
-  letter-spacing: 0.04em;
-  color: var(--muted);
+  bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  line-height: 17px;
+  font: 400 9px var(--mono, monospace);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--muted, #81949a);
+  opacity: 0.72;
   white-space: nowrap;
 }

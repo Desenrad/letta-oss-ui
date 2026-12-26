@@ -61,7 +61,11 @@ import {
 import { listMemoryLog, memoryCommitDiff } from "./libs/memoryLog.js";
 import { configureSearch, findSearxng, probeSearch, researchBrief, searchBrief, webSearch } from "./libs/search.js";
 import { researchRead, researchSessions, researchStart, researchSweep } from "./libs/research.js";
-import { compactConversation as compactConversationRequest } from "./libs/control.js";
+import {
+  compactConversation as compactConversationRequest,
+  getReflectionSettings as getReflectionSettingsRequest,
+  setReflectionSettings as setReflectionSettingsRequest,
+} from "./libs/control.js";
 import { getCookbook } from "./libs/cookbook.js";
 import { getDependencies } from "./libs/deps.js";
 import { hubRepoDetail, pullHubFile, searchHub } from "./libs/hub.js";
@@ -214,6 +218,21 @@ const handlers: Handlers = {
   },
   compactConversation: async (conversationId: string): Promise<{ ok: boolean; error?: string }> =>
     compactConversationRequest(conversationId),
+  getReflectionSettings: async (agentId: string, conversationId: string) =>
+    getReflectionSettingsRequest(agentId, conversationId),
+  setReflectionSettings: async (
+    agentId: string,
+    conversationId: string,
+    settings: {
+      trigger: "off" | "step-count" | "compaction-event";
+      step_count: number;
+      merge: "auto" | "explicit";
+      merge_instructions: string;
+    },
+  ) => {
+    const result = await setReflectionSettingsRequest(agentId, conversationId, settings);
+    return result.ok ? { ok: true } : { ok: false, error: result.error };
+  },
   researchStart,
   researchSweep,
   researchRead,

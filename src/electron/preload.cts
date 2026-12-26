@@ -64,6 +64,8 @@ const METHODS = [
   "setReasoningEffort",
   "applyReasoningLevel",
   "compactConversation",
+  "getReflectionSettings",
+  "setReflectionSettings",
   "saveMapSettings",
   "researchStart",
   "researchSweep",

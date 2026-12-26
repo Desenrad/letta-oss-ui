@@ -722,6 +722,21 @@ export type AppRequests = {
   applyReasoningLevel(): Promise<{ ok: boolean; detail?: string; error?: string }>;
   /** Summarize earlier messages and shrink the conversation context. */
   compactConversation(conversationId: string): { ok: boolean; error?: string };
+  /** Dream/reflection settings: trigger on step count or compaction, merge mode and instructions. */
+  getReflectionSettings(
+    agentId: string,
+    conversationId: string,
+  ): Promise<ReflectionSettingsView | null>;
+  setReflectionSettings(
+    agentId: string,
+    conversationId: string,
+    settings: {
+      trigger: "off" | "step-count" | "compaction-event";
+      step_count: number;
+      merge: "auto" | "explicit";
+      merge_instructions: string;
+    },
+  ): Promise<{ ok: boolean; error?: string }>;
   saveMapSettings(settings: Record<string, unknown>): Promise<boolean>;
   /** Pick files from disk and return their paths. */
   pickFiles(): string[];
@@ -829,6 +844,14 @@ export type HubSearchReport = {
   vramGb: number;
   ramGb: number;
   rows: HubModelRepo[];
+};
+
+export type ReflectionSettingsView = {
+  agent_id: string;
+  trigger: "off" | "step-count" | "compaction-event";
+  step_count: number;
+  merge: "auto" | "explicit";
+  merge_instructions: string;
 };
 
 export type AppBridge = {

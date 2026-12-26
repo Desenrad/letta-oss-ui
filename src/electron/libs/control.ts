@@ -118,3 +118,47 @@ export async function compactConversation(conversationId: string): Promise<{ ok:
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
+
+export type ReflectionSettingsView = {
+  agent_id: string;
+  trigger: "off" | "step-count" | "compaction-event";
+  step_count: number;
+  merge: "auto" | "explicit";
+  merge_instructions: string;
+};
+
+export async function getReflectionSettings(
+  agentId: string,
+  conversationId: string,
+): Promise<ReflectionSettingsView | null> {
+  const reply = await request<Reply & { reflection_settings?: ReflectionSettingsView | null }>(
+    "get_reflection_settings",
+    { runtime: { agent_id: agentId, conversation_id: conversationId || "default" } },
+  );
+  return reply.reflection_settings ?? null;
+}
+
+export async function setReflectionSettings(
+  agentId: string,
+  conversationId: string,
+  settings: {
+    trigger: "off" | "step-count" | "compaction-event";
+    step_count: number;
+    merge: "auto" | "explicit";
+    merge_instructions: string;
+  },
+): Promise<{ ok: boolean; settings?: ReflectionSettingsView | null; error?: string }> {
+  try {
+    const reply = await request<Reply & { reflection_settings?: ReflectionSettingsView | null }>(
+      "set_reflection_settings",
+      {
+        runtime: { agent_id: agentId, conversation_id: conversationId || "default" },
+        settings,
+        scope: "both",
+      },
+    );
+    return { ok: true, settings: reply.reflection_settings ?? null };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
