@@ -4,7 +4,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/HANDOFF.md](docs/HANDOFF.md) f
 
 ## Commit hygiene (non-negotiable)
 
-This repository is a **public fork** that Miro plans to share with the Letta community.
+This repository is a **public fork** that Desenrad plans to share with the Letta community.
 
 Before every `git commit` / `git push`:
 

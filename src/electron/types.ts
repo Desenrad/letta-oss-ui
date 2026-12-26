@@ -598,6 +598,13 @@ export type AppEvent =
   | { type: "models.changed" }
   | { type: "model.preloading"; active: boolean; message?: string; detail?: string }
   | { type: "notice"; notice: AppNotice }
+  | {
+      type: "agent.importProgress";
+      stage: string;
+      completed: number;
+      total: number;
+      percent: number;
+    }
   | { type: "portal.open"; conversationId: string }
   | { type: "portal.sent"; conversationId: string; text: string; otid: string }
   | { type: "menu"; command: "new-chat" | "settings" | "zoom-in" | "zoom-out" | "zoom-reset" };

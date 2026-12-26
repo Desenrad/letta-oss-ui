@@ -29,7 +29,7 @@ const STEPS: TourStep[] = [
     id: "welcome",
     target: null,
     title: "Welcome to Letta's OSS-UI",
-    body: "A local agent workspace built on Letta's OSS-UI core. This copy is Miro's customized fork: the agent runtime, memory, tools and workflow come from Letta, while the desktop interface, local model Cookbook and engines, voice and phone views have been extended here. Your chats, memory files, notes and local models stay on this computer unless you connect a cloud provider.",
+    body: "A local agent workspace built on Letta's OSS-UI core. This copy is Desenrad's customized fork: the agent runtime, memory, tools and workflow come from Letta, while the desktop interface, local model Cookbook and engines, voice and phone views have been extended here. Your chats, memory files, notes and local models stay on this computer unless you connect a cloud provider.",
   },
   {
     id: "agent",

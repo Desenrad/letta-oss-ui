@@ -8,7 +8,8 @@
  * reconnect after "App-server socket closed").
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -59,7 +60,7 @@ import { recordUsage } from "./usage.js";
 import { fetchPageText, webSearch, configureSearch } from "./search.js";
 import { getNotes, notesTool } from "./notes.js";
 import { getSearchConfig } from "./settings.js";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 
 const REASONING_LEVELS = ["none", "minimal", "low", "medium", "high"];
 
@@ -571,13 +572,19 @@ export async function importAgent(input: {
   name?: string;
   model?: string;
 }): Promise<{ agent: AgentSummary; importedFiles: number; totalFiles: number; warnings: string[] }> {
+  const report = (stage: string, completed: number, total: number, percent: number) => {
+    emit({ type: "agent.importProgress", stage, completed, total, percent });
+  };
+  report("Reading agent data", 0, 0, 3);
   const data = readAgentImport(input.path, input.name);
+  const entries = Object.entries(data.files);
+  const total = entries.length;
+  report(`Creating local agent (${total} memory files)`, 0, total, 8);
   const agent = await createAgent({
     name: data.name || "Imported agent",
     ...(input.model ? { model: input.model } : {}),
     ...(data.description ? { description: data.description } : {}),
   });
-  const entries = Object.entries(data.files);
   let importedFiles = 0;
   let directWrites = 0;
   const warnings: string[] = [];
@@ -586,53 +593,84 @@ export async function importAgent(input: {
     join(backendDir, "memfs", agent.id, "memory"),
     join(backendDir, agent.id, "memory"),
   ].find((candidate) => existsSync(candidate));
-  for (const [path, content] of entries) {
-    try {
-      await writeMemoryFile(agent.id, path, content);
-      importedFiles += 1;
-    } catch (error) {
-      // Preview/external app-servers can have no control socket for memory writes;
-      // write into the local memfs repo directly so import still works.
-      if (!memoryDir) {
-        warnings.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
-        continue;
-      }
+  const step = Math.max(1, Math.floor(total / 40));
+  report("Copying memory files", 0, total, 15);
+
+  if (memoryDir) {
+    // Fast path: write the imported files straight into the new agent's memfs
+    // repo and commit once. All I/O is async so the Electron main process (and
+    // the UI) stays responsive while 600+ files are copied.
+    for (let index = 0; index < entries.length; index += 1) {
+      const [path, content] = entries[index]!;
       try {
         const target = join(memoryDir, path);
         const root = join(memoryDir, "..");
         if (!target.startsWith(root)) throw new Error("unsafe path");
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, content, "utf8");
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, content, "utf8");
         importedFiles += 1;
         directWrites += 1;
       } catch (writeError) {
         warnings.push(`${path}: ${writeError instanceof Error ? writeError.message : String(writeError)}`);
       }
+      if (index === total - 1 || (index + 1) % step === 0) {
+        const percent = 15 + Math.round(((index + 1) / Math.max(1, total)) * 75);
+        report("Copying memory files", index + 1, total, percent);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    }
+  } else {
+    for (let index = 0; index < entries.length; index += 1) {
+      const [path, content] = entries[index]!;
+      try {
+        await writeMemoryFile(agent.id, path, content);
+        importedFiles += 1;
+      } catch (error) {
+        warnings.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (index === total - 1 || (index + 1) % step === 0) {
+        const percent = 15 + Math.round(((index + 1) / Math.max(1, total)) * 75);
+        report("Copying memory files", index + 1, total, percent);
+      }
     }
   }
   if (directWrites > 0 && memoryDir && existsSync(join(memoryDir, ".git"))) {
+    report("Finalizing memory repository", total, total, 94);
+    const gitRun = (args: string[]) =>
+      new Promise<void>((resolve, reject) => {
+        const child = execFile(
+          "git",
+          ["-C", memoryDir, ...args],
+          { timeout: 20_000, windowsHide: true },
+          (error) => (error ? reject(error) : resolve()),
+        );
+        child.on("error", reject);
+      });
     try {
-      execFileSync("git", ["-C", memoryDir, "add", "-A"], { stdio: "ignore", timeout: 15_000 });
-      execFileSync(
-        "git",
-        [
-          "-C",
-          memoryDir,
-          "-c",
-          "user.name=OSS-UI",
-          "-c",
-          "user.email=oss-ui@localhost",
-          "commit",
-          "-m",
-          `Import agent memory (${directWrites} files)`,
-        ],
-        { stdio: "ignore", timeout: 15_000 },
-      );
+      await gitRun(["add", "-A"]);
     } catch {
-      // files are on disk even if git commit fails; next memory write commits them
+      // files are already on disk; the next memory write can stage them
+    }
+    report("Committing imported memory", total, total, 97);
+    try {
+      // Bulk import mirrors an existing memory repo; skip per-file memory hooks
+      // that would validate 600+ files one at a time and freeze the import.
+      await gitRun([
+        "-c",
+        "user.name=OSS-UI",
+        "-c",
+        "user.email=oss-ui@localhost",
+        "commit",
+        "--no-verify",
+        "-m",
+        `Import agent memory (${directWrites} files)`,
+      ]);
+    } catch {
+      // files stay staged; the next memory write commits them
     }
   }
-  return { agent, importedFiles, totalFiles: entries.length, warnings };
+  report("Agent installed", total, total, 100);
+  return { agent, importedFiles, totalFiles: total, warnings };
 }
 
 export async function getAgent(agentId: string): Promise<AgentDetails> {

@@ -17,6 +17,7 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detected, setDetected] = useState<ImportableAgent[] | null>(null);
+  const [progress, setProgress] = useState<{ stage: string; completed: number; total: number; percent: number } | null>(null);
 
   useEffect(() => {
     if (mode !== "import") return;
@@ -33,6 +34,19 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
       cancelled = true;
     };
   }, [mode]);
+
+  useEffect(() => {
+    const off = window.bridge.onEvent((event) => {
+      if (event.type !== "agent.importProgress") return;
+      setProgress({
+        stage: event.stage,
+        completed: event.completed,
+        total: event.total,
+        percent: event.percent,
+      });
+    });
+    return () => off();
+  }, []);
 
   const run = async (task: () => Promise<void>) => {
     setCreating(true);
@@ -148,9 +162,15 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
           <div className="rounded-xl border border-border bg-surface-secondary p-3 text-[11px] leading-relaxed text-ink-700">
             <p className="font-medium text-ink-900">Install an existing Letta agent</p>
             <p className="mt-1">
-              <strong>From Letta web / Cloud:</strong> export your agent as an <strong>Agent File (.af)</strong> from
-              its settings (or the API route <code>GET /v1/agents/&#123;id&#125;/export</code>). The file carries the
-              agent config and memory blocks/files.
+              <strong>From Letta web / Cloud:</strong> the web UI does not always show an Export button. Export the
+              Agent File (.af) with the Letta API:
+            </p>
+            <pre className="mt-1 overflow-x-auto rounded bg-surface px-2 py-1.5 font-mono text-[10px] text-ink-700">{`curl -H "Authorization: Bearer $LETTA_API_KEY" \\
+  "https://api.letta.com/v1/agents/<agent-id>/export" -o agent.af`}</pre>
+            <p className="mt-1">
+              Find &lt;agent-id&gt; in the agent URL or settings; create an API key in Letta settings. In Python:
+              <span className="font-mono"> Letta().agents.export_file(agent_id=...)</span>. Then choose the downloaded{" "}
+              <strong>.af</strong> file here. The file carries the agent config and memory blocks/files.
             </p>
             <p className="mt-1.5">
               <strong>From this computer:</strong> pick one of the detected named agents below. Do not open{" "}
@@ -163,7 +183,7 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
             </p>
           </div>
           <div className="grid gap-1.5">
-            <span className="text-xs font-medium text-ink-700">Agents found on this computer</span>
+            <span className="text-xs font-medium text-ink-700">Agents found on this computer (most memory files first)</span>
             <div className="max-h-36 overflow-y-auto rounded-lg border border-border bg-surface-secondary">
               {detected === null ? (
                 <div className="flex items-center gap-2 px-3 py-2 text-[11px] text-muted">
@@ -174,7 +194,9 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
                   No named local agents with memory found. Use an Agent File (.af) above.
                 </div>
               ) : (
-                detected.map((agent) => (
+                [...detected]
+                  .sort((a, b) => b.fileCount - a.fileCount || b.updatedAt - a.updatedAt)
+                  .map((agent) => (
                   <button
                     key={`${agent.source}:${agent.id}`}
                     type="button"
@@ -192,7 +214,7 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
                     </span>
                     <span className="shrink-0 text-[10px] text-muted">{agent.fileCount} files</span>
                   </button>
-                ))
+                  ))
               )}
             </div>
           </div>
@@ -217,6 +239,25 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
             <span className="text-xs font-medium text-ink-700">Agent name (optional)</span>
             <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Use name from the file/folder" className="field" />
           </label>
+          {creating && progress ? (
+            <div className="rounded-lg border border-border bg-surface-secondary px-3 py-2 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-ink-800">{progress.stage}</span>
+                <span className="shrink-0 tabular-nums text-muted">{progress.percent}%</span>
+              </div>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border">
+                <div
+                  className="h-full rounded-full bg-accent transition-all duration-200"
+                  style={{ width: `${Math.max(2, Math.min(100, progress.percent))}%` }}
+                />
+              </div>
+              {progress.total > 0 ? (
+                <div className="mt-1 text-[10px] text-muted">
+                  {progress.completed}/{progress.total} memory files
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {error && <p className="break-words text-xs text-error">{error}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" className="button-secondary" onClick={onClose} disabled={creating}>
@@ -224,7 +265,7 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
             </button>
             <button type="button" className="button-primary" disabled={!path.trim() || creating} onClick={() => void doImport()}>
               {creating && <Spinner className="h-3.5 w-3.5" />}
-              {creating ? "Installing" : "Install agent"}
+              {creating ? (progress ? `Installing ${progress.percent}%` : "Installing...") : "Install agent"}
             </button>
           </div>
         </div>

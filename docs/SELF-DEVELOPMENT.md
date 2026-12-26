@@ -23,7 +23,7 @@ See memory notes `letta-self-development-plan-draft.md` for the complete plan.
 - Existing: `OSS_UI_PORTAL_URL`, `OSS_UI_PORTAL_BRIDGE_PORT`, `OSS_UI_LLAMA_PORTS`, `OSS_UI_DEBUG_PORT`,
   `LETTA_LOCAL_BACKEND_DIR`, `LETTA_REMOTE_PINS`, `LETTA_WIRE_DIR`.
 
-## Two-clone workflow (Miro's direction)
+## Two-clone workflow (Desenrad's direction)
 - Stable/main clone: `E:\letta-oss-ui` (daily app; local agent never edits directly).
 - Preview clone: second clone named `preview` (separate `.git`, node_modules, build output).
   Develop there; no continuous commits/pushes; commit/push only at promotion after verification.
