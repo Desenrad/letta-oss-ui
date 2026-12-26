@@ -1335,6 +1335,8 @@ export const useAppStore = create<AppState>((set, get) => ({
           })
           .join("|");
       if (signature(merged) !== signature(chat.rows)) {
+        const previousCompaction = [...chat.rows].reverse().find((row) => row.kind === "compaction")?.key;
+        const nextCompaction = [...merged].reverse().find((row) => row.kind === "compaction")?.key;
         set((state) =>
           patchChat(state, conversationId, (current) => ({
             rows: merged,
@@ -1343,6 +1345,13 @@ export const useAppStore = create<AppState>((set, get) => ({
             error: current.error,
           })),
         );
+        if (nextCompaction && nextCompaction !== previousCompaction) {
+          get().setNotice(
+            "Context compacted",
+            "done",
+            "Earlier messages were summarized to free context.",
+          );
+        }
       }
     } catch {
       // Background sync is best effort; normal loading reports errors.
