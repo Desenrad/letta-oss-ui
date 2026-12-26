@@ -519,6 +519,20 @@ export function ChatView() {
   }, [chat.rows, chat.loading]);
 
   const elapsed = useElapsed(chat.startedAt, running);
+  const turnHasOutput = useMemo(() => {
+    const rows = chat.rows;
+    let lastUser = -1;
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      const row = rows[index];
+      if (row?.kind === "user" && !row.midTurn) {
+        lastUser = index;
+        break;
+      }
+    }
+    const candidates = lastUser >= 0 ? rows.slice(lastUser + 1) : rows;
+    return candidates.some((row) => row.kind !== "user" && row.kind !== "compaction");
+  }, [chat.rows]);
+  const warmupHint = running && !turnHasOutput && elapsed >= 10;
   const liveTps = useAppStore((state) => (state.activeId ? state.chats[state.activeId]?.liveTps : undefined));
   const turnProgress = useAppStore((state) => state.turnProgress);
   const preloading = useAppStore((state) => state.preloading);
@@ -887,6 +901,15 @@ export function ChatView() {
                 ) : null}
               </div>
             )}
+            {warmupHint ? (
+              <div
+                role="status"
+                className="turn-status ml-[30px] mt-2 max-w-2xl rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-xs leading-relaxed text-ink-800"
+              >
+                <strong>First response is warming up.</strong> A large local model can take 1-2 minutes to load
+                before its first reply. Nothing is stuck - the timer above keeps running.
+              </div>
+            ) : null}
             {chat.error && (
               <div
                 role="alert"

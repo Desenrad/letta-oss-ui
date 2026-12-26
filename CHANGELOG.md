@@ -478,6 +478,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Quit-during-load safeguard for Strata and llama.cpp
 - Closing while a model is still loading now shows the unload/exit/cancel prompt; Unload cancels pending llama-start and Strata startup so nothing keeps occupying GPU after the app closes.
 
+### First-response warmup reassurance after 10s
+- If a turn has produced no assistant/tool output for 10s, chat explains the local model is warming up (1-2 min possible) instead of looking hung.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
