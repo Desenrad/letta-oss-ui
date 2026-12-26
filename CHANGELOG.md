@@ -313,6 +313,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Inspected file line stays highlighted until clicking elsewhere/another inspected element; syntax highlighting added to code view with syntax token colors.
 - Continued manual comment pass with inline section comments in MemoryMap3D, store, runtime.
 
+### Session-only developer mode, close dev code pane on exit, notes/tasks pills, stable Hardware label
+- Developer mode always starts off and is never persisted; exiting closes a code pane opened by Inspect/Search code. Notes/Tasks buttons restyled as always-bordered pills with hover/active glow; Hardware chip stays labeled "hardware".
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

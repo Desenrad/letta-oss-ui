@@ -510,10 +510,10 @@ export function ChatView() {
             data-tour="notes"
             onClick={() => void toggleNotes(activeId)}
             title="Notes for this chat: kept per conversation and sent to the agent every turn"
-            className={`inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[10px] leading-none ${
+            className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
               notesOpen
-                ? "border-accent bg-accent text-brand-content"
-                : "border-border bg-surface-secondary text-muted hover:text-ink-800"
+                ? "border-accent bg-accent/15 text-accent shadow-[0_0_10px_rgba(154,245,220,0.25)]"
+                : "border-border bg-surface-secondary/90 text-muted hover:border-accent/50 hover:text-ink-800 hover:shadow-[0_0_10px_rgba(154,245,220,0.18)]"
             }`}
           >
             notes
@@ -524,10 +524,10 @@ export function ChatView() {
             type="button"
             onClick={() => setShowTasks((open) => !open)}
             title="Tasks this conversation's agent created"
-            className={`inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[10px] leading-none ${
+            className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
               showTasks
-                ? "border-accent bg-accent text-brand-content"
-                : "border-border bg-surface-secondary text-muted hover:text-ink-800"
+                ? "border-accent bg-accent/15 text-accent shadow-[0_0_10px_rgba(154,245,220,0.25)]"
+                : "border-border bg-surface-secondary/90 text-muted hover:border-accent/50 hover:text-ink-800 hover:shadow-[0_0_10px_rgba(154,245,220,0.18)]"
             }`}
           >
             tasks{tasks.length > 0 ? ` ${tasks.filter((t) => t.status !== "completed").length}/${tasks.length}` : ""}

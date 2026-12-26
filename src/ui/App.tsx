@@ -43,8 +43,8 @@ export default function App() {
   const agentId = useAppStore((state) => state.agentId);
   const buildLabel = window.bridge?.buildLabel || "";
   const connectionStatus = useAppStore((state) => state.connection?.status);
-  const developerMode = useAppStore((state) => state.settings?.developerMode ?? false);
-  const saveSettings = useAppStore((state) => state.saveSettings);
+  const developerMode = useAppStore((state) => state.developerMode);
+  const toggleDeveloperMode = useAppStore((state) => state.toggleDeveloperMode);
   useNoticeChime();
 
   // Ctrl+Shift+J toggles Developer mode (same shortcut as Letta web).
@@ -53,11 +53,11 @@ export default function App() {
       if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
       if (event.key.toLowerCase() !== "j") return;
       event.preventDefault();
-      void saveSettings({ developerMode: !developerMode });
+      toggleDeveloperMode();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [developerMode, saveSettings]);
+  }, [toggleDeveloperMode]);
 
   // Replace the main-process splash once the renderer has bootstrapped and the
   // backend connection settled (ready or error); main also has a fallback timer.

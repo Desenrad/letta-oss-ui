@@ -1347,6 +1347,7 @@ export function SettingsDialog() {
   const open = useAppStore((state) => state.settingsOpen);
   const tab = useAppStore((state) => state.settingsTab);
   const settings = useAppStore((state) => state.settings);
+  const developerMode = useAppStore((state) => state.developerMode);
   const saveSettings = useAppStore((state) => state.saveSettings);
   const setSettingsOpen = useAppStore((state) => state.setSettingsOpen);
   const openSettings = useAppStore((state) => state.openSettings);
@@ -1422,14 +1423,14 @@ export function SettingsDialog() {
               onBudget={(monthlyBudgetUsd) => void saveSettings({ monthlyBudgetUsd })}
             />
           )}
-          {open && tab === "developer" && settings && (
+          {open && tab === "developer" && (
             <div className="grid gap-3">
               <label className="flex cursor-pointer items-start gap-2 text-sm text-ink-800">
                 <input
                   type="checkbox"
                   className="mt-0.5 accent-[var(--color-accent)]"
-                  checked={Boolean(settings.developerMode)}
-                  onChange={(event) => void saveSettings({ developerMode: event.target.checked })}
+                  checked={developerMode}
+                  onChange={(event) => useAppStore.getState().setDeveloperMode(event.target.checked)}
                 />
                 <span>
                   <span className="block font-medium">Developer mode</span>

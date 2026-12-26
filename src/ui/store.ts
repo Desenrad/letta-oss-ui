@@ -130,7 +130,11 @@ type AppState = {
   /** Messages typed while a turn was running, sent when it finishes. */
   pendingSends: Record<string, string[]>;
   /** The file showing in the right pane, if any. */
-  rightPane: { path: string; text: string; line?: number; lineTick?: number } | null;
+  rightPane: { path: string; text: string; line?: number; lineTick?: number; source?: "dev" | "user" } | null;
+  /** Session-only Developer mode. Never persisted; always starts off. */
+  developerMode: boolean;
+  setDeveloperMode: (on: boolean) => void;
+  toggleDeveloperMode: () => void;
   /** Width of the right pane, as a fraction of the window, dragged by the user. */
   paneWidth: number;
   setPaneWidth: (width: number) => void;
@@ -163,7 +167,7 @@ type AppState = {
   /** Pick a file and open it in the right pane. */
   attachFiles: () => Promise<void>;
   /** Open a file dropped anywhere in the app, given its path. */
-  openDroppedFile: (path: string, line?: number) => Promise<void>;
+  openDroppedFile: (path: string, line?: number, source?: "dev" | "user") => Promise<void>;
   /** Remove the highlighted target line from the open code pane. */
   clearPaneLine: () => void;
   closePane: () => void;
@@ -599,6 +603,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   audioToast: null,
   audioToastPlaying: false,
   rightPane: null,
+  developerMode: false,
   paneWidth: readPaneWidth(),
   notesOpen: {},
   notes: {},
@@ -1531,7 +1536,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   // ---- File pane / previews -----------------------------------------------
   // Binary previews route to FileViewer/audio; text opens the editable right
   // pane. Developer source clicks pass `line` so FilePane can jump + highlight.
-  openDroppedFile: async (path, line) => {
+  openDroppedFile: async (path, line, source = "user") => {
     // Preview first: never readTextFile a binary (a 25 MB m4a decoded as text
     // froze the renderer). Text opens in the editor pane; media/documents open
     // in the in-app FileViewer.
@@ -1543,7 +1548,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     if (preview.kind === "text" && preview.text !== undefined) {
-      set({ rightPane: { path, text: preview.text, line, lineTick: Date.now() } });
+      set({ rightPane: { path, text: preview.text, line, lineTick: Date.now(), source } });
       return;
     }
     if (preview.kind === "audio") {
@@ -1563,7 +1568,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearPaneLine: () => {
     const pane = get().rightPane;
     if (!pane || pane.line === undefined) return;
-    set({ rightPane: { path: pane.path, text: pane.text } });
+    set({ rightPane: { path: pane.path, text: pane.text, source: pane.source } });
+  },
+  setDeveloperMode: (on) => {
+    set((state) => ({
+      developerMode: on,
+      // Closing Developer mode also closes a code pane opened from a dev source link.
+      ...(!on && state.rightPane?.source === "dev" ? { rightPane: null } : {}),
+    }));
+  },
+  toggleDeveloperMode: () => {
+    get().setDeveloperMode(!get().developerMode);
   },
 
   setPaneWidth: (width) => {

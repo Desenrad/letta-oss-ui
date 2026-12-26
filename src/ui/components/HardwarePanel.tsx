@@ -46,11 +46,8 @@ export function HardwarePanel() {
 
   // Probed on demand rather than on mount: it shells out to nvidia-smi and asks
   // Ollama for its model list, and nothing needs that on a cold start.
-  const label = report
-    ? report.vramGb > 0
-      ? `${report.vramGb.toFixed(0)} GB VRAM`
-      : "no NVIDIA GPU"
-    : "hardware";
+  // Keep the chip label stable; the loaded report lives inside the popover.
+  const label = "hardware";
 
   return (
     <>
