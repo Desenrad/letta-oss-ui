@@ -517,6 +517,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Real Toolset settings panel + new agents default to Letta toolset
 - Gear Toolset opens actual per-agent toolset selector with recommendations; new agents use Letta toolset instead of Auto/Codex; ApplyPatch Add File shows Write.
 
+### Copy/resend checkmark feedback + Compact context button
+- Copy/resend flash a checkmark on success; context ring menu has a Compact context button wired to compactConversation, disabled during running turns.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -14,7 +14,7 @@ import { parseAttachments } from "../lib/attachments";
 import { copyText } from "../lib/clipboard";
 import MDContent from "../render/markdown";
 import type { ChatCompactionRow, ChatRow, ChatTextRow, ChatToolRow } from "../types";
-import { ChevronRightIcon, Spinner } from "./icons";
+import { CheckIcon, ChevronRightIcon, Spinner } from "./icons";
 import { UserAttachments } from "./Attachments";
 import { useAppStore } from "../store";
 import { richMessageHtml } from "../lib/richCopy";
@@ -32,6 +32,8 @@ function formatStamp(at?: number): string {
 
 const UserMessage = ({ row }: { row: ChatTextRow }) => {
   const setDraft = useAppStore((state) => state.setDraft);
+  const [copied, setCopied] = useState(false);
+  const [resent, setResent] = useState(false);
   // Files the phone portal attached arrive as a path block at the end of the
   // text: show them as inline photos / openable cards instead of raw paths.
   const { text, attachments } = parseAttachments(row.text);
@@ -52,19 +54,29 @@ const UserMessage = ({ row }: { row: ChatTextRow }) => {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              className="hover:text-ink-800"
-              title="Copy the text exactly as written"
-              onClick={() => void copyText(text)}
+              className={copied ? "text-success" : "hover:text-ink-800"}
+              title={copied ? "Copied" : "Copy the text exactly as written"}
+              onClick={() => {
+                void copyText(text).then((ok) => {
+                  if (!ok) return;
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1400);
+                });
+              }}
             >
-              copy
+              {copied ? <CheckIcon className="h-3 w-3" /> : "copy"}
             </button>
             <button
               type="button"
-              className="hover:text-ink-800"
-              title="Put this message back in the box so you can change it and send again"
-              onClick={() => setDraft(text)}
+              className={resent ? "text-success" : "hover:text-ink-800"}
+              title={resent ? "Put back in the composer" : "Put this message back in the box so you can change it and send again"}
+              onClick={() => {
+                setDraft(text);
+                setResent(true);
+                window.setTimeout(() => setResent(false), 1400);
+              }}
             >
-              resend
+              {resent ? <CheckIcon className="h-3 w-3" /> : "resend"}
             </button>
           </div>
           <span className="tabular-nums" title="Rough estimate: 4 characters per token">
@@ -137,7 +149,7 @@ const AssistantMessage = ({ row, agentName = "Dev" }: { row: ChatTextRow; agentN
               })();
             }}
           >
-            {copied ? "copied" : "copy"}
+            {copied ? <CheckIcon className="h-3 w-3 text-success" /> : "copy"}
           </button>
         </div>
       </div>

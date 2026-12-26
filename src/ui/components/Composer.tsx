@@ -388,6 +388,8 @@ function ContextRing({
   fullWindow,
   reserve,
   modelMax,
+  onCompact,
+  compacting = false,
 }: {
   used: number;
   window: number;
@@ -399,6 +401,8 @@ function ContextRing({
   /** What the automatic fit would serve, shown when nothing is pinned. */
   autoWindow: number | null;
   onSetWindow: (next: number | null) => void;
+  onCompact?: () => void;
+  compacting?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // While the handle is held the slider moves a local draft; only letting go
@@ -515,6 +519,20 @@ function ContextRing({
               title="Forget the pinned value and use the automatic fit"
             >
               Auto
+            </button>
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-border pt-2">
+            <span className="text-[10px] leading-snug text-muted">
+              Compact summarizes earlier messages to free context.
+            </span>
+            <button
+              type="button"
+              onClick={onCompact}
+              disabled={!onCompact || compacting}
+              title={!onCompact ? "Wait for the current turn to finish" : "Summarize earlier messages and shrink the context"}
+              className="shrink-0 rounded-md border border-border px-2 py-0.5 text-[10px] font-medium text-ink-800 hover:border-accent/50 hover:bg-surface-tertiary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {compacting ? "Compacting..." : "Compact context"}
             </button>
           </div>
           <p className="mt-2 text-[10px] leading-snug text-muted-light">
@@ -663,6 +681,7 @@ export function Composer({
   disabledReason?: string;
 }) {
   const activeId = useAppStore((state) => state.activeId);
+  const [compacting, setCompacting] = useState(false);
   const key = activeId ?? NEW_CHAT;
   const draft = useAppStore((state) => state.drafts[key] ?? "");
   const running = useAppStore((state) =>
@@ -899,6 +918,15 @@ export function Composer({
   const slashMatches = slashQuery
     ? SLASH_COMMANDS.filter((command) => command.name.startsWith(slashQuery.split(" ")[0] ?? ""))
     : [];
+  const runCompact = async () => {
+    if (!activeId || running || compacting) return;
+    setCompacting(true);
+    try {
+      await compactConversation(activeId);
+    } finally {
+      setCompacting(false);
+    }
+  };
   const runSlashCommand = async (raw: string) => {
     const name = raw.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
     if (name === "/compact") {
@@ -908,7 +936,7 @@ export function Composer({
       }
       setDraft("");
       setAttached([]);
-      await compactConversation(activeId);
+      await runCompact();
       return;
     }
     if (name === "/help") {
@@ -1165,6 +1193,8 @@ export function Composer({
               reserve={backendOutputReserve}
               modelMax={windowCeiling}
               onSetWindow={setContextWindow}
+              onCompact={activeId && !running ? () => void runCompact() : undefined}
+              compacting={compacting}
             />
           ) : null}
           <ChatSettingsMenu />
