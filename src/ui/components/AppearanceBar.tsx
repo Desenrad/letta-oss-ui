@@ -107,7 +107,7 @@ export function AppearanceBar() {
   );
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="relative z-[120] flex items-center gap-1">
       <HardwarePanel />
       <div ref={themeRef} className="relative flex items-center gap-0.5 rounded-full border border-border bg-surface-secondary/90 px-1.5 py-1 text-[11px] text-ink-600 shadow-soft backdrop-blur">
       <button

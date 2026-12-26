@@ -1297,17 +1297,35 @@ export const useAppStore = create<AppState>((set, get) => ({
       } catch {
         // optional backfill for older transcripts
       }
-      const strata256k =
-        get().settings?.localEngine === "strata" &&
+      // Keep the conversation's context limit in sync with the window the local
+      // engine actually serves (Strata /v1/models or llama/Ollama capabilities).
+      // Never assume a fixed 128K/256K: query the authoritative served window.
+      let engineWindow: number | undefined;
+      try {
+        const isLocal = get().connection?.backend === "local" || get().settings?.backend === "local";
+        if (isLocal) {
+          const handle = selectModel(get(), conversationId) ?? "";
+          const key = handle.replace(/^[^/]+\//, "");
+          const caps = await api.getModelCapabilities();
+          const info = caps[key] ?? caps[handle];
+          const candidate = Number(info?.window ?? info?.nativeWindow ?? 0);
+          if (Number.isFinite(candidate) && candidate > 0) engineWindow = candidate;
+        }
+      } catch {
+        // capabilities unavailable; keep backend reported limit
+      }
+      const needsContextSync =
+        engineWindow !== undefined &&
         history.contextWindowLimit !== undefined &&
-        history.contextWindowLimit < 262144;
-      if (strata256k) {
+        history.contextWindowLimit !== engineWindow;
+      if (needsContextSync && engineWindow) {
+        const syncedWindow = engineWindow;
         void api
-          .updateConversationContext(conversationId, 262144)
+          .updateConversationContext(conversationId, syncedWindow)
           .then((result) => {
             if (result.ok) {
               set((state) =>
-                patchChat(state, conversationId, () => ({ contextWindowLimit: 262144 })),
+                patchChat(state, conversationId, () => ({ contextWindowLimit: syncedWindow })),
               );
             }
           })
@@ -1319,7 +1337,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           loaded: true,
           loading: false,
           hasMore: history.hasMore,
-          contextWindowLimit: strata256k ? 262144 : history.contextWindowLimit,
+          contextWindowLimit: engineWindow ?? history.contextWindowLimit,
           maxTokens: history.maxTokens,
           running: history.running,
           activity: history.running ? (chat.activity ?? history.activity) : null,

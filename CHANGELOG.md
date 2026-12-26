@@ -408,6 +408,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Providers: local providers sorted first; Ollama hides IP field and explains default/local/remote usage.
 - Celebration overlay dims screen only, no border/background card.
 
+### Tour engines in Cookbook, persona default, dynamic Qwen4 fit/context, theme clickable during tour
+- Engines tour step now opens Cookbook; Memory viewer opens persona.md by default; theme picker raised above tour overlay.
+- Fit accounts for GPU+RAM offload (Qwen4 IQ3 marginal not NO FIT); context >=999k shown as 1m.
+- Context limit sync queries actual engine-served window instead of hardcoded 262144/128k.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

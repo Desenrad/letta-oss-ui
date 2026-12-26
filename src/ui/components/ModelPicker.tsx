@@ -30,6 +30,15 @@ import MDContent from "../render/markdown";
  * then one table of fit / params / quant / vram / context / speed / score / mode.
  * Fit and speed are estimates and labelled as such in the column titles.
  */
+function formatContextTokens(tokens: number): string {
+  if (tokens >= 999_000) {
+    const millions = tokens / 1_048_576;
+    const rounded = millions >= 10 ? Math.round(millions).toString() : millions.toFixed(1).replace(/\.0$/, "");
+    return `${rounded}m`;
+  }
+  return `${Math.round(tokens / 1024)}k`;
+}
+
 const FIT_LABEL: Record<CookbookRow["fit"], string> = {
   perfect: "PERFECT",
   good: "GOOD",
@@ -853,7 +862,7 @@ export function ModelPicker({
                       : "Applies the next time the model is loaded."
                   }
                 >
-                  tok prompt budget{backendWindow ? ` (${Math.round(backendWindow / 1024)}k window${backendReserve ? ` - ${Math.round(backendReserve / 1024)}k output` : ""})` : ", applies on next load"}
+                  tok prompt budget{backendWindow ? ` (${formatContextTokens(backendWindow)} window${backendReserve ? ` - ${formatContextTokens(backendReserve)} output` : ""})` : ", applies on next load"}
                 </span>
                 {selectedNativeContext ? (
                   <span
@@ -861,8 +870,8 @@ export function ModelPicker({
                     title="Dynamic from this model's architecture metadata. Going above it uses experimental scaling and may reduce answer reliability."
                   >
                     {backendWindow && backendWindow > selectedNativeContext
-                      ? `above native ${Math.round(selectedNativeContext / 1024)}k ? experimental, less reliable`
-                      : `native max ${Math.round(selectedNativeContext / 1024)}k`}
+                      ? `above native ${formatContextTokens(selectedNativeContext)} - experimental, less reliable`
+                      : `native max ${formatContextTokens(selectedNativeContext)}`}
                   </span>
                 ) : null}
               </label>
@@ -1362,7 +1371,7 @@ export function ModelPicker({
                             {showVram !== null && showVram !== undefined ? Number(showVram).toFixed(1) : "?"}
                           </td>
                           <td className={statClass(betterContext)}>
-                            {showContext ? `${Math.round(showContext / 1024)}k` : "?"}
+                            {showContext ? formatContextTokens(showContext) : "?"}
                           </td>
                           <td className={statClass(betterTps)} title={hovered && actualTps === null ? "No measured speed yet" : undefined}>
                             {showTps ? `${showTps} t/s` : "?"}

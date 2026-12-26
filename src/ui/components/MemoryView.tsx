@@ -256,7 +256,9 @@ export function MemoryView() {
   const files = useMemo(() => memory?.files ?? [], [memory?.files]);
   const file =
     files.find((item) => item.path === selectedPath) ??
-    // Open on the index file when there is one, otherwise the first file.
+    // Prefer the agent's persona file (including imported/custom agents), then
+    // fall back to the root index, then the first file.
+    files.find((item) => /(^|\/)persona\.md$/i.test(item.path)) ??
     files.find((item) => item.path === "MEMORY.md") ??
     files[0];
   const agentId = agent?.id;

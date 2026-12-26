@@ -74,11 +74,16 @@ function estimateSpeed(paramsB: number, onGpu: boolean): number {
   return Math.min(Math.round((onGpu ? 600 : 120) / denominator), 150);
 }
 
-function fitLevel(requiredGb: number, vramGb: number): CookbookRow["fit"] {
+function fitLevel(requiredGb: number, vramGb: number, usableRamGb: number): CookbookRow["fit"] {
   if (vramGb <= 0) return "unknown";
+  if (requiredGb <= 0) return "unknown";
+  const usableVram = Math.max(0, vramGb - 1.5);
   if (requiredGb <= vramGb * 0.75) return "perfect";
   if (requiredGb <= vramGb * 0.95) return "good";
   if (requiredGb <= vramGb * 1.1) return "marginal";
+  // The engine can split MoE/expert weights across VRAM and system RAM (Strata
+  // and llama.cpp offload), so RAM spokes are a fit rather than NO FIT.
+  if (requiredGb <= usableVram + usableRamGb) return "marginal";
   if (requiredGb <= vramGb * 1.5) return "too_tight";
   return "no_fit";
 }
@@ -107,8 +112,6 @@ export async function getCookbook(_search = ""): Promise<CookbookReport> {
         : paramsB
           ? Number((paramsB * GB_PER_BILLION).toFixed(1))
           : 0;
-    const level = fitLevel(requiredGb, fits.vramGb);
-    const onGpu = level === "perfect" || level === "good" || level === "marginal";
     const resident = loaded.get(name);
     // Memory plan: weights + KV estimate against usable VRAM, then usable RAM,
     // then SSD/mmap streaming. SSD streaming is possible in llama.cpp but slow.
@@ -118,6 +121,8 @@ export async function getCookbook(_search = ""): Promise<CookbookReport> {
     const ssdNeedGb = Math.max(0, beyondVram - usableRamGb);
     const memoryPlan: CookbookRow["memoryPlan"] =
       requiredGb <= 0 ? "unknown" : ssdNeedGb > 0.05 ? "ssd" : ramNeedGb > 0.05 ? "ram" : "gpu";
+    const level = fitLevel(requiredGb, fits.vramGb, usableRamGb);
+    const onGpu = memoryPlan === "gpu";
     return {
       name,
       paramsB,

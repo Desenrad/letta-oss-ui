@@ -51,7 +51,7 @@ const STEPS: TourStep[] = [
   },
   {
     id: "engines",
-    target: '[data-tour="model-picker"]',
+    target: '[role="dialog"][aria-label="Model cookbook"]',
     title: "Two local engines: llama.cpp vs Strata",
     body: "Both run local models on the same 16 GB GPU, so only one can run at a time. llama.cpp (:8099) is the general GGUF engine: broad model compatibility, prompt-cache reuse and a disk cache. Strata (:8091) is tuned for Qwen4: a prepared Qwen4 pack with resident/paged experts, parked conversation KV snapshots and MTP drafts, so it boots/resumes long chats much faster. Switching engines stops the other first.",
     more: "When to pick which:\n- Strata: best for Qwen4 long-context chats. Faster boot/restart and resume because its conversation cache parks KV snapshots instead of re-prefilling; 128K preset, int8 KV, effort flags off/low/high/xhigh.\n- llama.cpp: best for other GGUF model families. Broad compatibility, --cache-reuse + --cache-disk so prompt prefixes survive restarts; a cold load of a big/high-context model can still take minutes.\n- You cannot run both at once on the 16 GB card; the Engine toggle stops one before starting the other. The footer chip shows STRATA or the served model.\n- Thinking level is an engine start flag; choosing a local thinking level now reloads the active model automatically.",
@@ -275,7 +275,7 @@ export function Onboarding() {
       if (state.view === "memory") state.openChat(state.activeId);
     } else if (id === "settings") {
       state.openSettings("providers");
-    } else if (id === "cookbook") {
+    } else if (id === "cookbook" || id === "engines") {
       if (state.settingsOpen) state.setSettingsOpen(false);
       if (state.view === "memory") state.openChat(state.activeId);
       window.setTimeout(() => {
@@ -306,7 +306,7 @@ export function Onboarding() {
       if (state.view === "memory") state.openChat(state.activeId);
     }
     return () => {
-      if (id === "cookbook") {
+      if (id === "cookbook" || id === "engines") {
         window.dispatchEvent(new Event("oss-ui-close-model-picker"));
       }
       if (id === "notes") {
