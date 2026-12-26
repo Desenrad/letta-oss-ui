@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAppStore } from "../store";
+import { MemoryMigrationDialog } from "./MemoryMigrationDialog";
 
 const SEEN_KEY = "oss-ui.onboarded.v1";
 const STEP_KEY = "oss-ui.tour.step.v1";
@@ -35,7 +36,7 @@ const STEPS: TourStep[] = [
     id: "agent",
     target: '[data-tour="agent-menu"]',
     title: "Create or install your agent",
-    body: "OSS-UI needs a local agent before you can chat. Use Letta's built-in tour agent (Tutor) for a guided start, create a blank agent, or install an existing agent. From Letta web/Cloud, export an Agent File (.af) from the agent's settings. On this PC, the installer lists detected named agents for you; %USERPROFILE%/.letta/agents is only an internal cache keyed by agent id, so don't browse it manually. Installing copies the agent config and memory files so it starts with the same working memory.",
+    body: "OSS-UI needs a local agent before you can chat. Use Letta's built-in tour agent (Tutor) for a guided start, bring memory over from ChatGPT or another AI, create a blank agent, or install an existing agent. From Letta web/Cloud, export an Agent File (.af) from the agent's settings. On this PC, the installer lists detected named agents for you; %USERPROFILE%/.letta/agents is only an internal cache keyed by agent id, so don't browse it manually.",
   },
   {
     id: "settings",
@@ -211,6 +212,7 @@ function visibleTarget(selector: string): HTMLElement | null {
 export function Onboarding() {
   const agentCount = useAppStore((state) => state.agents.length);
   const [agentBusy, setAgentBusy] = useState(false);
+  const [migrationOpen, setMigrationOpen] = useState(false);
   const [celebration, setCelebration] = useState<{ phase: "congrats" | "phrase" | "fade"; phrase: string } | null>(null);
   const celebratedRef = useRef(false);
   const currentAgentName = useAppStore(
@@ -788,6 +790,13 @@ export function Onboarding() {
                 >
                   {agentBusy ? "Installing Tutor..." : "Use Letta's tour agent (Tutor)"}
                 </button>
+                <button
+                  type="button"
+                  className="button-secondary h-8 w-full justify-center text-xs"
+                  onClick={() => setMigrationOpen(true)}
+                >
+                  Migrate memory from ChatGPT / another AI
+                </button>
                 <div className="flex gap-1.5">
                   <button
                     type="button"
@@ -891,6 +900,7 @@ export function Onboarding() {
         </div>
       ) : null}
       {celebration ? <MemoryCelebration phase={celebration.phase} phrase={celebration.phrase} /> : null}
+      <MemoryMigrationDialog open={migrationOpen} onClose={() => setMigrationOpen(false)} />
     </div>
   );
 }

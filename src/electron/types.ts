@@ -630,6 +630,12 @@ export type AppRequests = {
   listAgents(): AgentSummary[];
   listSubagents(parentAgentId: string): AgentSummary[];
   deleteSubagent(agentId: string): Promise<void>;
+  /** Create a new local agent seeded with pasted memory from another AI provider. */
+  createMemoryMigrationAgent(input: { name: string; source: string; text: string }): Promise<{
+    agent: AgentSummary;
+    files: string[];
+    prompt: string;
+  }>;
   createAgent(input: { name?: string; model?: string; personality?: string; description?: string }): AgentSummary;
   /** Create a local agent from an exported Letta Agent File (.af/.json) or memory folder. */
   importAgent(input: {

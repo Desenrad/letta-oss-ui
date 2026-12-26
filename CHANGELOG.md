@@ -490,6 +490,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Sub-agent reply cards in parent chat + manual delete
 - Parent chat shows clickable "Sub-agent replied" cards; clicking opens the sub-agent transcript; view-only banner can delete idle sub-agents with confirm.
 
+### ChatGPT/other AI memory migration + subagent reply cards at chat top
+- Tour offers Migrate memory dialog (name/source/paste/file) creating a new agent with chunked reference memory + prepared organization prompt; subagent reply cards moved to top and hide deleted subagents.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -898,6 +898,105 @@ export async function importAgent(input: {
   return { agent, importedFiles, totalFiles: total, warnings };
 }
 
+export async function createMemoryMigrationAgent(input: {
+  name: string;
+  source: string;
+  text: string;
+}): Promise<{ agent: AgentSummary; files: string[]; prompt: string }> {
+  const name = input.name.trim();
+  const raw = input.text.trim();
+  const source = input.source.trim() || "another AI";
+  if (!name) throw new Error("Agent name is required.");
+  if (!raw) throw new Error("Paste the memory text you want to migrate.");
+  if (raw.length > 2_000_000) throw new Error("That memory export is larger than 2 MB.");
+
+  const agent = await createAgent({
+    name,
+    description: `Memory migrated from ${source}`,
+  });
+  const backendDir = process.env.LETTA_LOCAL_BACKEND_DIR || join(homedir(), ".letta", "lc-local-backend");
+  const memoryDir = [
+    join(backendDir, "memfs", agent.id, "memory"),
+    join(backendDir, agent.id, "memory"),
+  ].find((candidate) => existsSync(candidate));
+
+  const chunks: string[] = [];
+  let remaining = raw;
+  while (remaining.length > 12_000) {
+    let cut = remaining.lastIndexOf("\n", 12_000);
+    if (cut < 6_000) cut = 12_000;
+    chunks.push(remaining.slice(0, cut).trim());
+    remaining = remaining.slice(cut).trim();
+  }
+  if (remaining) chunks.push(remaining);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const files: string[] = [];
+  const write = async (relative: string, content: string) => {
+    if (memoryDir) {
+      const target = join(memoryDir, relative);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content, "utf8");
+    } else {
+      await writeMemoryFile(agent.id, relative, content);
+    }
+  };
+
+  for (let index = 0; index < chunks.length; index += 1) {
+    const suffix = chunks.length > 1 ? `-${String(index + 1).padStart(2, "0")}` : "";
+    const relative = `reference/imported-memory${suffix}.md`;
+    const content = `---\nname: imported-memory${suffix}\ndescription: Raw memory migrated from ${source} on ${today}; organize into proper Letta memory files.\n---\n\n# Imported memory from ${source} (part ${index + 1} of ${chunks.length})\n\n${chunks[index]}\n`;
+    await write(relative, content);
+    files.push(relative);
+  }
+
+  const indexEntries = files
+    .map((relative, index) => {
+      const part = chunks.length > 1 ? ` (part ${index + 1})` : "";
+      const base = relative.split("/").pop() ?? relative;
+      return `- [Imported memory from ${source}${part}](${base}) - raw migrated memory awaiting organization.`;
+    })
+    .join("\n");
+  const existingRef = memoryDir && existsSync(join(memoryDir, "reference", "MEMORY.md"))
+    ? readFileSync(join(memoryDir, "reference", "MEMORY.md"), "utf8").trim()
+    : "";
+  const refIndex = `${existingRef || "# Reference"}\n\n${indexEntries}\n`;
+  await write("reference/MEMORY.md", refIndex);
+
+  const rootIndexPath = memoryDir ? join(memoryDir, "MEMORY.md") : "";
+  const existingRoot = rootIndexPath && existsSync(rootIndexPath) ? readFileSync(rootIndexPath, "utf8") : "# Memory\n";
+  if (!existingRoot.includes("reference/MEMORY.md")) {
+    await write("MEMORY.md", `${existingRoot.trimEnd()}\n\n- [Reference memory](reference/MEMORY.md) - imported memory and project references.\n`);
+  }
+
+  if (memoryDir && existsSync(join(memoryDir, ".git"))) {
+    const gitRun = (args: string[]) =>
+      new Promise<void>((resolve, reject) => {
+        execFile("git", ["-C", memoryDir, ...args], { timeout: 20_000, windowsHide: true }, (error) =>
+          error ? reject(error) : resolve(),
+        );
+      });
+    try {
+      await gitRun(["add", "-A"]);
+      await gitRun([
+        "-c",
+        "user.name=OSS-UI",
+        "-c",
+        "user.email=oss-ui@localhost",
+        "commit",
+        "--no-verify",
+        "-m",
+        `Import migrated memory from ${source} (${files.length} files)`,
+      ]);
+    } catch {
+      // files are on disk even if the commit failed
+    }
+  }
+
+  const prompt = `I migrated my memory from ${source} into your memory. The raw export is in ${files.join(", ")} (indexed in reference/MEMORY.md). Please read it and organize it into proper Letta memory files using your memory filesystem rules: keep core identity and preferences in the appropriate core files, move durable project/reference facts into reference/ with MEMORY.md indexes, put open work into notes/ with an index, preserve or archive the raw import, remove duplicates, and summarize what you changed.`;
+  return { agent, files, prompt };
+}
+
 export async function getAgent(agentId: string): Promise<AgentDetails> {
   const sdk = await ensureClient();
   const agent = await sdk.agents.retrieve(agentId);

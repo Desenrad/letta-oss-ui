@@ -224,6 +224,11 @@ type AppState = {
     name?: string;
     model?: string;
   }) => Promise<{ agent: AgentSummary; importedFiles: number; totalFiles: number; warnings: string[] }>;
+  migrateMemory: (input: { name: string; source: string; text: string }) => Promise<{
+    agent: AgentSummary;
+    files: string[];
+    prompt: string;
+  }>;
   updateAgent: (update: AgentUpdate) => Promise<AgentSummary>;
   deleteAgent: () => Promise<void>;
   deleteSubagent: (agentId: string) => Promise<void>;
@@ -1230,6 +1235,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     const agent = await api.createAgent(input);
     set((state) => ({ agents: [agent, ...state.agents.filter((item) => item.id !== agent.id)] }));
     await get().selectAgent(agent.id);
+  },
+  migrateMemory: async (input) => {
+    const result = await api.createMemoryMigrationAgent(input);
+    set((state) => ({ agents: [result.agent, ...state.agents.filter((item) => item.id !== result.agent.id)] }));
+    await get().selectAgent(result.agent.id);
+    get().setDraft(result.prompt);
+    get().setNotice(
+      `Memory imported into ${result.agent.name}. A draft message is ready - pick a model, then send it to organize the memory.`,
+      "info",
+    );
+    return result;
   },
   importAgent: async (input) => {
     const result = await api.importAgent(input);

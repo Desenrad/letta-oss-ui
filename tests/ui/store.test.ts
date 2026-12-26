@@ -74,6 +74,7 @@ function createBridge() {
     listAgents: vi.fn(async () => agents),
     listSubagents: vi.fn(async () => []),
     deleteSubagent: vi.fn(async () => undefined),
+    createMemoryMigrationAgent: vi.fn(),
     createAgent: vi.fn(),
     importAgent: vi.fn(),
     listImportableAgents: vi.fn(async () => []),

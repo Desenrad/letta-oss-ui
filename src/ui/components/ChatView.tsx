@@ -326,6 +326,7 @@ export function ChatView() {
       state.subagents.find((item) => item.id === state.agentId),
   );
   const isSubagent = Boolean(agent?.subagent);
+  const subagents = useAppStore((state) => state.subagents);
   const notesOpen = useAppStore((state) => (activeId ? (state.notesOpen[activeId] ?? false) : false));
   const toggleNotes = useAppStore((state) => state.toggleNotes);
   // Keep notes with the chat they belong to: open the panel's text on demand.
@@ -582,8 +583,13 @@ export function ChatView() {
   }, [chat.rows]);
   const warmupHint = running && !turnHasOutput && elapsed >= 10;
   const subagentReplies = useMemo(
-    () => (isSubagent ? [] : parseSubagentReplies(chat.rows).slice(-3)),
-    [chat.rows, isSubagent],
+    () =>
+      isSubagent
+        ? []
+        : parseSubagentReplies(chat.rows)
+            .filter((reply) => Boolean(reply.agentId) && subagents.some((agent) => agent.id === reply.agentId))
+            .slice(-3),
+    [chat.rows, isSubagent, subagents],
   );
   const openSubagentReply = async (agentId: string | null) => {
     if (!agentId) return;
@@ -829,6 +835,40 @@ export function ChatView() {
         </div>
         </div>
       </header>
+
+      {!isSubagent && subagentReplies.length > 0 ? (
+        <div className="shrink-0 border-b border-border bg-surface/95">
+          {!isSubagent && subagentReplies.length > 0 ? (
+            <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-1 px-6 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Sub-agent replies</div>
+              {subagentReplies.map((reply) => {
+                const ok = /completed|success|done/i.test(reply.status);
+                return (
+                  <button
+                    key={reply.key}
+                    type="button"
+                    disabled={!reply.agentId}
+                    onClick={() => void openSubagentReply(reply.agentId)}
+                    title={reply.agentId ? "Open this sub-agent's chat" : "Sub-agent no longer exists"}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-secondary/95 px-3 py-2 text-left text-xs text-ink-800 transition-colors hover:border-accent/50 hover:bg-surface-tertiary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-success" : "bg-error"}`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        <strong>Sub-agent replied:</strong> {reply.summary}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[11px] font-medium text-accent">Open sub-agent chat</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="relative flex min-h-0 flex-1">
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -1099,35 +1139,7 @@ export function ChatView() {
               </div>
             </div>
           ) : null}
-          {!isSubagent && subagentReplies.length > 0 ? (
-            <div className="pointer-events-auto mx-auto mb-2 flex w-full max-w-[1400px] flex-col gap-1 px-6">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Sub-agent replies</div>
-              {subagentReplies.map((reply) => {
-                const ok = /completed|success|done/i.test(reply.status);
-                return (
-                  <button
-                    key={reply.key}
-                    type="button"
-                    disabled={!reply.agentId}
-                    onClick={() => void openSubagentReply(reply.agentId)}
-                    title={reply.agentId ? "Open this sub-agent's chat" : "Sub-agent no longer exists"}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-secondary/95 px-3 py-2 text-left text-xs text-ink-800 transition-colors hover:border-accent/50 hover:bg-surface-tertiary disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-success" : "bg-error"}`}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">
-                        <strong>Sub-agent replied:</strong> {reply.summary}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-[11px] font-medium text-accent">Open sub-agent chat</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
+
           {approval && (
             <div className="pointer-events-auto">
               <ApprovalPanel

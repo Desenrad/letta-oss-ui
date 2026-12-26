@@ -17,6 +17,7 @@ const METHODS = [
   "listAgents",
   "listSubagents",
   "deleteSubagent",
+  "createMemoryMigrationAgent",
   "createAgent",
   "importAgent",
   "listImportableAgents",
