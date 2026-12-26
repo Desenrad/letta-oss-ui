@@ -708,7 +708,20 @@ export async function updateConversationContext(
 ): Promise<{ ok: boolean; error?: string }> {
   try {
     const sdk = await ensureClient();
-    await sdk.conversations.update(conversationId, { contextWindowLimit });
+    const raw = (await sdk.conversations.retrieve(conversationId)) as unknown as {
+      modelSettings?: Record<string, unknown>;
+      model_settings?: Record<string, unknown>;
+    };
+    const existing = raw.modelSettings ?? raw.model_settings ?? {};
+    const limits = loadLocalConversationLimits(conversationId);
+    await sdk.conversations.update(conversationId, {
+      contextWindowLimit,
+      modelSettings: {
+        ...existing,
+        ...(limits.maxTokens ? { max_tokens: limits.maxTokens } : {}),
+        context_window_limit: contextWindowLimit,
+      } as never,
+    });
     const cached = conversations.get(conversationId);
     if (cached) conversations.set(conversationId, { ...cached, updatedAt: Date.now() });
     return { ok: true };
