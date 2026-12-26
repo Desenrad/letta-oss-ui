@@ -32,21 +32,22 @@ export type MapAppearance = {
 };
 
 export const DEFAULT_MAP_APPEARANCE: MapAppearance = {
-  palette: "cosmic",
-  splineColor: "#9af5dc",
-  splineOpacity: 0.16,
-  dotColor: "#9af5dc",
-  dotOpacity: 0.82,
-  dotSpeed: 1,
-  dotAmount: 1,
+  // Refined visual baseline (bucket offsets stay empty; they are per-user layout).
+  palette: "mono",
+  splineColor: "#ffffff",
+  splineOpacity: 0.01,
+  dotColor: "#ffffff",
+  dotOpacity: 1,
+  dotSpeed: 0.41,
+  dotAmount: 0.93,
   labelColor: "",
   labelOpacity: 1,
   orbOpacity: 1,
-  orbScale: 1,
-  orbGlow: 1,
+  orbScale: 2.2,
+  orbGlow: 2,
   auraOpacity: 1,
   blackHoleOpacity: 1,
-  starOpacity: 0.28,
+  starOpacity: 1,
 };
 
 export type BucketOffsets = Record<string, { dx: number; dz: number }>;
@@ -1342,7 +1343,9 @@ export function MemoryMap3D({
         </div>
         <div className="text-muted-light">
           Wheel: zoom - Double-click: focus / reset
-          <span className="block">Hold left click + WASD: fly</span>
+          <span className="block">
+            Hold left click + <span className="font-semibold text-ink-700">WASD</span>: move around the map
+          </span>
         </div>
       </div>
     </div>

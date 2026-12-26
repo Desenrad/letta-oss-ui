@@ -316,6 +316,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Session-only developer mode, close dev code pane on exit, notes/tasks pills, stable Hardware label
 - Developer mode always starts off and is never persisted; exiting closes a code pane opened by Inspect/Search code. Notes/Tasks buttons restyled as always-bordered pills with hover/active glow; Hardware chip stays labeled "hardware".
 
+### Auto-load earlier chat history, refined map defaults, WASD legend, memory map knowledge logged
+- Scrolling near the top now auto-fetches the previous history page while preserving scroll; history verified intact on disk (Main has 500+ readable messages).
+- Fresh-install memory map defaults now match the refined clusters/cosmic/mono/2.2/2 style (bucket offsets stay empty) on desktop + mobile; legend explicitly calls out left-click + WASD movement.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -454,6 +454,14 @@ export function ChatView() {
       setFollowing(true);
     }
     lastScrollTopRef.current = top;
+    // Infinite history: reaching the top of the loaded page pulls the previous
+    // page automatically (the button above the transcript still works too).
+    if (top < 120 && activeId && chat.loaded && chat.hasMore && !chat.loading) {
+      heightBeforeLoadRef.current = container.scrollHeight;
+      followingRef.current = false;
+      setFollowing(false);
+      void useAppStore.getState().loadHistory(activeId, chat.limit + HISTORY_STEP);
+    }
   };
 
   const loadEarlier = () => {

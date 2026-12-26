@@ -62,7 +62,7 @@ export function MemoryMap({
   );
   const [showOrphans, setShowOrphans] = useState(() => readStored<boolean>(ORPHANS_KEY, false));
   const [layoutStyle, setLayoutStyle] = useState<MemoryLayoutStyle>(() =>
-    readStored<MemoryLayoutStyle>("oss-ui.map.style", "orbital", ["orbital", "sphere", "clusters"]),
+    readStored<MemoryLayoutStyle>("oss-ui.map.style", "clusters", ["orbital", "sphere", "clusters"]),
   );
   const [orbTheme, setOrbTheme] = useState<OrbTheme>(() =>
     readStored<OrbTheme>("oss-ui.map.look", "cosmic", ["cosmic", "iridescent"]),
