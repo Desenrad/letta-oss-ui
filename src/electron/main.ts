@@ -26,7 +26,7 @@ import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { broadcast, registerIpc } from "./ipc.js";
 import { getLoadedModels, listInstalledModels, loadModel, resolveGgufPath, stopAllLlamaServers, unloadModel } from "./libs/fit.js";
-import { connectProvider } from "./libs/providers.js";
+import { connectLlamaCppProvider, connectProvider } from "./libs/providers.js";
 import { ensureStrata, probeStrataModels, stopStrata, STRATA_BASE_URL } from "./libs/strata.js";
 import { getSettings, updateSettings } from "./libs/settings.js";
 import { disconnect, initRuntime, sendMessage, stopTurn, warmupAgent } from "./libs/runtime.js";
@@ -268,6 +268,20 @@ async function ensureStrataEngine(): Promise<void> {
     broadcast({ type: "models.changed" });
   } catch (error) {
     console.log(`strata: startup check failed: ${String(error)}`);
+  }
+}
+
+/** If a llama-server is already serving on this machine, connect the harness's
+ * llama.cpp provider so its model IDs are addressable after app restart. */
+async function ensureLlamaCppServerConnected(): Promise<void> {
+  try {
+    const report = await getLoadedModels();
+    const served = report.models.find((model) => Boolean(model.port));
+    if (!served?.port) return;
+    await connectLlamaCppProvider(served.port);
+    broadcast({ type: "models.changed" });
+  } catch {
+    // no server running or backend not ready yet
   }
 }
 
@@ -825,7 +839,7 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     revealSplashTimer = setTimeout(() => showMainWindow(), 15_000);
     // After the window exists, so a cold load (minutes) never delays startup.
-    void restoreLastModel();
+    void restoreLastModel().then(() => ensureLlamaCppServerConnected());
     // The Strata engine is a persisted choice; bring it up in the background if
     // it is not already serving, so chats never point at a dead endpoint.
     void ensureStrataEngine();

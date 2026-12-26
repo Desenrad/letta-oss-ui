@@ -457,6 +457,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Celebration fades when leaving Memory; spline animated Click here to load indicator
 - Leaving memory step immediately fades celebration text; load hint has animated spline/dots and never returns after a confirmed successful load.
 
+### Fix Unknown model for llama-cpp: auto-connect llama.cpp provider
+- Connect llama-cpp provider after model load/switch/restart and on send/startup; wait for discovery; normalize saved model handles. Verified provider connection exposes llama.cpp/Qwen4 model and sends resolve.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

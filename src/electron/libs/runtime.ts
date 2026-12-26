@@ -37,6 +37,8 @@ import type {
 } from "../types.js";
 import { startAppServer, type AppServerHandle } from "./app-server.js";
 import { serverBackend, setControlTarget } from "./control.js";
+import { getLoadedModels } from "./fit.js";
+import { connectLlamaCppProvider, listModels as listProviderModels } from "./providers.js";
 import {
   type ConnectionConfig,
   forgetConversation,
@@ -1298,6 +1300,37 @@ async function ensurePlainAgent(sdk: Awaited<ReturnType<typeof ensureClient>>, m
   return created;
 }
 
+const llamaProviderReady = new Set<string>();
+
+async function ensureLlamaCppProviderFor(model: string | undefined): Promise<void> {
+  if (!model || !model.startsWith("llama.cpp/")) return;
+  const wanted = model.slice("llama.cpp/".length);
+  try {
+    const report = await getLoadedModels();
+    const served = report.models.find(
+      (item) =>
+        item.port &&
+        (item.name === wanted ||
+          item.file?.replace(/\.gguf$/i, "") === wanted.replace(/\.gguf$/i, "")),
+    );
+    const key = `${served?.port ?? "default"}:${wanted}`;
+    if (llamaProviderReady.has(key)) return;
+    await connectLlamaCppProvider(served?.port);
+    // Provider discovery is asynchronous; wait briefly so the first turn after
+    // loading a model sees the served id instead of "Unknown model".
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const models = await listProviderModels(true).catch(() => []);
+      if (models.some((entry) => entry.handle === model || entry.handle === `llama-cpp/${wanted}`)) {
+        llamaProviderReady.add(key);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  } catch {
+    // A missing provider/server will surface on the turn itself.
+  }
+}
+
 export async function sendMessage(input: SendMessageInput): Promise<ConversationSummary> {
   const sdk = await ensureClient();
   const text = input.text.trim();
@@ -1361,7 +1394,22 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
 
   const memoryDisabled = getMemoryDisabled();
   const searchMode = input.searchMode ?? "off";
-  const effectiveModel = normalizeModelHandle(input.model ?? conversation.model ?? getSettings().lastModel);
+  let effectiveModel = normalizeModelHandle(input.model ?? conversation.model ?? getSettings().lastModel);
+  if (effectiveModel && !effectiveModel.includes("/")) {
+    try {
+      const loaded = await getLoadedModels();
+      const served = loaded.models.find(
+        (item) =>
+          item.port &&
+          (item.name === effectiveModel ||
+            item.file?.replace(/\.gguf$/i, "") === effectiveModel!.replace(/\.gguf$/i, "")),
+      );
+      if (served) effectiveModel = `llama.cpp/${served.name}`;
+    } catch {
+      // keep original handle
+    }
+  }
+  await ensureLlamaCppProviderFor(effectiveModel);
   const turn: Turn = {
     conversationId: conversation.id,
     accumulator: createTranscriptAccumulator(),

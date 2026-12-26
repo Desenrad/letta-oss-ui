@@ -1988,24 +1988,25 @@ export const useAppStore = create<AppState>((set, get) => ({
       return { sidebarHidden: next };
     });
   },
-  setModel: (handle) => {
+  setModel: (rawHandle) => {
+    const state = get();
+    const handle = catalogHandle(serverModelHandle(rawHandle, state.models), state.models);
     try {
       globalThis.localStorage?.setItem(MODEL_KEY, handle);
     } catch {
       // Storage is best effort; the in-memory override still applies.
     }
-    set((state) => ({
-      modelOverrides: { ...state.modelOverrides, [state.activeId ?? NEW_CHAT]: handle },
+    set((current) => ({
+      modelOverrides: { ...current.modelOverrides, [current.activeId ?? NEW_CHAT]: handle },
     }));
     // Remember it in settings too: the picker lists it while nothing serves it,
     // and the app brings llama-server back up with it on the next launch.
     void get().saveSettings({ lastModel: handle }).catch(() => undefined);
     // Keep the local agent's default model in sync too (new chats, reflection
     // integrations, and other background turns use the agent default).
-    const state = get();
     const agentId = state.agentId;
-    const selected = selectModel(state, state.activeId ?? NEW_CHAT) ?? handle;
-    const target = catalogHandle(serverModelHandle(selected, state.models), state.models);
+    const selected = selectModel(get(), state.activeId ?? NEW_CHAT) ?? handle;
+    const target = catalogHandle(serverModelHandle(selected, get().models), get().models);
     if (agentId && target) {
       void Promise.resolve(api.updateAgent(agentId, { model: target }))
         .then((agent) => {

@@ -43,7 +43,7 @@ import {
   readMemoryFileAt,
   writeMemoryFile,
 } from "./libs/memory.js";
-import { connectProvider, disconnectProvider, listModels, listProviders } from "./libs/providers.js";
+import { connectLlamaCppProvider, connectProvider, disconnectProvider, listModels, listProviders } from "./libs/providers.js";
 import { getAppearance, setZoomFactor } from "./libs/appearance.js";
 import { ensureStrata, probeStrataModels, stopStrata, STRATA_BASE_URL, STRATA_PORT } from "./libs/strata.js";
 import { getUsageSummary } from "./libs/usage.js";
@@ -173,7 +173,22 @@ const handlers: Handlers = {
   rebuildModelContext,
   warmModel,
   unloadModel,
-  loadModel,
+  loadModel: async (handle: string, contextWindow: number | null = null) => {
+    const result = await loadModel(handle, contextWindow);
+    if (result.ok) {
+      try {
+        const loaded = await getLoadedModels();
+        const served = loaded.models.find(
+          (item) => item.name === result.model || item.name === handle || item.file === handle.split(/[\\/]/).pop(),
+        );
+        await connectLlamaCppProvider(served?.port);
+        broadcast({ type: "models.changed" });
+      } catch {
+        // loading succeeded; a provider connect retry happens on the next send
+      }
+    }
+    return result;
+  },
   plannedContextWindow,
   webSearch,
   searchBrief,
@@ -216,6 +231,14 @@ const handlers: Handlers = {
       await unloadModel(handle);
       const loaded = await loadModel(handle, settings.contextWindowLimit);
       if (!loaded.ok) return { ok: false, error: loaded.detail ?? `Could not reload ${handle}` };
+      try {
+        const report = await getLoadedModels();
+        const served = report.models.find((item) => item.name === loaded.model);
+        await connectLlamaCppProvider(served?.port);
+        broadcast({ type: "models.changed" });
+      } catch {
+        // best effort
+      }
       return { ok: true, detail: `Reloaded ${loaded.model} with thinking ${level}` };
     } catch (error) {
       return { ok: false, error: describeError(error) };
@@ -350,6 +373,14 @@ const handlers: Handlers = {
       if (!loaded.ok) return { ok: false, engine, error: loaded.detail || `Could not load ${candidate}` };
       const handle = loaded.model.startsWith("llama.cpp/") ? loaded.model : `llama.cpp/${loaded.model}`;
       updateSettings({ localEngine: "llama", lastLlamaModel: handle });
+      try {
+        const report = await getLoadedModels();
+        const served = report.models.find((item) => item.name === loaded.model);
+        await connectLlamaCppProvider(served?.port);
+        broadcast({ type: "models.changed" });
+      } catch {
+        // best effort
+      }
       return { ok: true, engine, handle, model: loaded.model, detail: "llama.cpp is ready on :8099" };
     } catch (error) {
       return { ok: false, engine, error: describeError(error) };

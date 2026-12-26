@@ -103,6 +103,14 @@ export async function connectProvider(input: {
   return reply.providers.map(toProviderSummary);
 }
 
+/** Connect the harness's llama.cpp provider to the local llama-server so its
+ * served model IDs are addressable (otherwise sends fail with Unknown model). */
+export async function connectLlamaCppProvider(port?: number): Promise<void> {
+  const fallback = Number((process.env.OSS_UI_LLAMA_PORTS ?? "8099,8080").split(",")[0]) || 8099;
+  const baseUrl = `http://127.0.0.1:${port ?? fallback}/v1`;
+  await connectProvider({ providerId: "llama-cpp", fields: { baseUrl } });
+}
+
 export async function disconnectProvider(input: {
   providerId: string;
   providerName?: string;
