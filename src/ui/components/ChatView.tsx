@@ -683,6 +683,7 @@ export function ChatView() {
   const saveSettings = useAppStore((state) => state.saveSettings);
   const setNotice = useAppStore((state) => state.setNotice);
   const [copiedId, setCopiedId] = useState(false);
+  const [copiedAgentId, setCopiedAgentId] = useState(false);
   useEffect(() => {
     if (!turnProgress?.done) return;
     const timer = setTimeout(() => useAppStore.setState({ turnProgress: null }), 1800);
@@ -762,7 +763,30 @@ export function ChatView() {
             }}
             className="inline-flex h-5 shrink-0 items-center rounded border border-border bg-surface-secondary px-1.5 font-mono text-[10px] leading-none text-muted hover:text-ink-800"
           >
-            {copiedId ? "copied" : activeId.length <= 18 ? activeId : `${activeId.slice(0, 8)}…${activeId.slice(-4)}`}
+            {copiedId ? "copied" : activeId.length <= 18 ? activeId : `${activeId.slice(0, 8)}...${activeId.slice(-4)}`}
+          </button>
+        ) : null}
+        {agent?.id ? (
+          <button
+            type="button"
+            title={`Copy agent id: ${agent.id}`}
+            onClick={() => {
+              void (async () => {
+                let ok = false;
+                try {
+                  ok = await window.bridge.copyText(agent.id);
+                } catch {
+                  ok = false;
+                }
+                if (!ok) ok = await copyText(agent.id);
+                if (!ok) return;
+                setCopiedAgentId(true);
+                window.setTimeout(() => setCopiedAgentId(false), 1_200);
+              })();
+            }}
+            className="inline-flex h-5 shrink-0 items-center rounded border border-border bg-surface-secondary px-1.5 font-mono text-[10px] leading-none text-muted hover:text-ink-800"
+          >
+            {copiedAgentId ? "agent copied" : `agent ${agent.id.slice(0, 10)}...${agent.id.slice(-4)}`}
           </button>
         ) : null}
         {activeId ? (
