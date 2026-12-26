@@ -402,6 +402,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Memory step opens Memory and celebrates with confetti + stat-aware phrase; no-agent memory view explains how to add an agent.
 - Fui default theme, Original rename, first-launch adaptive zoom, smaller PREVIEW BUILD label, MemoryMap selector/control URL fixes.
 
+### Quit model prompt, preview startup error fix, providers local-first/Ollama no-IP, celebration minimal text
+- Quit asks Unload the model and Exit / Exit / Cancel when a model is loaded; unload includes Strata.
+- Removed restoreLastModel largest-GGUF fallback (fixes preview NemoChonk load error); preview seed drops stable lastModel.
+- Providers: local providers sorted first; Ollama hides IP field and explains default/local/remote usage.
+- Celebration overlay dims screen only, no border/background card.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

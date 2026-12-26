@@ -15,6 +15,7 @@ import {
   protocol,
   session,
   shell,
+  dialog,
   type MenuItemConstructorOptions,
   ipcMain,
 } from "electron";
@@ -26,7 +27,7 @@ import { Readable } from "node:stream";
 import { broadcast, registerIpc } from "./ipc.js";
 import { getLoadedModels, listInstalledModels, loadModel, resolveGgufPath, stopAllLlamaServers, unloadModel } from "./libs/fit.js";
 import { connectProvider } from "./libs/providers.js";
-import { ensureStrata, probeStrataModels, STRATA_BASE_URL } from "./libs/strata.js";
+import { ensureStrata, probeStrataModels, stopStrata, STRATA_BASE_URL } from "./libs/strata.js";
 import { getSettings, updateSettings } from "./libs/settings.js";
 import { disconnect, initRuntime, sendMessage, stopTurn, warmupAgent } from "./libs/runtime.js";
 import { visibleUserText } from "./libs/transcript.js";
@@ -128,6 +129,11 @@ async function unloadLoadedModels(): Promise<void> {
   } catch {
     // Nothing loaded, or the probe failed: quitting proceeds either way.
   }
+  try {
+    if ((await probeStrataModels()).length > 0) await stopStrata();
+  } catch {
+    // Strata not running or already stopping.
+  }
 }
 
 /**
@@ -217,15 +223,11 @@ async function restoreLastModel(): Promise<void> {
   if (settings.localEngine === "strata" && remembered?.startsWith("openai-compatible/")) {
     return;
   }
-  // Nothing picked yet: fall back to the largest GGUF on disk, so the first
-  // launch still comes up with something usable instead of an empty server.
+  // No remembered model: do not auto-start a random/largest GGUF from disk.
+  // Fresh installs and preview states should choose a model explicitly instead
+  // of triggering stale-file load errors at startup.
   const installed = await listInstalledModels();
-  const handle =
-    remembered ||
-    installed
-      .filter((model) => model.source === "server" && model.path)
-      .sort((a, b) => b.sizeGb - a.sizeGb)[0]?.path ||
-    "";
+  const handle = remembered || "";
   // A remembered handle can be a bare file name (what a served model is
   // addressed by) while loadModel needs the path to start a server from. The
   // installed list knows which file that name belongs to; when it does not,
@@ -783,25 +785,54 @@ if (!app.requestSingleInstanceLock()) {
   // Stop running turns and the Letta runtime, free the loaded model, then exit.
   // `app.exit` is used for the last step because the quit sequence was already
   // interrupted once.
+  let quitPromptPending = false;
   app.on("before-quit", (event) => {
     event.preventDefault();
-    if (quitting) return;
-    quitting = true;
-    closePairPopup();
-    portalBridge?.close();
-    portalBridge = null;
-    // Quit from the menu or a signal arrives with the window still open. Hide
-    // it at once so the cleanup below never looks like a hung app; closing it
-    // by its X button has already taken the window away before this runs.
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
-    const stopTurns = new Promise((resolve) => setTimeout(resolve, QUIT_TIMEOUT_MS));
-    const unload = new Promise((resolve) => setTimeout(resolve, UNLOAD_TIMEOUT_MS));
-    void Promise.race([disconnect(), stopTurns])
-      // The model goes last: a running turn may still be using it. Unloading
-      // is the default so a detached llama-server never outlives the window
-      // holding the VRAM and its port.
-      .then(() => (getSettings().unloadOnQuit ? Promise.race([unloadLoadedModels(), unload]) : undefined))
-      .finally(() => app.exit(0));
+    if (quitting || quitPromptPending) return;
+    quitPromptPending = true;
+    void (async () => {
+      let modelLoaded = false;
+      try {
+        const loaded = await getLoadedModels();
+        modelLoaded = loaded.models.length > 0 || (await probeStrataModels()).length > 0;
+      } catch {
+        modelLoaded = false;
+      }
+      let unloadBeforeExit = Boolean(getSettings().unloadOnQuit);
+      if (modelLoaded) {
+        const options = {
+          type: "question" as const,
+          buttons: ["Unload the model and Exit", "Exit", "Cancel"],
+          defaultId: 0,
+          cancelId: 2,
+          title: "Model still loaded",
+          message: "A model is still loaded in memory.",
+          detail:
+            "Unload it first to free GPU memory and stop the local engine, or exit and leave it loaded. Cancel keeps the app open.",
+          noLink: true,
+        };
+        const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+        const answer = parent
+          ? await dialog.showMessageBox(parent, options)
+          : await dialog.showMessageBox(options);
+        if (answer.response === 2) {
+          quitPromptPending = false;
+          return;
+        }
+        unloadBeforeExit = answer.response === 0;
+      }
+      quitting = true;
+      quitPromptPending = false;
+      closePairPopup();
+      portalBridge?.close();
+      portalBridge = null;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
+      const stopTurns = new Promise((resolve) => setTimeout(resolve, QUIT_TIMEOUT_MS));
+      const unload = new Promise((resolve) => setTimeout(resolve, UNLOAD_TIMEOUT_MS));
+      void Promise.race([disconnect(), stopTurns])
+        .then(() => (unloadBeforeExit ? Promise.race([unloadLoadedModels(), unload]) : undefined))
+        .finally(() => app.exit(0));
+    })();
   });
 
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {

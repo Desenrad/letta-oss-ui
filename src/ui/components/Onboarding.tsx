@@ -148,7 +148,7 @@ const CONFETTI_COLORS = ["#f87171", "#fbbf24", "#34d399", "#60a5fa", "#c084fc", 
 
 function MemoryCelebration({ phase, phrase }: { phase: "congrats" | "phrase"; phrase: string }) {
   return (
-    <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center overflow-hidden" aria-live="polite">
+    <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-black/30" aria-live="polite">
       {phase === "congrats"
         ? Array.from({ length: 36 }, (_, index) => (
             <span
@@ -164,17 +164,17 @@ function MemoryCelebration({ phase, phrase }: { phase: "congrats" | "phrase"; ph
           ))
         : null}
       <div
-        className={`rounded-2xl border border-accent/40 bg-surface/95 px-6 py-4 text-center shadow-2xl backdrop-blur transition-opacity duration-700 ${
+        className={`px-6 py-4 text-center drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)] transition-opacity duration-700 ${
           phase === "phrase" ? "celebration-phrase-in" : ""
         }`}
       >
         {phase === "congrats" ? (
           <>
-            <div className="text-xl font-bold text-ink-900">Congratulations!</div>
-            <div className="mt-1 text-xs text-muted">Your agent is installed and its memory is ready.</div>
+            <div className="text-2xl font-bold text-white">Congratulations!</div>
+            <div className="mt-1 text-sm text-white/80">Your agent is installed and its memory is ready.</div>
           </>
         ) : (
-          <div className="max-w-md text-base font-semibold text-ink-900">{phrase}</div>
+          <div className="max-w-md text-xl font-semibold text-white">{phrase}</div>
         )}
       </div>
     </div>
