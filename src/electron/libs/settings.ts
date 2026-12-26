@@ -128,6 +128,16 @@ export function getConnectionConfig(): ConnectionConfig {
   };
 }
 
+function defaultWorkingFolder(): string {
+  try {
+    const docs = app.getPath("documents");
+    if (docs) return docs;
+  } catch {
+    // fall through to <home>/Documents
+  }
+  return join(homedir(), "Documents");
+}
+
 export function getSettings(): AppSettings {
   const stored = load();
   const config = getConnectionConfig();
@@ -144,8 +154,8 @@ export function getSettings(): AppSettings {
         : undefined) ??
       stored.agentIds?.[config.backend] ??
       null,
-    recentCwds: stored.recentCwds ?? [],
-    defaultCwd: homedir(),
+    recentCwds: (stored.recentCwds ?? []).filter((cwd) => cwd && cwd !== homedir()),
+    defaultCwd: defaultWorkingFolder(),
     contextWindowLimit: stored.contextWindowLimit ?? null,
     presets: stored.presets ?? [],
     toolPolicies: stored.toolPolicies ?? {},

@@ -1301,8 +1301,8 @@ export function MemoryMap3D({
   }, [files, layoutStyle, offsetsVersion, orbScale, dotAmount]);
 
   return (
-    <div className="relative h-full w-full">
-      <div ref={host} className="h-full w-full" />
+    <div className="relative h-full w-full" style={{ backgroundColor: "var(--color-surface)" }}>
+      <div ref={host} className="h-full w-full" style={{ backgroundColor: "var(--color-surface)" }} />
       <div ref={labels} className="pointer-events-none absolute inset-0 overflow-hidden" />
       {hover ? (
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-surface/90 px-2 py-1 text-[11px] text-ink-600">

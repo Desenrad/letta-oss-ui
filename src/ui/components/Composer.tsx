@@ -49,7 +49,7 @@ export function FolderMenu({ cwd }: { cwd: string }) {
 
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="chip" title={`Working folder: ${cwd}`}>
+      <DropdownMenu.Trigger data-tour="folder-menu" className="chip" title={`Working folder: ${cwd}`}>
         <FolderIcon className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate">{folderName(cwd) || "Choose folder"}</span>
         <ChevronDownIcon className="h-3 w-3 shrink-0" />

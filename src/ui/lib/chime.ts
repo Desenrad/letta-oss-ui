@@ -2,6 +2,7 @@
 import loadSource from "../assets/sfx/model-load.mp3";
 import unloadSource from "../assets/sfx/model-unload.mp3";
 import errorSource from "../assets/sfx/error.mp3";
+import notifySource from "../assets/sfx/notify.mp3";
 
 /**
  * App sounds, played through Web Audio. Each kind has its own clip and its own
@@ -11,12 +12,13 @@ import errorSource from "../assets/sfx/error.mp3";
  * The context is created on first play (a user gesture almost always precedes
  * it) and reused afterwards, since browsers refuse to start a second one.
  */
-export type Chime = "load" | "unload" | "error";
+export type Chime = "load" | "unload" | "error" | "notify";
 
 const SOURCES: Record<Chime, string> = {
   load: loadSource,
   unload: unloadSource,
   error: errorSource,
+  notify: notifySource,
 };
 
 /**
@@ -28,6 +30,7 @@ const VARIATION: Record<Chime, number> = {
   load: 0.015,
   unload: 0.015,
   error: 0,
+  notify: 0,
 };
 
 /** Each clip already has its own pitch; nothing is shifted on top of it. */
@@ -35,6 +38,7 @@ const BASE_RATE: Record<Chime, number> = {
   load: 1,
   unload: 1,
   error: 1,
+  notify: 1,
 };
 
 let context: AudioContext | null = null;

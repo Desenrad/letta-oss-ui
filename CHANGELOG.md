@@ -438,6 +438,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Step 4 copy no longer repeats provider/engine info; memory tour step moved right after Cookbook; notes stays after voice.
 - Celebration text larger with soft glow; Settings has Features tab at end with tour button; connection replay removed; jelly motion hint removed from memory map edit.
 
+### Tour first-use Settings fix, folder tour step, longer crossfade celebration, SFX pack, Documents default, memory map flash fix
+- Step 3 providers retries opening; folder root step added after Cookbook; celebration stays 4.5s and crossfades smoothly.
+- New notification/error/model load (reversed)/unload SFX wired; default cwd Documents; memory map edit hint restored and drag no longer rebuilds 3D scene.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

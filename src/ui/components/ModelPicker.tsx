@@ -20,7 +20,6 @@ import type {
   ModelOption,
 } from "../types";
 import { judgeHubSize, memoryPlanFor, readModelSpeeds } from "../lib/format";
-import { playChime } from "../lib/chime";
 import { useAppStore } from "../store";
 import { AgentStatusIcon } from "./AgentStatusIcon";
 import MDContent from "../render/markdown";
@@ -642,7 +641,6 @@ export function ModelPicker({
           : await window.bridge.loadModel(handle, windowLimit);
         if (result.ok) {
           notice.finish(`${result.model} loaded`, "done");
-          void playChime("load");
           onChange(result.model);
         } else {
           notice.finish(`Could not load ${result.model}`, "error", result.detail);
@@ -718,7 +716,6 @@ export function ModelPicker({
                       result.ok ? "done" : "error",
                       result.error,
                     );
-                    if (result.ok) void playChime("unload");
                     const status = await window.bridge.getStrataStatus().catch(() => null);
                     if (status) setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
                     void useAppStore.getState().refreshModels(true);
@@ -768,7 +765,6 @@ export function ModelPicker({
                       result.ok ? `${result.model} unloaded` : `Could not unload ${result.model}`,
                       result.ok ? "done" : "error",
                     );
-                    if (result.ok) void playChime("unload");
                     void useAppStore.getState().refreshModels(true);
                     return refreshLoaded();
                   })
@@ -1353,7 +1349,6 @@ export function ModelPicker({
                                             : `Could not unload ${row.name}`,
                                           result.ok ? "done" : "error",
                                         );
-                                        if (result.ok) void playChime("unload");
                                         void useAppStore.getState().refreshModels(true);
                                         return result.ok ? scan() : undefined;
                                       })

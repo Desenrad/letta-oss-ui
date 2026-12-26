@@ -63,6 +63,12 @@ const STEPS: TourStep[] = [
     body: "INSTALLED is switched off, so this is the web-searchable Hugging Face catalog of GGUF models you can download. Type a query, sort, filter by Capabilities, click a result to read its model notes, then download the file you want. Switch INSTALLED back on to see models already on this PC; click an installed model to use it (the X unloads it). Serve and Dependencies check local servers and runtimes.",
   },
   {
+    id: "folder",
+    target: '[data-tour="folder-menu"]',
+    title: "Choose your working folder",
+    body: "Your agent starts in your Documents folder by default - not your whole user profile. Pick a root folder for the work you want the agent to read, write and run commands in; you can change it per chat from this folder button.",
+  },
+  {
     id: "memory",
     target: '[data-tour="memory"]',
     title: "Why Letta memory is different",
@@ -163,19 +169,22 @@ function MemoryCelebration({ phase, phrase }: { phase: "congrats" | "phrase"; ph
             />
           ))
         : null}
-      <div
-        className={`celebration-glow px-6 py-4 text-center transition-opacity duration-700 ${
-          phase === "phrase" ? "celebration-phrase-in" : ""
-        }`}
-      >
-        {phase === "congrats" ? (
-          <>
-            <div className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl">Congratulations!</div>
-            <div className="mt-2 text-base text-white/85">Your agent is installed and its memory is ready.</div>
-          </>
-        ) : (
-          <div className="max-w-xl text-3xl font-semibold leading-snug text-white">{phrase}</div>
-        )}
+      <div className="celebration-glow relative grid place-items-center px-6 py-4 text-center">
+        <div
+          className={`col-start-1 row-start-1 transition-all duration-700 ease-out ${
+            phase === "congrats" ? "scale-100 opacity-100" : "scale-95 opacity-0"
+          }`}
+        >
+          <div className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl">Congratulations!</div>
+          <div className="mt-2 text-base text-white/85">Your agent is installed and its memory is ready.</div>
+        </div>
+        <div
+          className={`col-start-1 row-start-1 max-w-xl transition-all delay-150 duration-700 ease-out ${
+            phase === "phrase" ? "scale-100 opacity-100" : "scale-95 opacity-0"
+          }`}
+        >
+          <div className="text-3xl font-semibold leading-snug text-white">{phrase}</div>
+        </div>
       </div>
     </div>
   );
@@ -276,8 +285,6 @@ export function Onboarding() {
     if (id === "agent") {
       if (state.settingsOpen) state.setSettingsOpen(false);
       if (state.view === "memory") state.openChat(state.activeId);
-    } else if (id === "settings") {
-      state.openSettings("providers");
     } else if (id === "cookbook" || id === "engines") {
       if (state.settingsOpen) state.setSettingsOpen(false);
       if (state.view === "memory") state.openChat(state.activeId);
@@ -312,13 +319,29 @@ export function Onboarding() {
           void current.toggleNotes(current.activeId);
         }
       }
-      if (id === "settings") useAppStore.getState().setSettingsOpen(false);
       if (id === "memory" && useAppStore.getState().view === "memory") {
         const current = useAppStore.getState();
         current.openChat(current.activeId);
       }
     };
   }, [open, phase, step]);
+
+  // Step 3 opens Settings > Providers and keeps it open on first run; retry
+  // briefly so a startup/bootstrap focus change cannot leave the dialog closed.
+  const settingsStep = open && phase === "steps" && STEPS[step]?.id === "settings";
+  useEffect(() => {
+    if (!settingsStep) return;
+    const ensureOpen = () => {
+      const current = useAppStore.getState();
+      if (!current.settingsOpen || current.settingsTab !== "providers") current.openSettings("providers");
+    };
+    ensureOpen();
+    const timers = [120, 300, 600, 900].map((delay) => window.setTimeout(ensureOpen, delay));
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      useAppStore.getState().setSettingsOpen(false);
+    };
+  }, [settingsStep]);
 
   // Keep Cookbook mounted across Step 5 (engines) -> Step 6 (cookbook) so it
   // does not fade out/in. Step 5 shows INSTALLED models; Step 6 switches to the
@@ -367,8 +390,8 @@ export function Onboarding() {
       celebratedRef.current = true;
       const phrase = pickMemoryPhrase(files as MemoryStatFile[]);
       setCelebration({ phase: "congrats", phrase });
-      toPhrase = window.setTimeout(() => setCelebration({ phase: "phrase", phrase }), 2600);
-      clear = window.setTimeout(() => setCelebration(null), 8200);
+      toPhrase = window.setTimeout(() => setCelebration({ phase: "phrase", phrase }), 4500);
+      clear = window.setTimeout(() => setCelebration(null), 14000);
     };
     check();
     return () => {
@@ -677,6 +700,21 @@ export function Onboarding() {
                 </span>
               </div>
             )}
+          </div>
+        ) : null}
+
+        {current.id === "folder" ? (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-secondary p-2.5 text-[11px]">
+            <span className="min-w-0 truncate text-muted" title={useAppStore.getState().settings?.defaultCwd ?? ""}>
+              Default: Documents - choose a project or folder to work in.
+            </span>
+            <button
+              type="button"
+              className="button-primary h-7 shrink-0 px-2.5 text-xs"
+              onClick={() => void useAppStore.getState().pickCwd()}
+            >
+              Choose folder...
+            </button>
           </div>
         ) : null}
         <div className="mt-4 flex items-center justify-between gap-2">

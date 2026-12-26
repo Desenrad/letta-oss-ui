@@ -30,10 +30,23 @@ function useNoticeChime(): void {
   const latest = useAppStore((state) => state.notices[state.notices.length - 1]);
   const id = latest?.id;
   const kind = latest?.kind;
+  const message = latest?.message ?? "";
   useEffect(() => {
-    if (id === undefined) return;
-    void playChime(kind === "error" ? "error" : "load");
-  }, [id, kind]);
+    if (id === undefined || kind === undefined || kind === "progress") return;
+    if (kind === "error") {
+      void playChime("error");
+      return;
+    }
+    if (/\bunloaded\b|stopped - model unloaded/i.test(message)) {
+      void playChime("unload");
+      return;
+    }
+    if (/\bloaded\b|strata ready/i.test(message)) {
+      void playChime("load");
+      return;
+    }
+    void playChime("notify");
+  }, [id, kind, message]);
 }
 export default function App() {
   const view = useAppStore((state) => state.view);

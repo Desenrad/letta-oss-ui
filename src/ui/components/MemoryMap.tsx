@@ -243,7 +243,13 @@ export function MemoryMap({
         </div>
       </div>
 
-      <div className="relative min-h-0 flex-1">
+      {editing ? (
+        <div className="shrink-0 border-b border-border bg-surface-secondary/40 px-3 py-1.5 text-[11px] text-muted">
+          Drag groups to move them around the map. Positions are saved automatically; Reset restores the default layout.
+        </div>
+      ) : null}
+
+      <div className="relative min-h-0 flex-1" style={{ backgroundColor: "var(--color-surface)" }}>
         <MemoryMap3D
           files={files}
           onOpen={onOpen}
@@ -255,8 +261,9 @@ export function MemoryMap({
           savedOffsets={offsets}
           offsetsVersion={offsetsVersion}
           onOffsetsChange={(next) => {
+            // Persist while dragging; do not bump offsetsVersion here or the
+            // 3D scene tears down/recreates and flashes the map.
             setOffsets(next);
-            setOffsetsVersion((value) => value + 1);
           }}
           onStats={setStats}
         />
