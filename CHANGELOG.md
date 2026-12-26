@@ -502,6 +502,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Imported-memory organization: one-time harness instruction + chat shortcut
 - Migrated agents get a pending marker; first turn includes hidden organization instructions; chat shows Organize imported memory shortcut until a successful turn clears it.
 
+### Tutor recommended on agent setup; migration skill Windows file-writing note
+- Agent setup clearly recommends Tutor for new users; migration skill warns against PowerShell heredoc/BOM so future agents organize memory cleanly.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -36,7 +36,7 @@ const STEPS: TourStep[] = [
     id: "agent",
     target: '[data-tour="agent-menu"]',
     title: "Create or install your agent",
-    body: "OSS-UI needs a local agent before you can chat. Use Letta's built-in tour agent (Tutor) for a guided start, bring memory over from ChatGPT or another AI, create a blank agent, or install an existing agent. From Letta web/Cloud, export an Agent File (.af) from the agent's settings. On this PC, the installer lists detected named agents for you; %USERPROFILE%/.letta/agents is only an internal cache keyed by agent id, so don't browse it manually.",
+    body: "New to Letta? Start with the built-in tour agent (Tutor) - it comes with Letta's memory, skills and a guided tutor. You can rework Tutor into your own agent later, or migrate memory from ChatGPT or another AI. More advanced options: create a blank agent, or install an existing agent from a Letta Agent File (.af) or local memory folder.",
   },
   {
     id: "settings",
@@ -776,6 +776,9 @@ export function Onboarding() {
             ) : (
               <div className="grid gap-1.5">
                 <span className="text-muted">No agent installed yet - choose one to continue:</span>
+                <span className="rounded-full border border-accent/35 bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-accent">
+                  Recommended for new users
+                </span>
                 <button
                   type="button"
                   disabled={agentBusy}
@@ -788,14 +791,18 @@ export function Onboarding() {
                       .finally(() => setAgentBusy(false));
                   }}
                 >
-                  {agentBusy ? "Installing Tutor..." : "Use Letta's tour agent (Tutor)"}
+                  {agentBusy ? "Installing Tutor..." : "Start with the tour agent (Tutor)"}
                 </button>
+                <span className="text-[10px] leading-snug text-muted-light">
+                  Tutor comes ready to use with Letta memory and skills. You can rename and reshape it into your own
+                  agent later, or migrate memory from another AI separately.
+                </span>
                 <button
                   type="button"
                   className="button-secondary h-8 w-full justify-center text-xs"
                   onClick={() => setMigrationOpen(true)}
                 >
-                  Migrate memory from ChatGPT / another AI
+                  Bring memory from ChatGPT / another AI
                 </button>
                 <div className="flex gap-1.5">
                   <button
