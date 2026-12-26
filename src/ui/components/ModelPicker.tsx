@@ -492,7 +492,7 @@ export function ModelPicker({
   const selectCookbookRow = async (row: CookbookRow) => {
     if (localEngine === "strata") {
       if (!/qwen4|qwen-4/i.test(row.name)) {
-        setStrataMessage("Strata only lists Qwen4-family models here; switch Engine to llama.cpp or use STRATA-LIKELY filter.");
+        setStrataMessage("Strata only lists Qwen4-family models here; switch Engine to llama.cpp or use STRATA-COMPATIBLE filter.");
         return;
       }
       setStrataBusy(true);
@@ -993,9 +993,15 @@ export function ModelPicker({
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") void scan();
+                    if (event.key !== "Enter") return;
+                    if (!query.trim()) {
+                      setShowInstalled(false);
+                      void searchHub("");
+                    } else {
+                      void scan();
+                    }
                   }}
-                  placeholder="Search models... installed first, then Hugging Face"
+                  placeholder="Search models... or leave blank and Browse All"
                   className="field min-w-[220px] flex-1"
                 />
                 <button
@@ -1005,6 +1011,18 @@ export function ModelPicker({
                   className={`chip uppercase ${showInstalled ? "bg-accent text-brand-content" : ""}`}
                 >
                   INSTALLED
+                </button>
+                <button
+                  type="button"
+                  title="Browse all GGUF models on Hugging Face without typing a search"
+                  onClick={() => {
+                    setShowInstalled(false);
+                    setHubSortOpen(false);
+                    void searchHub("");
+                  }}
+                  className={`chip uppercase ${!showInstalled ? "bg-accent text-brand-content" : ""}`}
+                >
+                  BROWSE ALL
                 </button>
                 <button
                   type="button"
@@ -1050,7 +1068,7 @@ export function ModelPicker({
                   onClick={() => setStrataOnly((current) => !current)}
                   className={`chip uppercase ${strataOnly ? "bg-accent text-brand-content" : ""}`}
                 >
-                  STRATA-LIKELY
+                  STRATA-COMPATIBLE
                 </button>
               </div>
 
@@ -1305,7 +1323,10 @@ export function ModelPicker({
                         onClick={() => setHubSortOpen((value) => !value)}
                         title="Sort Hugging Face results"
                       >
-                        <span className="text-muted">?</span> Sort: {HUB_SORT_LABELS[hubSort]}
+                        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-muted" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                          <path d="M5 3v10M5 3 2.5 5.5M5 3l2.5 2.5M11 13V3M11 13l-2.5-2.5M11 13l2.5-2.5" strokeLinecap="round" />
+                        </svg>
+                        Sort: {HUB_SORT_LABELS[hubSort]}
                       </button>
                       {hubSortOpen ? (
                         <div className="absolute left-0 top-full z-30 mt-1 min-w-[180px] rounded-lg border border-border bg-surface p-1 shadow-elevated">
@@ -1357,8 +1378,8 @@ export function ModelPicker({
                     ) : null}
                     {!hub && !hubBusy ? (
                       <p className="py-4 text-[11px] text-muted">
-                        Type in the search box and press Enter to search Hugging Face for GGUF
-                        models. Only GGUF repos are listed, because Ollama is the local runtime.
+                        Type in the search box and press Enter to search Hugging Face, or use
+                        BROWSE ALL to list popular GGUF repos. Only GGUF repos are listed.
                       </p>
                     ) : null}
                   </div>
@@ -1392,7 +1413,7 @@ export function ModelPicker({
                         rel="noreferrer"
                         className="text-accent underline underline-offset-2"
                       >
-                        Open on Hugging Face ?
+                        Open on Hugging Face
                       </a>
                     </div>
                     <div className="flex flex-wrap gap-1">
@@ -1424,6 +1445,16 @@ export function ModelPicker({
                       (usable {(Math.max(0, detail.vramGb - 1.5)).toFixed(1)} GB GPU +{" "}
                       {(detail.ramGb * 0.7).toFixed(0)} GB RAM). {detail.paramsB ? `About ${detail.paramsB}B parameters.` : ""}
                     </div>
+                    {detail.readme ? (
+                      <div className="rounded-lg border border-border bg-surface-secondary p-3">
+                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                          Model notes
+                        </div>
+                        <div className="max-h-60 overflow-y-auto pr-1 text-[11px] leading-relaxed text-ink-800">
+                          <MDContent text={detail.readme} />
+                        </div>
+                      </div>
+                    ) : null}
                     {(detail.files ?? []).map((file) => {
                       const fileVerdict: HubModelRepo = {
                         ...detail,
@@ -1480,16 +1511,6 @@ export function ModelPicker({
                         </div>
                       );
                     })}
-                    {detail.readme ? (
-                      <div className="mt-3 rounded-lg border border-border bg-surface-secondary p-3">
-                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted">
-                          Model notes
-                        </div>
-                        <div className="max-h-[40vh] overflow-y-auto text-[11px] leading-relaxed text-ink-800">
-                          <MDContent text={detail.readme} />
-                        </div>
-                      </div>
-                    ) : null}
                   </div>
                 ) : null}
               </div>

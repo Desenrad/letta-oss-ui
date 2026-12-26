@@ -333,6 +333,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Composer slash menu renders /compact and /help; /compact invokes conversation_compact protocol, reloads history, shows compaction divider.
 - Voice settings toggle reloads local model with thinking off (restores saved level when off); simple voice chat lean routing retained.
 
+### Cookbook notes order, sort/browse/Strata label, README comments, compaction icon + context ring fix, turn total tokens
+- Model notes moved above downloads with bounded 15rem scroll; sort icon fixed; Browse All / empty Enter shows HF models; Strata-Compatible rename; README strips comments and converts images to links.
+- Compaction rows get robot icon on spline; context ring uses exact contextTokensAfter; turn-end check shows Total Turn tok; footer tok/s removed.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

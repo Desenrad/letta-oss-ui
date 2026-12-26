@@ -699,12 +699,19 @@ export function ChatView() {
                     </div>
                   ))}
                   {!runningGroup ? (
-                    <span
-                      className={`turn-terminal-check ${isLastGroup && chat.lastTurnCancelled ? "is-error" : ""}`}
-                      aria-label={isLastGroup && chat.lastTurnCancelled ? "Turn cancelled" : "Turn complete"}
-                    >
-                      {isLastGroup && chat.lastTurnCancelled ? "\u2717" : "\u2713"}
-                    </span>
+                    <>
+                      <span
+                        className={`turn-terminal-check ${isLastGroup && chat.lastTurnCancelled ? "is-error" : ""}`}
+                        aria-label={isLastGroup && chat.lastTurnCancelled ? "Turn cancelled" : "Turn complete"}
+                      >
+                        {isLastGroup && chat.lastTurnCancelled ? "\u2717" : "\u2713"}
+                      </span>
+                      {isLastGroup && chat.lastTurn?.tokens ? (
+                        <span className="turn-terminal-total" title="Total tokens generated in this turn">
+                          Total Turn {Math.round(chat.lastTurn.tokens).toLocaleString()} tok
+                        </span>
+                      ) : null}
+                    </>
                   ) : null}
                 </div>
               );

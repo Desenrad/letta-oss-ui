@@ -131,10 +131,12 @@ export async function hubRepoDetail(repo: string): Promise<HubModelRepo> {
   const cleanedReadme = (() => {
     let text = readme.replace(/^---[\s\S]*?---\s*/, "");
     text = text
+      .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/<script[\s\S]*?<\/script>/gi, "")
       .replace(/<style[\s\S]*?<\/style>/gi, "")
-      .replace(/<img[^>]*>/gi, "")
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/<img[^>]*src=["']([^"']+)["'][^>]*>/gi, "[image]($1)")
+      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_match, alt: string, url: string) =>
+        alt ? `[image: ${alt}](${url})` : `[image](${url})`)
       .replace(/\n{3,}/g, "\n\n")
       .trim();
     if (text.length > 14_000) text = `${text.slice(0, 14_000)}\n\n... (description truncated)`;

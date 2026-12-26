@@ -821,7 +821,7 @@ input:focus-visible {
   0%, 100% { box-shadow: 0 0 10px rgba(227, 237, 53, 0.4), inset 0 0 4px rgba(227, 237, 53, 0.16); }
   50% { box-shadow: 0 0 18px rgba(227, 237, 53, 0.75), inset 0 0 7px rgba(227, 237, 53, 0.28); }
 }
-.turn-spline .spline-row--say .spline-agent-icon {
+.turn-spline .spline-row .spline-agent-icon, .turn-spline .spline-row--say .spline-agent-icon {
   position: absolute;
   left: calc(var(--spline-x) - var(--spline-pad) - 11px);
   top: 0;
@@ -987,3 +987,13 @@ input:focus-visible {
 .file-code .hljs-variable, .file-code .hljs-params, .file-code .hljs-property { color: #e6edf3; }
 .file-code .hljs-tag, .file-code .hljs-name, .file-code .hljs-attribute { color: #ff8fab; }
 .file-code .hljs-built_in, .file-code .hljs-meta { color: #7dd3fc; }
+
+.turn-terminal-total {
+  position: absolute;
+  left: calc(var(--spline-x) + 18px);
+  bottom: 3px;
+  font: 9px var(--mono, monospace);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  white-space: nowrap;
+}

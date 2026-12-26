@@ -109,13 +109,12 @@ const AssistantMessage = ({ row, agentName = "Dev" }: { row: ChatTextRow; agentN
         {turnStats ? (
           <span
             className="inline-flex items-center gap-1.5 tabular-nums"
-            title="How long the turn took and its estimated throughput"
+            title="How long the turn took"
           >
             <span>
               {turnStats.seconds < 60
                 ? `${turnStats.seconds.toFixed(1)}s`
                 : `${Math.floor(turnStats.seconds / 60)}m ${Math.round(turnStats.seconds % 60)}s`}
-              {"  "}~{turnStats.tps ?? Math.round(turnStats.tokens / Math.max(0.1, turnStats.seconds))} tok/s
             </span>
           </span>
         ) : (
@@ -180,7 +179,8 @@ function Compaction({ row }: { row: ChatCompactionRow }) {
       ? `${before.toLocaleString()} → ${after.toLocaleString()} tokens`
       : null;
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-surface-secondary text-sm">
+    <div className="spline-row spline-row--compaction relative w-full max-w-[74%] overflow-hidden rounded-xl border border-border bg-surface-secondary text-sm">
+      <img className="spline-agent-icon" src="/agent-icon.png" alt="" aria-hidden="true" />
       <button
         type="button"
         onClick={() => setOpen(!open)}

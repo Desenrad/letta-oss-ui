@@ -23,7 +23,16 @@ export function contextFill(rows: readonly ChatRow[], draft = ""): number {
     }
   }
   let total = countTokens(draft);
-  for (let index = Math.max(0, lastCompaction); index < rows.length; index += 1) {
+  let start = Math.max(0, lastCompaction);
+  const compaction = lastCompaction >= 0 ? rows[lastCompaction] : undefined;
+  if (compaction?.kind === "compaction") {
+    // The backend reports exact post-compaction context tokens; use them instead
+    // of estimating from the summary text (which read as ~0% in the ring).
+    const exact = compaction.stats?.contextTokensAfter;
+    total += typeof exact === "number" && exact > 0 ? exact : countTokens(compaction.summary);
+    start = lastCompaction + 1;
+  }
+  for (let index = start; index < rows.length; index += 1) {
     const row = rows[index];
     if (!row) continue;
     total += countTokens(
