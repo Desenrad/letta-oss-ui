@@ -1,3 +1,4 @@
+/* Loopback HTTP bridge for the LettaRemote phone portal: receives portal sends, mirrors desktop turns, exposes conversation/read/send routes. */
 import http from "node:http";
 import type { AppEvent } from "../types.js";
 

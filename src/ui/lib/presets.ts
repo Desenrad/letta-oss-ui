@@ -1,3 +1,4 @@
+/* Built-in presets, preset block formatting/stripping and migration/upgrade logic. */
 import type { Preset } from "../types";
 
 /**

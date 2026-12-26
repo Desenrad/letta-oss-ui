@@ -1,3 +1,4 @@
+/* Deep-research session notepad files: create/read/sweep/save markdown research plans and sources. */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";

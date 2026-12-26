@@ -1,3 +1,4 @@
+/* Shared WebAudio graph + analyser used for waveform/voice level visualization and audio priming. */
 export type AudioGraph = {
   ctx: AudioContext;
   analyser: AnalyserNode;

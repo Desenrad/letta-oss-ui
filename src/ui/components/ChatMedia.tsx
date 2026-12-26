@@ -1,3 +1,4 @@
+/* Sidebar section listing files attached to the active chat, with open/play/remove actions. */
 import { useAppStore } from "../store";
 import { CloseIcon, FolderIcon } from "./icons";
 

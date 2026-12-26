@@ -305,6 +305,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - FilePane line numbers now sit at the far left; read content padded inside rows. Dev overlay keeps red inner glow without solid border; Dev Mode watermark limited to chat column and behind code/notes panes.
 - Inspect now searches distinctive class names to show exact JSX/CSS lines (say-agent-head -> Transcript.tsx/index.css) alongside component declarations; manual comments batch 3 on 8 more files.
 
+### Full-window dev watermark, inspect skips dev chrome, comment pass 4 complete
+- Dev Mode watermark is full-viewport and not pushed/clipped by code pane; Inspect ignores dev overlay via data-dev-ignore while keeping Inspect/Search buttons clickable.
+- Module header comments added to all remaining 49 source files + CSS section map.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -1,3 +1,4 @@
+/* Builds the model Cookbook catalog: scans installed/local models, joins hardware fit + capabilities + measured speeds, and labels engine compatibility (llama.cpp/Ollama/Strata). */
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { cpus, homedir, totalmem } from "node:os";
 import { basename, join } from "node:path";

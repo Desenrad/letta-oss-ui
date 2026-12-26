@@ -1,3 +1,4 @@
+/* Attachment UI: image/file cards for user messages and attachment preview hooks. */
 import { useEffect, useState } from "react";
 import { attachmentExt, formatBytes, type Attachment } from "../lib/attachments";
 import { useAppStore } from "../store";

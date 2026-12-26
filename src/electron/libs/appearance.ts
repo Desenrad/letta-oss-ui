@@ -1,3 +1,4 @@
+/* Window zoom bounds + appearance bridge (electron zoom factor, current zoom). */
 import { BrowserWindow } from "electron";
 import type { AppearanceState } from "../types.js";
 

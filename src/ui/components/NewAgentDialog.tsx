@@ -1,3 +1,4 @@
+/* Create-agent dialog: name/model prompt and create action. */
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useAppStore } from "../store";

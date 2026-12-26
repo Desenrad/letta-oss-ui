@@ -1,3 +1,4 @@
+/* Global toast stack: progress bars, info/done/error notices, copy details and dismiss. */
 import { useEffect, useRef, useState } from "react";
 import { copyText } from "../lib/clipboard";
 import type { AppNotice } from "../types";

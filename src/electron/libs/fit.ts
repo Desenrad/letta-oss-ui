@@ -1,3 +1,4 @@
+/* Local model engine manager: hardware fit/context estimation, GGUF scanning, llama-server/Ollama load/unload/warm/benchmark, loaded-model probing and context rebuilds. */
 import { execFile, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { homedir, tmpdir, totalmem } from "node:os";

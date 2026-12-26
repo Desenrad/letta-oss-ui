@@ -1,3 +1,4 @@
+/* Per-conversation notes storage on disk plus the agent-facing `setNotes` tool (read/append/replace). */
 // Per-chat notes: a scratchpad both the user and the agent write to during a
 // long turn. One markdown file per conversation, never shared between chats.
 //

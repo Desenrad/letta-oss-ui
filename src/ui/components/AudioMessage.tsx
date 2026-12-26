@@ -1,3 +1,4 @@
+/* Inline audio message player with waveform, play/mute and seek controls. */
 import { useRef, useState } from "react";
 import { AudioWaveform } from "./AudioWaveform";
 import { mediaFileUrl } from "../lib/attachments";

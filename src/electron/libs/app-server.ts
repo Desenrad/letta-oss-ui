@@ -1,3 +1,4 @@
+/* Owns the embedded Letta Code app-server child process shared by the runtime session and control requests; locates the CLI, starts/stops the hidden process, and exposes its socket/target. */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";

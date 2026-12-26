@@ -1,3 +1,4 @@
+/* App-side web search pipeline: query cleanup/preferences, SearXNG/Brave/browser providers, page text fetch, research briefs and progress events. */
 import type { SearchHit } from "../types.js";
 import { execFile } from "node:child_process";
 import { duckduckgoBrowserSearch, googleBrowserSearch } from "./browserSearch.js";

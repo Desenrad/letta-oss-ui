@@ -1,3 +1,4 @@
+/* Draggable vertical splitter used by FilePane and NotesPane; reports width fraction to the store. */
 import { useRef } from "react";
 
 type Props = {

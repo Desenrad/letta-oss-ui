@@ -1,3 +1,4 @@
+/* Composer microphone/voice controls: recording, transcription, wake/voice session state and send integration. */
 import { useEffect, useRef, useState } from "react";
 import { VoiceSpeechFilter } from "../lib/tts";
 import { useAppStore } from "../store";

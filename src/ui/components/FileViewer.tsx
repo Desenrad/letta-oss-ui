@@ -1,3 +1,4 @@
+/* Modal viewer for non-text files (images/PDFs/audio/video) opened from attachments or the file pane. */
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { useFilePreview } from "./Attachments";

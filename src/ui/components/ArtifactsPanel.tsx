@@ -1,3 +1,4 @@
+/* Tool history panel: lists tool calls with reasons/arguments/status and jumps/highlights the matching transcript row. Rendered as the Tool history pill in the chat header. */
 import { useMemo, useState } from "react";
 import type { ChatRow } from "../types";
 import { describeToolCallParts, firstSentence } from "../lib/format";

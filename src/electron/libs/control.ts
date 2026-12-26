@@ -1,3 +1,4 @@
+/* Direct client for app-server protocol calls the SDK does not wrap (providers, memory files); lazily connects/reconnects to the running app server. */
 import { createAppServerClient, type AppServerClient } from "@letta-ai/letta-code/app-server-client";
 
 /**

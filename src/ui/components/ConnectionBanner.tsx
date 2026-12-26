@@ -1,3 +1,4 @@
+/* Top recovery banner for dropped backend connections: auto-retry status, Retry now, Settings and copy diagnostics. */
 import { useState } from "react";
 import { useAppStore } from "../store";
 import { copyText } from "../lib/clipboard";

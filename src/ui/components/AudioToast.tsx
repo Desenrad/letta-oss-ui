@@ -1,3 +1,4 @@
+/* Floating audio player opened from Chat Media's Play action. */
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { AudioWaveform } from "./AudioWaveform";

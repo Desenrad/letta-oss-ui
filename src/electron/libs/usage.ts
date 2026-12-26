@@ -1,3 +1,4 @@
+/* API usage ledger and monthly budget summary for the Usage settings tab. */
 // Monthly API usage ledger: records per-turn provider cost (SDK result.totalCostUsd)
 // and summarizes the current month against the configured budget.
 import { app } from "electron";

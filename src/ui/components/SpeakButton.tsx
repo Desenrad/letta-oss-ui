@@ -1,3 +1,4 @@
+/* Text-to-speech button for assistant messages/outputs; requests bridge speech and plays audio. */
 import { useEffect, useRef, useState } from "react";
 import { VoiceSpeechFilter } from "../lib/tts";
 import { useAppStore } from "../store";

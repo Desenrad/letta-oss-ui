@@ -1,3 +1,4 @@
+/* Runtime model-provider management: list/connect/disconnect API or local providers via app-server control requests. */
 import type { ModelOption, ProviderField, ProviderSummary } from "../types.js";
 import { request } from "./control.js";
 

@@ -1,3 +1,4 @@
+/* Electron path/URL helpers: dev-server port/URL, packaged UI/preload/icon paths, and isDev. */
 import { app, type WebFrameMain } from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";

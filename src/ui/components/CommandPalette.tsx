@@ -1,3 +1,4 @@
+/* Ctrl/Cmd+K command palette: fuzzy navigation/actions (chats, views, settings, agents). */
 import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "../store";
 

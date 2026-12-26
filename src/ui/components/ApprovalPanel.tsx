@@ -1,3 +1,4 @@
+/* Tool-approval prompt above the composer: shows the pending tool call and approve/deny choices; queues additional approvals. */
 import { useState } from "react";
 import { relativeToFolder, toolLabel, toolSummary } from "../lib/format";
 import { useAppStore } from "../store";

@@ -1,3 +1,4 @@
+/* Fallback web search by driving a local browser (DuckDuckGo/Google) when no API/search key is configured. */
 import { BrowserWindow } from "electron";
 import type { SearchHit } from "../types.js";
 

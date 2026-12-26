@@ -1,3 +1,4 @@
+/* Persisted settings store (settings.json): connection config, permissions, presets, model/engine choices, developerMode, search/voice prefs; secret encoding and update diffs. */
 import { app, safeStorage } from "electron";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

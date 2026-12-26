@@ -1,3 +1,4 @@
+/* Memory git history helpers: commit log for the MemFS repo and commit diff views. */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";

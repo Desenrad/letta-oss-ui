@@ -137,7 +137,7 @@ export function DeveloperInspector() {
     const previousCursor = document.documentElement.style.cursor;
     document.documentElement.style.cursor = "crosshair";
     const isInspector = (target: EventTarget | null) =>
-      target instanceof Element && Boolean(target.closest("[data-dev-inspector]"));
+      target instanceof Element && Boolean(target.closest("[data-dev-inspector], [data-dev-ignore]"));
     const onMove = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Element) || isInspector(target)) {

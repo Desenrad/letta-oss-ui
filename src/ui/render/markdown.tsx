@@ -1,3 +1,4 @@
+/* Markdown renderer (react-markdown + remark-gfm + highlight.js) used for assistant messages, memory and notes, with safe link/asset handling. */
 import { memo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";

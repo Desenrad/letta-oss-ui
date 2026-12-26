@@ -1,3 +1,4 @@
+/* Transcript row identity/upsert/merge helpers used when streaming, paginating history and sending optimistic user rows. */
 import type { ChatRow, ChatTextRow } from "../types";
 
 /**

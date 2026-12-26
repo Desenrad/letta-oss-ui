@@ -1,3 +1,4 @@
+/* Hugging Face model/repo search + detail + per-file fit verdicts used by the Cookbook's online results. */
 import { totalmem } from "node:os";
 import type { HubModelFile, HubModelRepo, HubSearchReport } from "../types.js";
 import { getFitReport, judgeFit, listInstalledModels } from "./fit.js";

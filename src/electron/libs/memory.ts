@@ -1,3 +1,4 @@
+/* Memory (MemFS) bridge: list/read/write/delete agent memory files and resolve validation errors from the app server. */
 import type { MemoryCommit, MemoryFile, MemoryOverview } from "../types.js";
 import { request, requestChunks } from "./control.js";
 

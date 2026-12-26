@@ -1,3 +1,4 @@
+/* Vite client type references. */
 /// <reference types="vite/client" />
 
 interface Window {

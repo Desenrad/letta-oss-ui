@@ -1,3 +1,4 @@
+/* Checks local-model dependencies (Python, GPU tools, binaries) and reports missing items with impact instead of crashing. */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { totalmem } from "node:os";

@@ -1,3 +1,15 @@
+/* ==========================================================================
+ * OSS-UI stylesheet map (edit by section; HMR applies instantly)
+ * 1. Tailwind theme tokens + light/dark surfaces (top): --color-* variables.
+ * 2. Base layout: app drag regions, chips/buttons/fields, composer dock/blur,
+ *    message bubbles and transcript markdown.
+ * 3. Desktop turn spline: rail, origin, tool icons, say agent robot/name tag.
+ * 4. Sidebar, file pane, notes, dialogs, menus, memory map labels/panels.
+ * 5. Model Cookbook, providers, voice/wake overlays, pairing/popup.
+ * 6. Dev mode overlay/glow, agent status icon, animations/keyframes and
+ *    reduced-motion fallbacks. Search a class name (Ctrl+F in code view) to
+ *    find its rules; Tailwind utility classes live on the JSX element.
+ * ========================================================================== */
 @import "tailwindcss";
 @import "highlight.js/styles/github.css";
 @import "highlight.js/styles/github-dark.css" (prefers-color-scheme: dark);

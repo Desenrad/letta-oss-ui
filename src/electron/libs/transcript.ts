@@ -1,3 +1,4 @@
+/* Converts SDK transcript messages/accumulator rows into UI ChatRows, merges history pages, detects compaction alerts and formats visible user text. */
 import {
   createTranscriptAccumulator,
   type LettaConversationMessage,

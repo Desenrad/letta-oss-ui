@@ -1,3 +1,4 @@
+/* Edit-agent dialog: rename, description, model and agent settings; saves through the store's updateAgent action. */
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useAppStore } from "../store";

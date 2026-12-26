@@ -1,3 +1,4 @@
+/* Animated audio waveform bars driven by playback/analyser state. */
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import { ensureAudioGraph, getAudioGraph } from "../lib/audioGraph";
 

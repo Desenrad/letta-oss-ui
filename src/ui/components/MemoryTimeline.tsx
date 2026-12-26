@@ -1,3 +1,4 @@
+/* Memory file history UI: commit timeline, per-commit diffs and restore/view actions. */
 import { useEffect, useMemo, useState } from "react";
 import { relativeTime } from "../lib/format";
 import type { MemoryCommit, MemoryCommitDiff, MemoryDiffFile } from "../types";

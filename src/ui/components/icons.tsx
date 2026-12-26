@@ -1,3 +1,4 @@
+/* Shared inline SVG icon components used across the renderer. */
 import type { SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement>;

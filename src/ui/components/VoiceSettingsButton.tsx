@@ -1,3 +1,4 @@
+/* Opens the voice settings popover/dialog from the composer. */
 import { useEffect, useState } from "react";
 import { useAppStore } from "../store";
 import { SpeakerIcon } from "./icons";

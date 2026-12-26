@@ -1,3 +1,4 @@
+/* Formatting helpers shared by chat/memory/models: paths, durations, model labels/speeds, tool-call summaries, fit labels. */
 import type { ModelOption } from "../types";
 
 const isWindows = window.bridge.platform === "win32";

@@ -1,3 +1,4 @@
+/* Token estimation and context-ring fill math (rough chars/token + window limit). */
 import type { ChatRow } from "../types";
 
 /**

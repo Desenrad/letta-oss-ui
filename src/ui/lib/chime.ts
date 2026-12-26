@@ -1,3 +1,4 @@
+/* Small synthesized UI notification chimes (load/done/unload/error), WebAudio-only. */
 import loadSource from "../assets/sfx/model-load.mp3";
 import unloadSource from "../assets/sfx/model-unload.mp3";
 import errorSource from "../assets/sfx/error.mp3";
