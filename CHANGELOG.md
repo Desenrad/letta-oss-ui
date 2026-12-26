@@ -422,6 +422,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Step 5 highlights engines panel with INSTALLED on; step 6 switches to web HF catalog (INSTALLED off) while Cookbook stays open; tour tip locked bottom-right of Cookbook dialog.
 - Step 7 highlights full composer box; notes now after voice; highlight updates pre-paint without animation; celebration adds no extra dim over tour.
 
+### Default model chip: Click here to select model
+- Unconnected harness default models (e.g. GPT 5.5) no longer appear selected; chip prompts to select a model; local provider models still resolve normally.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

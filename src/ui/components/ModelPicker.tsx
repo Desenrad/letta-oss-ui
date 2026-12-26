@@ -678,7 +678,7 @@ export function ModelPicker({
                 ? `Loaded: ${selectedLoaded.sizeGb.toFixed(1)} GB, ${selectedLoaded.vramGb.toFixed(1)} GB on GPU.`
                 : value
                   ? "Not loaded in memory right now."
-                  : "No model selected."
+                  : "Click here to select model in the Cookbook."
         }
       >
         <button
@@ -799,8 +799,10 @@ export function ModelPicker({
             </button>
           ) : null}
           {/* The loaded name is exact (tag included); the cold one is just the handle. */}
-          <span className="truncate" title={selectedLoaded?.name ?? value ?? undefined}>
-            {shortName(selectedLoaded?.name ?? (value ?? "no model").replace(/^ollama\//, ""))}
+          <span className="truncate" title={selectedLoaded?.name ?? value ?? "Click here to select model"}>
+            {selectedLoaded?.name || value
+              ? shortName((selectedLoaded?.name ?? value ?? "").replace(/^ollama\//, ""))
+              : "Click here to select model"}
           </span>
           <span className="shrink-0 text-[9px] uppercase text-muted">
             {loading

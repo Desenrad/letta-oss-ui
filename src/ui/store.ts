@@ -2113,7 +2113,20 @@ export function selectModel(state: Selectable, key: string): string | null {
   const addressable = serverModelHandle(chosen, state.models);
   // A bare served id has no provider, so the catalog cannot respell it; it
   // already carries the provider prefix at this point.
-  return addressable.includes("/") ? catalogHandle(addressable, state.models) : addressable;
+  const resolved = addressable.includes("/") ? catalogHandle(addressable, state.models) : addressable;
+  // A harness default like openai/gpt-5.5 is not a usable selection when that
+  // provider has no connection. Treat it as unselected so the chip asks the
+  // user to pick a model instead of showing an unavailable default.
+  const providerId = (resolved.split("/")[0] ?? "").toLowerCase();
+  const providers = (state as { providers?: AppState["providers"] }).providers;
+  const localProviders = new Set(["llama-cpp", "llama.cpp", "ollama", "lmstudio", "openai-compatible"]);
+  if (providerId && !localProviders.has(providerId) && Array.isArray(providers)) {
+    const match = providers.find((provider) => provider.id.toLowerCase() === providerId);
+    // Cloud/API model from a harness default (e.g. openai/gpt-5.5) is not a
+    // usable selection until that provider has a real connection.
+    if (!match || match.connections.length === 0) return null;
+  }
+  return resolved;
 }
 
 /** Provider names that address the same local server under different spellings. */
