@@ -6,7 +6,7 @@
  * that drift apart.
  */
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getSettings } from "./settings.js";
@@ -96,6 +96,27 @@ export async function probeStrataModels(): Promise<string[]> {
   }
 }
 
+let loadingProbeCache: { at: number; loading: boolean } | null = null;
+
+/** Detect a Strata engine process already loading the model even when :8091 is
+ * not answering yet (for example a Strata CMD launched at startup/earlier). */
+export async function detectStrataLoading(): Promise<boolean> {
+  if (loadingProbeCache && Date.now() - loadingProbeCache.at < 1500) return loadingProbeCache.loading;
+  const finish = (loading: boolean) => {
+    loadingProbeCache = { at: Date.now(), loading };
+    return loading;
+  };
+  if (process.platform !== "win32") return finish(false);
+  return await new Promise<boolean>((resolve) => {
+    execFile(
+      "tasklist",
+      ["/FI", "IMAGENAME eq strata.exe", "/FO", "CSV", "/NH"],
+      { timeout: 3000, windowsHide: true },
+      (error, stdout) => resolve(finish(!error && /strata\.exe/i.test(stdout))),
+    );
+  });
+}
+
 /** Check that Strata's saved Qwen4 preset config and its model/pack files exist.
  * Strata's launch command serves existing files; it does not install models. */
 function checkStrataPresetFiles(): { ok: true } | { ok: false; error: string } {
@@ -165,7 +186,9 @@ export async function ensureStrata(
     }
     const preflight = checkStrataPresetFiles();
     if (!preflight.ok) return { ok: false, error: preflight.error };
-    if (!launchStrataPreset()) {
+    if (await detectStrataLoading()) {
+      strataStarting = true;
+    } else if (!launchStrataPreset()) {
       return { ok: false, error: `Strata launcher failed to start: ${launcher}` };
     }
     for (let i = 0; i < maxPolls; i += 1) {

@@ -270,21 +270,64 @@ async function ensureStrataEngine(): Promise<void> {
   try {
     const up = await probeStrataModels();
     if (up.length === 0) {
+      const started = Date.now();
+      const elapsed = () => Math.round((Date.now() - started) / 1000);
       broadcast({
         type: "model.preloading",
         active: true,
-        message: "Starting Strata...",
-        detail: "Loading the Qwen4 preset on :8091; the app is usable now.",
+        message: "Loading Strata model...",
+        detail: "Starting the Qwen4 preset on :8091; you can keep using the app.",
       });
+      broadcast({
+        type: "notice",
+        notice: {
+          id: 1,
+          message: "Loading Strata model...",
+          kind: "progress",
+          detail: `Starting the Qwen4 preset on :8091 - ${elapsed()}s`,
+          progress: 0,
+        },
+      });
+      const tick = setInterval(() => {
+        broadcast({
+          type: "notice",
+          notice: {
+            id: 1,
+            message: "Loading Strata model...",
+            kind: "progress",
+            detail: `Starting the Qwen4 preset on :8091 - ${elapsed()}s`,
+            progress: 0,
+          },
+        });
+      }, 1000);
       // Strata owns the GPU while it is the engine: a llama-server resident
       // from an earlier session would otherwise compete for VRAM.
       await stopAllLlamaServers();
       const result = await ensureStrata();
+      clearInterval(tick);
       broadcast({ type: "model.preloading", active: false });
       if (!result.ok) {
+        broadcast({
+          type: "notice",
+          notice: {
+            id: 1,
+            message: "Could not load Strata model",
+            kind: "error",
+            detail: result.error ?? "Strata did not answer",
+          },
+        });
         console.log(`strata: ${result.error ?? "did not come up"}`);
         return;
       }
+      broadcast({
+        type: "notice",
+        notice: {
+          id: 1,
+          message: `Strata ready - ${result.model} loaded`,
+          kind: "done",
+          detail: `Ready in ${elapsed()}s`,
+        },
+      });
     }
     // The harness addresses Strata models through the openai-compatible
     // provider; a restart can leave that connection missing, so re-establish it.

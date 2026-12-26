@@ -496,6 +496,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Tour dialog stacking, cookbook question marks, memory migration organization rules
 - NewAgentDialog above tour; removed ? separators/labels in cookbook plan/table; migration prompt + seeded skill enforce deferred memory and Letta initializing-memory workflow.
 
+### Strata startup load notification + suppress Click here to load while loading
+- Detect Strata loading process at launch, show progress/done/error toast + load chime, and hide/disable load hint while background model load is active.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

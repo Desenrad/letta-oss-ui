@@ -48,7 +48,7 @@ import {
 } from "./libs/memory.js";
 import { connectLlamaCppProvider, connectProvider, disconnectProvider, listModels, listProviders } from "./libs/providers.js";
 import { getAppearance, setZoomFactor } from "./libs/appearance.js";
-import { ensureStrata, probeStrataModels, stopStrata, STRATA_BASE_URL, STRATA_PORT } from "./libs/strata.js";
+import { detectStrataLoading, ensureStrata, isStrataStarting, probeStrataModels, stopStrata, STRATA_BASE_URL, STRATA_PORT } from "./libs/strata.js";
 import { getUsageSummary } from "./libs/usage.js";
 import {
   benchmarkModel,
@@ -323,16 +323,19 @@ const handlers: Handlers = {
       return { ok: false, error: describeError(error) };
     }
   },
-  getStrataStatus: async (): Promise<{ ok: boolean; running: boolean; url: string; models: string[]; error?: string }> => {
+  getStrataStatus: async (): Promise<{ ok: boolean; running: boolean; loading?: boolean; url: string; models: string[]; error?: string }> => {
     const url = "http://127.0.0.1:8091";
     try {
       const response = await fetch(`${url}/v1/models`, { signal: AbortSignal.timeout(2500) });
-      if (!response.ok) return { ok: false, running: false, url, models: [], error: `HTTP ${response.status}` };
+      if (!response.ok) {
+        return { ok: false, running: false, loading: await detectStrataLoading(), url, models: [], error: `HTTP ${response.status}` };
+      }
       const body = (await response.json()) as { data?: Array<{ id?: string }> };
       const models = (body.data ?? []).map((entry) => String(entry.id ?? "")).filter(Boolean);
-      return { ok: true, running: true, url, models };
+      return { ok: true, running: true, loading: false, url, models };
     } catch (error) {
-      return { ok: false, running: false, url, models: [], error: describeError(error) };
+      const loading = isStrataStarting() || (await detectStrataLoading());
+      return { ok: false, running: false, loading, url, models: [], error: describeError(error) };
     }
   },
   connectStrata: async (): Promise<{ ok: boolean; handle?: string; model?: string; error?: string }> => {

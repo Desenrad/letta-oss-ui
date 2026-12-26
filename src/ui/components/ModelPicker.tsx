@@ -207,7 +207,7 @@ export function ModelPicker({
   const [modelSpeeds, setModelSpeeds] = useState(readModelSpeeds);
   const [hoveredRow, setHoveredRow] = useState<string | null>(null);
   const [strataOnly, setStrataOnly] = useState(false);
-  const [strataStatus, setStrataStatus] = useState<{ running: boolean; models: string[] } | null>(null);
+  const [strataStatus, setStrataStatus] = useState<{ running: boolean; loading?: boolean; models: string[] } | null>(null);
   const [strataUnloading, setStrataUnloading] = useState(false);
   const [strataMessage, setStrataMessage] = useState("");
   const [strataBusy, setStrataBusy] = useState(false);
@@ -242,12 +242,12 @@ export function ModelPicker({
       window.bridge
         .getStrataStatus()
         .then((status) => {
-          if (live) setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
+          if (live) setStrataStatus({ running: Boolean(status.running), loading: Boolean(status.loading), models: status.models ?? [] });
         })
         .catch(() => undefined);
     };
     poll();
-    const timer = setInterval(poll, 5000);
+    const timer = setInterval(poll, 3000);
     return () => {
       live = false;
       clearInterval(timer);
@@ -281,6 +281,7 @@ export function ModelPicker({
   }, [open, depReport]);
 
   const openSettings = useAppStore((state) => state.openSettings);
+  const preloading = useAppStore((state) => state.preloading);
   const windowLimit = useAppStore((state) => state.settings?.contextWindowLimit ?? null);
   const activeChatLimits = useAppStore((state) => (state.activeId ? state.chats[state.activeId] : undefined));
   const backendWindow = activeChatLimits?.contextWindowLimit ?? null;
@@ -694,6 +695,8 @@ export function ModelPicker({
   };
 
   const loading = loadingModel !== null;
+  const strataLoading = Boolean(strataSelected && (strataStatus?.loading || preloading?.active));
+  const chipLoading = loading || strataLoading;
   const ollamaDep = depReport?.items.find((item) => item.name === "Ollama");
   const llamaDep = depReport?.items.find((item) => item.name === "llama-server");
   const noLocalRuntime = Boolean(depReport && ollamaDep && !ollamaDep.ok && llamaDep && !llamaDep.ok);
@@ -752,7 +755,9 @@ export function ModelPicker({
         title={
           loading
             ? "Loading into memory. Ollama reports no percentage, so the bar cannot show one."
-            : strataSelected
+            : strataLoading
+              ? preloading?.message ?? "Loading Strata model on :8091..."
+              : strataSelected
               ? !strataChecked
                 ? "Checking the Strata engine on :8091..."
                 : strataLoaded
@@ -771,7 +776,7 @@ export function ModelPicker({
           className="group relative flex min-w-0 items-center gap-1.5"
         >
           {/* While loading, a bar crosses the width of the chip under the text. */}
-          {loading ? (
+          {chipLoading ? (
             <span className="absolute inset-x-0 bottom-0 h-[2px] overflow-hidden rounded bg-surface-tertiary">
               <span className="block h-full w-1/3 animate-[loadingbar_1.1s_ease-in-out_infinite] rounded bg-accent" />
             </span>
@@ -824,15 +829,19 @@ export function ModelPicker({
             <button
               type="button"
               aria-label="Load Strata model"
-              title="Start Strata and load the selected model on :8091"
-              disabled={loading || strataUnloading}
+              title={
+                strataLoading
+                  ? preloading?.message ?? "Loading Strata model on :8091..."
+                  : "Start Strata and load the selected model on :8091"
+              }
+              disabled={loading || strataUnloading || strataLoading}
               className="relative inline-flex h-3 w-3 shrink-0 items-center justify-center text-[10px] font-bold leading-none text-muted hover:text-ink-900 disabled:opacity-40"
               onClick={(event) => {
                 event.stopPropagation();
                 void load(value);
               }}
             >
-              {!loading && !loadHintDone ? <LoadHint /> : null}
+              {!loading && !strataLoading && !loadHintDone ? <LoadHint /> : null}
               {"\u2713"}
             </button>
           ) : !strataSelected && selectedLoaded ? (

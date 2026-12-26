@@ -800,7 +800,7 @@ export type AppRequests = {
   copyText(text: string): boolean;
   copyRichText(html: string, text: string): Promise<boolean>;
   getUsageSummary(budgetUsd?: number): import("./libs/usage.js").UsageSummary;
-  getStrataStatus(): { ok: boolean; running: boolean; url: string; models: string[]; error?: string };
+  getStrataStatus(): { ok: boolean; running: boolean; loading?: boolean; url: string; models: string[]; error?: string };
   connectStrata(): { ok: boolean; handle?: string; model?: string; error?: string };
   unloadStrata(): { ok: boolean; error?: string };
   switchLocalEngine(input: { engine: "llama" | "strata" }): {
