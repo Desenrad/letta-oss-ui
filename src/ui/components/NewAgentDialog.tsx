@@ -69,8 +69,8 @@ export function NewAgentDialog() {
   return (
     <Dialog.Root open={open} onOpenChange={setNewAgentOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-surface p-5 shadow-elevated focus:outline-none">
+        <Dialog.Overlay className="fixed inset-0 z-[110] bg-black/40 backdrop-blur-[2px]" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[110] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-surface p-5 shadow-elevated focus:outline-none">
           <Dialog.Title className="text-base font-semibold text-ink-900">New agent</Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-muted">
             An agent keeps its own memory across every chat you have with it.

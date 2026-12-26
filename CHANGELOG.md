@@ -393,6 +393,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - HF results auto-fetch next page when filtered results <=10 (cap 300); Load more still available.
 - Onboarding first-run only (no dev force-show); completion/skip metrics saved; Replay feature tour in Settings Connection; new Choose a model setup card with Open Cookbook/Providers.
 
+### Onboarding required agent-install step + first-run model guard checklist
+- New tour step right after welcome tells first-time users to create/install their agent; Create agent opens dialog above tour; Next blocked until an agent exists (Skip available).
+- First-run guard cards include provider/agent/model checklist; composer requires a selected model; Choose a model card opens Cookbook/Providers.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

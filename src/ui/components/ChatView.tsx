@@ -46,6 +46,39 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 /** What fills the transcript area when there is no conversation to show. */
+function SetupSteps({
+  provider,
+  agent,
+  model,
+}: {
+  provider: boolean;
+  agent: boolean;
+  model: boolean;
+}) {
+  const rows: Array<[boolean, string]> = [
+    [provider, "Model provider connected"],
+    [agent, "Agent installed on this computer"],
+    [model, "Model selected"],
+  ];
+  return (
+    <ol className="mt-4 grid w-full max-w-sm gap-1 rounded-xl border border-border bg-surface-secondary p-3 text-left text-[11px]">
+      {rows.map(([done, label]) => (
+        <li key={label} className="flex items-center gap-2">
+          <span
+            className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border text-[9px] ${
+              done ? "border-success/50 bg-success/15 text-success" : "border-border text-muted"
+            }`}
+            aria-hidden="true"
+          >
+            {done ? "\u2713" : "\u00b7"}
+          </span>
+          <span className={done ? "text-ink-800" : "text-muted"}>{label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function Placeholder() {
   const connection = useAppStore((state) => state.connection);
   const agentsLoaded = useAppStore((state) => state.agentsLoaded);
@@ -96,6 +129,7 @@ function Placeholder() {
           Agents on this computer need a model to think with. Add an API key, or point to a local
           server such as Ollama or LM Studio.
         </p>
+        <SetupSteps provider={false} agent={Boolean(agent)} model={Boolean(model)} />
         <button
           type="button"
           className="button-primary mt-5"
@@ -115,6 +149,7 @@ function Placeholder() {
           An agent remembers what it learns across every chat, and works in the folders you point
           it at.
         </p>
+        <SetupSteps provider={true} agent={false} model={Boolean(model)} />
         <button type="button" className="button-primary mt-5" onClick={() => setNewAgentOpen(true)}>
           Create agent
         </button>
@@ -130,6 +165,7 @@ function Placeholder() {
           Pick a local model in the Cookbook, or connect an API model in Providers. You can switch
           models at any time from the chip below the composer.
         </p>
+        <SetupSteps provider={true} agent={true} model={false} />
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <button
             type="button"
@@ -243,7 +279,10 @@ export function ChatView() {
     (state) => state.conversations.find((item) => item.id === activeId)?.title,
   );
   const ready = useAppStore(
-    (state) => state.connection?.status === "ready" && state.agentId !== null,
+    (state) =>
+      state.connection?.status === "ready" &&
+      state.agentId !== null &&
+      Boolean(selectModel(state, state.activeId ?? NEW_CHAT)),
   );
   const cwd = useAppStore((state) => selectCwd(state, activeId ?? NEW_CHAT));
   const loadHistory = useAppStore((state) => state.loadHistory);

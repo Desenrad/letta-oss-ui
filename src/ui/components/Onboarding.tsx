@@ -32,6 +32,12 @@ const STEPS: TourStep[] = [
     body: "A local agent workspace on this computer. Your chats, memory files, notes and local models stay here unless you connect a cloud provider.",
   },
   {
+    id: "agent",
+    target: '[data-tour="agent-menu"]',
+    title: "Create or install your agent",
+    body: "OSS-UI needs an agent before you can chat. Click Create agent, give it a name, and optionally pick a model now - you can switch models later. Each agent keeps its own memory, skills and notes on this computer. Already using Letta elsewhere? Create the local agent here, then copy its memory files from your existing agent in the Memory tab.",
+  },
+  {
     id: "settings",
     target: '[data-tour="providers-panel"]',
     title: "Providers: local vs API",
@@ -118,6 +124,10 @@ function visibleTarget(selector: string): HTMLElement | null {
 
 /** Short non-blocking spotlight tour; phone setup prompt + skippable map; Esc closes. */
 export function Onboarding() {
+  const agentCount = useAppStore((state) => state.agents.length);
+  const currentAgentName = useAppStore(
+    (state) => state.agents.find((item) => item.id === state.agentId)?.name ?? null,
+  );
   const [open, setOpen] = useState(() => {
     if (ALWAYS_SHOW_IN_DEV) return true;
     try {
@@ -185,7 +195,10 @@ export function Onboarding() {
     if (!open || phase !== "steps") return;
     const state = useAppStore.getState();
     const id = STEPS[step]?.id;
-    if (id === "settings") {
+    if (id === "agent") {
+      if (state.settingsOpen) state.setSettingsOpen(false);
+      if (state.view === "memory") state.openChat(state.activeId);
+    } else if (id === "settings") {
       state.openSettings("providers");
     } else if (id === "cookbook") {
       if (state.settingsOpen) state.setSettingsOpen(false);
@@ -280,6 +293,7 @@ export function Onboarding() {
 
   const go = (next: number) => {
     if (next < 0) return;
+    if (STEPS[step]?.id === "agent" && agentCount === 0 && next > step) return;
     if (next >= STEPS.length) {
       setPhase("phone-ask");
       return;
@@ -474,9 +488,42 @@ export function Onboarding() {
             ) : null}
           </div>
         ) : null}
+        {current.id === "agent" ? (
+          <div className="mt-3 rounded-lg border border-border bg-surface-secondary p-2.5 text-[11px]">
+            {agentCount > 0 ? (
+              <div className="flex items-center justify-between gap-2 text-success">
+                <span>Agent ready{currentAgentName ? `: ${currentAgentName}` : ""}</span>
+                <button
+                  type="button"
+                  className="text-[10px] text-muted underline hover:text-ink-800"
+                  onClick={() => useAppStore.getState().setNewAgentOpen(true)}
+                >
+                  Add another
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted">No agent installed yet - create one to continue.</span>
+                <button
+                  type="button"
+                  className="button-primary h-7 px-2.5 text-xs"
+                  onClick={() => useAppStore.getState().setNewAgentOpen(true)}
+                >
+                  Create agent
+                </button>
+              </div>
+            )}
+          </div>
+        ) : null}
         <div className="mt-4 flex items-center justify-between gap-2">
           <button type="button" className="button-secondary" disabled={step === 0} onClick={() => go(step - 1)}>Back</button>
-          <button type="button" className="button-primary" onClick={() => go(step + 1)}>
+          <button
+            type="button"
+            className="button-primary"
+            disabled={current.id === "agent" && agentCount === 0}
+            title={current.id === "agent" && agentCount === 0 ? "Create an agent to continue the tour (or Skip)" : undefined}
+            onClick={() => go(step + 1)}
+          >
             {step === STEPS.length - 1 ? "Next: phone setup?" : "Next"}
           </button>
         </div>
