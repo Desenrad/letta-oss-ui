@@ -41,7 +41,7 @@ const STEPS: TourStep[] = [
     id: "settings",
     target: '[data-tour="providers-panel"]',
     title: "Providers: local vs API",
-    body: "LOCAL providers (Ollama, LM Studio, Strata via OpenAI-compatible) run on this PC and have no per-token bill. API providers use your key and are billed by the provider. Connect keys here; the Usage tab tracks API spend against your budget.",
+    body: "LOCAL providers (Ollama, LM Studio, llama.cpp, Strata via OpenAI-compatible) run on this PC and have no per-token bill. API providers use your key and are billed by the provider. You can connect a provider now or later - click a provider in the panel to open it, then Connect. The Usage tab tracks API spend against your budget.",
   },
   {
     id: "model",
@@ -63,12 +63,6 @@ const STEPS: TourStep[] = [
     body: "INSTALLED is switched off, so this is the web-searchable Hugging Face catalog of GGUF models you can download. Type a query, sort, filter by Capabilities, click a result to read its model notes, then download the file you want. Switch INSTALLED back on to see models already on this PC; click an installed model to use it (the X unloads it). Serve and Dependencies check local servers and runtimes.",
   },
   {
-    id: "folder",
-    target: '[data-tour="folder-menu"]',
-    title: "Choose your working folder",
-    body: "Your agent starts in your Documents folder by default. This is the root for the agent's file tools (Read/Write/Edit/search) in this chat - they stay inside it. Shell commands start here but can still reach other paths your Windows account can access. Ask first still asks before commands/edits; Full access only auto-approves tools, it does not widen file-tool access. You can change the folder per chat here.",
-  },
-  {
     id: "memory",
     target: '[data-tour="memory"]',
     title: "Why Letta memory is different",
@@ -76,10 +70,16 @@ const STEPS: TourStep[] = [
     more: "How the folders work:\n- system/ (memory root files like persona.md, human.md): core memory always loaded into the model's context every turn. Keep it small - aim for under ~15k tokens (about 10% of the context budget); the Memory view shows an estimate.\n- reference/: long-term library of settled facts, projects and research; retrieved on demand, not always in context.\n- skills/: procedures the agent can load when a task calls for them.\n- notes/: working notes for in-flight work, dated logs and investigation write-ups; read when resuming an active task. Settled conclusions belong in reference/.\nThe agent edits core memory itself; archival/document retrieval is separate. Because memory is files on your computer (unless you use a cloud provider), you can inspect, fix or delete anything. It is not a perfect record, can go stale, and is not internet search.",
   },
   {
-    id: "composer",
-    target: '[data-tour="composer-box"]',
-    title: "Start chatting",
-    body: "Type or use the mic. You can also send a message while a turn is running (it queues as a mid-turn steer) and copy answers as formatted rich text.",
+    id: "folder",
+    target: '[data-tour="folder-menu"]',
+    title: "Choose your working folder",
+    body: "Your agent starts in your Documents folder by default. This is the root for the agent's file tools (Read/Write/Edit/search) in this chat - they stay inside it. Shell commands start here but can still reach other paths your Windows account can access. Ask first still asks before commands/edits; Full access only auto-approves tools, it does not widen file-tool access. You can change the folder per chat here.",
+  },
+  {
+    id: "permissions",
+    target: '[data-tour="permissions"]',
+    title: "Permission modes: you stay in control",
+    body: "Letta agents are designed to be careful and ask before risky actions - but no agent is a guarantee. Ask first (the default) pauses shell commands and file edits for your approval. Accept edits allows file edits and still asks before commands. Full access skips prompts, so use it only when you trust the task. File tools always stay inside your working folder; shell commands can reach other paths your Windows account can. On normal projects this catches mistakes early - be extra careful with code that could harm your computer.",
   },
   {
     id: "presets",
@@ -99,6 +99,12 @@ const STEPS: TourStep[] = [
     target: '[data-tour="notes"]',
     title: "Chat notes: projects and next steps",
     body: "Notes are this chat's live working pad, sent with every turn. The agent updates them by section (replace_section / append_section) and never wipes the whole notepad; previous versions are backed up in notes-history. Research notepads belong in Memory instead.",
+  },
+  {
+    id: "composer",
+    target: '[data-tour="composer-box"]',
+    title: "Start chatting",
+    body: "Type or use the mic. You can also send a message while a turn is running (it queues as a mid-turn steer) and copy answers as formatted rich text.",
   },
 ];
 
@@ -231,6 +237,7 @@ export function Onboarding() {
   const [showMore, setShowMore] = useState(false);
   const [photoPreview, setPhotoPreview] = useState(false);
   const [targetWaitOver, setTargetWaitOver] = useState(false);
+  const [tipHeight, setTipHeight] = useState(0);
   const tipRef = useRef<HTMLDivElement>(null);
   const startedAtRef = useRef(Date.now());
 
@@ -265,6 +272,20 @@ export function Onboarding() {
   useLayoutEffect(() => {
     measure();
   }, [measure]);
+
+  useLayoutEffect(() => {
+    if (!open || phase !== "steps") {
+      setTipHeight(0);
+      return;
+    }
+    const el = tipRef.current;
+    if (!el) return;
+    const update = () => setTipHeight(Math.round(el.getBoundingClientRect().height));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open, phase, step, showMore, photoPreview]);
 
   useEffect(() => {
     setTargetWaitOver(false);
@@ -557,7 +578,7 @@ export function Onboarding() {
             ))}
           </div>
           <div className="mt-5 flex items-center justify-between gap-3">
-            <span className="text-[11px] text-muted">Reopen this tour any time from Settings &gt; Connection.</span>
+            <span className="text-[11px] text-muted">Reopen this tour any time from Settings &gt; Features.</span>
             <button type="button" className="button-primary" onClick={() => close("completed")}>Done</button>
           </div>
         </div>
@@ -572,6 +593,7 @@ export function Onboarding() {
   const roomRight = window.innerWidth - anchorRight;
   const SAFE_BOTTOM = 72; // clear the Windows taskbar even when the app window is borderless
   const tipHeightGuess = current.more ? (showMore ? 470 : 250) : 230;
+  const effectiveTipHeight = tipHeight > 0 ? tipHeight : tipHeightGuess;
   const imageWidth = 360;
   let tipStyle: React.CSSProperties;
   if (current.id === "engines" || current.id === "cookbook") {
@@ -598,9 +620,15 @@ export function Onboarding() {
       bottom: Math.max(SAFE_BOTTOM, window.innerHeight - rect.top + 12),
     };
   } else if (rect) {
-    const left = roomRight > tipWidth + 16 ? anchorRight + 8 : Math.max(12, Math.min(window.innerWidth - tipWidth - 12, rect.left));
-    const maxTop = window.innerHeight - tipHeightGuess - SAFE_BOTTOM;
-    tipStyle = { width: tipWidth, left, top: Math.max(12, Math.min(maxTop, rect.top)) };
+    const maxTop = Math.max(12, window.innerHeight - effectiveTipHeight - SAFE_BOTTOM);
+    const nearBottom = rect.top > window.innerHeight * 0.5;
+    const left = nearBottom
+      ? Math.max(12, Math.min(window.innerWidth - tipWidth - 12, Math.round(rect.left + rect.width / 2 - tipWidth / 2)))
+      : roomRight > tipWidth + 16
+        ? anchorRight + 8
+        : Math.max(12, Math.min(window.innerWidth - tipWidth - 12, rect.left));
+    const desiredTop = nearBottom ? rect.top - effectiveTipHeight - 12 : rect.top;
+    tipStyle = { width: tipWidth, left, top: Math.max(12, Math.min(maxTop, desiredTop)) };
   } else {
     tipStyle = { width: tipWidth, left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
   }
@@ -611,7 +639,12 @@ export function Onboarding() {
       : { width: imageWidth, left: 16, bottom: SAFE_BOTTOM };
 
   return (
-    <div className="fixed inset-0 z-[120] pointer-events-auto" style={{ pointerEvents: "auto" }} role="dialog" aria-modal="false" aria-label="Welcome tour" onPointerDown={(event) => event.stopPropagation()}>
+    <div
+      className={`fixed inset-0 z-[120] ${settingsStep ? "pointer-events-none" : "pointer-events-auto"}`}
+      style={{ pointerEvents: settingsStep ? "none" : "auto" }}
+      role="dialog"
+      aria-modal="false"
+      aria-label="Welcome tour" onPointerDown={(event) => event.stopPropagation()}>
       <div className="pointer-events-none absolute inset-0">
         {rect ? (
           <div
@@ -631,7 +664,7 @@ export function Onboarding() {
         ref={tipRef}
         tabIndex={-1}
         aria-live="polite"
-        className="absolute rounded-2xl border border-border bg-surface p-4 shadow-2xl outline-none"
+        className="pointer-events-auto absolute rounded-2xl border border-border bg-surface p-4 shadow-2xl outline-none"
         style={waitingForTarget ? { ...tipStyle, visibility: "hidden", pointerEvents: "none" } : tipStyle}
       >
         <div className="flex items-center justify-between gap-2">
@@ -652,6 +685,12 @@ export function Onboarding() {
         </div>
         <h2 className="mt-2 text-base font-semibold text-ink-900">{current.title}</h2>
         <p className="mt-1.5 text-xs leading-relaxed text-muted">{current.body}</p>
+        {current.id === "settings" ? (
+          <p className="mt-2 rounded-lg border border-accent/35 bg-accent/10 px-2.5 py-1.5 text-[11px] text-ink-800">
+            You can connect a provider now or later. Click a provider in the settings panel to open it and press
+            Connect - blank optional fields use defaults.
+          </p>
+        ) : null}
         {current.more ? (
           <div className="mt-2">
             <button

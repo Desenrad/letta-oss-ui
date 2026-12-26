@@ -136,8 +136,8 @@ function ProviderForm({ provider, onDone }: { provider: ProviderSummary; onDone:
       {!isOllama && fields.every((field) => !field.required) ? (
         <p className="rounded-lg border border-border bg-surface-secondary px-3 py-2 text-[11px] leading-relaxed text-muted">
           {isLlamaCpp
-            ? "No fields are required ? just click Connect to use the local llama.cpp endpoint http://127.0.0.1:8099/v1."
-            : "No fields are required ? just click Connect to use the defaults."}
+            ? "No fields are required - just click Connect to use the local llama.cpp endpoint http://127.0.0.1:8099/v1."
+            : "No fields are required - just click Connect to use the defaults."}
         </p>
       ) : null}
       {error && <p className="break-words text-xs text-error">{error}</p>}

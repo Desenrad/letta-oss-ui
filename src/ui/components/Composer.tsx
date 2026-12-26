@@ -89,7 +89,7 @@ function PermissionMenu() {
 
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="chip" title="What the agent may do without asking">
+      <DropdownMenu.Trigger data-tour="permissions" className="chip" title="What the agent may do without asking">
         <ShieldIcon className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate">{label}</span>
         <ChevronDownIcon className="h-3 w-3 shrink-0" />

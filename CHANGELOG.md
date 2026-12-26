@@ -466,6 +466,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Providers: llama.cpp classified LOCAL, no-fields Connect hint; working folder/permission copy clarified
 - llama-cpp provider shows LOCAL and groups with local providers; optional forms explain Connect works with defaults; folder/permission wording matches harness confinement.
 
+### Tour permissions step, interactive Providers step, last-step Start chatting, folder tip clamp, mojibake fix
+- Added permission modes safety step; Providers clickable during tour with now-or-later note; Start chatting moved to final step; folder tip measured/clamped on-screen; fixed literal ? in note.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
