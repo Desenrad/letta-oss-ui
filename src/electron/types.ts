@@ -356,6 +356,17 @@ export type ConnectionState =
     }
   | { status: "error"; backend: BackendKind; error: string };
 
+export type ImportableAgent = {
+  id: string;
+  name: string;
+  description: string | null;
+  /** Memory folder to import (the folder containing MEMORY.md + system/). */
+  path: string;
+  source: "local-backend" | "letta-agents";
+  fileCount: number;
+  updatedAt: number;
+};
+
 export type AgentSummary = {
   id: string;
   name: string;
@@ -600,6 +611,7 @@ export type AppRequests = {
   updateSettings(update: SettingsUpdate): AppSettings;
   getConnection(): ConnectionState;
   reconnect(): ConnectionState;
+  listImportableAgents(): ImportableAgent[];
   listAgents(): AgentSummary[];
   createAgent(input: { name?: string; model?: string; personality?: string; description?: string }): AgentSummary;
   /** Create a local agent from an exported Letta Agent File (.af/.json) or memory folder. */

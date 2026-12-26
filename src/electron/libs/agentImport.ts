@@ -1,7 +1,9 @@
 /* Reads an exported Letta Agent File (.af/.json) or a local agent memory folder
  * into memory files that can be written into a newly created local agent. */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
+import type { ImportableAgent } from "../types.js";
 
 export type AgentImportData = {
   name?: string;
@@ -158,4 +160,82 @@ export function readAgentImport(path: string, customName?: string): AgentImportD
   if (stats.isDirectory()) return readDirectory(path, customName);
   if (!stats.isFile()) throw new Error("Choose an Agent File (.af/.json) or a memory folder.");
   return readAgentFile(path, customName);
+}
+
+function countMemoryFiles(dir: string): number {
+  let count = 0;
+  try {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (!SKIP_DIRS.has(entry.name)) count += countMemoryFiles(join(dir, entry.name));
+      } else if (entry.isFile() && /\.(md|markdown|txt)$/i.test(entry.name)) {
+        count += 1;
+      }
+    }
+  } catch {
+    return 0;
+  }
+  return count;
+}
+
+/** Named agents already stored on this computer (local backend agents and
+ * populated ~/.letta/agents memory folders) that can be installed in one click. */
+export function listImportableAgents(): ImportableAgent[] {
+  const home = homedir();
+  const found: ImportableAgent[] = [];
+  const backend = join(home, ".letta", "lc-local-backend");
+  const agentsDir = join(backend, "agents");
+  if (existsSync(agentsDir)) {
+    for (const file of readdirSync(agentsDir)) {
+      if (!file.endsWith(".json") || file.includes(".bak")) continue;
+      try {
+        const raw = JSON.parse(readFileSync(join(agentsDir, file), "utf8")) as {
+          id?: string;
+          name?: string;
+          description?: string | null;
+          hidden?: boolean;
+        };
+        const id = raw.id;
+        if (!id || raw.hidden) continue;
+        const memfs = join(backend, "memfs", id, "memory");
+        const legacy = join(backend, id, "memory");
+        const path = existsSync(memfs) ? memfs : existsSync(legacy) ? legacy : "";
+        if (!path) continue;
+        const fileCount = countMemoryFiles(path);
+        if (fileCount === 0) continue;
+        found.push({
+          id,
+          name: raw.name?.trim() || id,
+          description: raw.description ?? null,
+          path,
+          source: "local-backend",
+          fileCount,
+          updatedAt: statSync(path).mtimeMs,
+        });
+      } catch {
+        // ignore malformed agent records
+      }
+    }
+  }
+  const cloudAgents = join(home, ".letta", "agents");
+  if (existsSync(cloudAgents)) {
+    for (const entry of readdirSync(cloudAgents, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const id = entry.name;
+      const mem = join(cloudAgents, id, "memory");
+      if (!existsSync(mem)) continue;
+      const fileCount = countMemoryFiles(mem);
+      if (fileCount === 0) continue;
+      found.push({
+        id,
+        name: id,
+        description: null,
+        path: mem,
+        source: "letta-agents",
+        fileCount,
+        updatedAt: statSync(mem).mtimeMs,
+      });
+    }
+  }
+  return found.sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
 }

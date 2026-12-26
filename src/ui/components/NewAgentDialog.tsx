@@ -1,8 +1,9 @@
 /* Create-agent / install-existing-agent dialog: blank agent, Letta tour agent, or import an Agent File/memory folder. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useAppStore } from "../store";
 import { ModelPicker } from "./ModelPicker";
+import type { ImportableAgent } from "../../electron/types";
 import { Spinner } from "./icons";
 
 function NewAgentForm({ onClose }: { onClose: () => void }) {
@@ -15,6 +16,23 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
   const [path, setPath] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [detected, setDetected] = useState<ImportableAgent[] | null>(null);
+
+  useEffect(() => {
+    if (mode !== "import") return;
+    let cancelled = false;
+    void window.bridge
+      .listImportableAgents()
+      .then((list) => {
+        if (!cancelled) setDetected(list);
+      })
+      .catch(() => {
+        if (!cancelled) setDetected([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
 
   const run = async (task: () => Promise<void>) => {
     setCreating(true);
@@ -135,17 +153,48 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
               agent config and memory blocks/files.
             </p>
             <p className="mt-1.5">
-              <strong>From this computer:</strong> choose the agent&apos;s memory folder. Typical local locations:
+              <strong>From this computer:</strong> pick one of the detected named agents below. Do not open{" "}
+              <span className="font-mono">%USERPROFILE%/.letta/agents</span> manually - that folder is an internal
+              cache keyed by agent id, not a list of agent names.
             </p>
-            <ul className="mt-1 list-disc pl-4 font-mono text-[10px] text-muted">
-              <li>%USERPROFILE%/.letta/lc-local-backend/memfs/&lt;agent-id&gt;/memory</li>
-              <li>%USERPROFILE%/.letta/lc-local-backend/&lt;agent-id&gt;/memory (older builds)</li>
-              <li>%USERPROFILE%/.letta/agents/&lt;agent-id&gt;/memory</li>
-            </ul>
             <p className="mt-1.5">
               OSS-UI creates a local agent and imports the memory markdown files (system, reference, notes, skills)
               so it starts with the same working memory.
             </p>
+          </div>
+          <div className="grid gap-1.5">
+            <span className="text-xs font-medium text-ink-700">Agents found on this computer</span>
+            <div className="max-h-36 overflow-y-auto rounded-lg border border-border bg-surface-secondary">
+              {detected === null ? (
+                <div className="flex items-center gap-2 px-3 py-2 text-[11px] text-muted">
+                  <Spinner className="h-3 w-3" /> Scanning local agents...
+                </div>
+              ) : detected.length === 0 ? (
+                <div className="px-3 py-2 text-[11px] text-muted">
+                  No named local agents with memory found. Use an Agent File (.af) above.
+                </div>
+              ) : (
+                detected.map((agent) => (
+                  <button
+                    key={`${agent.source}:${agent.id}`}
+                    type="button"
+                    className={`flex w-full items-start justify-between gap-2 border-b border-border/50 px-3 py-2 text-left last:border-b-0 hover:bg-surface-tertiary ${
+                      path === agent.path ? "bg-accent/10" : ""
+                    }`}
+                    onClick={() => {
+                      setPath(agent.path);
+                      if (!name.trim()) setName(agent.name);
+                    }}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-medium text-ink-900">{agent.name}</span>
+                      <span className="block truncate font-mono text-[10px] text-muted">{agent.id}</span>
+                    </span>
+                    <span className="shrink-0 text-[10px] text-muted">{agent.fileCount} files</span>
+                  </button>
+                ))
+              )}
+            </div>
           </div>
           <label className="grid gap-1.5">
             <span className="text-xs font-medium text-ink-700">Agent file or memory folder</span>

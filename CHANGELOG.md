@@ -425,6 +425,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Default model chip: Click here to select model
 - Unconnected harness default models (e.g. GPT 5.5) no longer appear selected; chip prompts to select a model; local provider models still resolve normally.
 
+### Welcome attribution + detected-agent picker for existing agent install
+- Tour welcome now says Welcome to Letta's OSS-UI and credits Letta core as Miro's customized fork.
+- Import dialog detects named local agents (Tutor, Dev, etc.) with file counts; explains ~/.letta/agents is an id-keyed cache, not a name list; direct .af folder guidance.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

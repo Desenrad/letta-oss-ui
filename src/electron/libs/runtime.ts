@@ -53,7 +53,8 @@ import {
 import { describeError, mergeHistory, projectHistory, toChatRow } from "./transcript.js";
 import { loadLocalConversationLimits, loadLocalConversationRows } from "./localHistory.js";
 import { writeMemoryFile } from "./memory.js";
-import { readAgentImport } from "./agentImport.js";
+import { listImportableAgents, readAgentImport } from "./agentImport.js";
+export { listImportableAgents };
 import { recordUsage } from "./usage.js";
 import { fetchPageText, webSearch, configureSearch } from "./search.js";
 import { getNotes, notesTool } from "./notes.js";

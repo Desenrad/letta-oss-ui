@@ -28,14 +28,14 @@ const STEPS: TourStep[] = [
   {
     id: "welcome",
     target: null,
-    title: "Welcome to OSS-UI",
-    body: "A local agent workspace on this computer. Your chats, memory files, notes and local models stay here unless you connect a cloud provider.",
+    title: "Welcome to Letta's OSS-UI",
+    body: "A local agent workspace built on Letta's OSS-UI core. This copy is Miro's customized fork: the agent runtime, memory, tools and workflow come from Letta, while the desktop interface, local model Cookbook and engines, voice and phone views have been extended here. Your chats, memory files, notes and local models stay on this computer unless you connect a cloud provider.",
   },
   {
     id: "agent",
     target: '[data-tour="agent-menu"]',
     title: "Create or install your agent",
-    body: "OSS-UI needs a local agent before you can chat. Use Letta's built-in tour agent (Tutor) for a guided start, create a blank agent, or install an existing agent. From Letta web/Cloud, export an Agent File (.af) from agent settings; local full memory typically lives in %USERPROFILE%/.letta/lc-local-backend/memfs/<agent-id>/memory (or %USERPROFILE%/.letta/agents/<agent-id>/memory). Installing copies the agent config and memory files so it starts with the same working memory.",
+    body: "OSS-UI needs a local agent before you can chat. Use Letta's built-in tour agent (Tutor) for a guided start, create a blank agent, or install an existing agent. From Letta web/Cloud, export an Agent File (.af) from the agent's settings. On this PC, the installer lists detected named agents for you; %USERPROFILE%/.letta/agents is only an internal cache keyed by agent id, so don't browse it manually. Installing copies the agent config and memory files so it starts with the same working memory.",
   },
   {
     id: "settings",
