@@ -463,6 +463,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Local runtime guidance: llama.cpp provider banner + missing Ollama/llama.cpp install help
 - Chat provider-missing banner opens Providers to connect llama.cpp; friendly Unknown model guidance; Cookbook/Providers/Dependencies explain how to install Ollama or llama.cpp when absent.
 
+### Providers: llama.cpp classified LOCAL, no-fields Connect hint; working folder/permission copy clarified
+- llama-cpp provider shows LOCAL and groups with local providers; optional forms explain Connect works with defaults; folder/permission wording matches harness confinement.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

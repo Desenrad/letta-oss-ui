@@ -20,7 +20,7 @@ const FEATURED = [
   "openai-compatible",
 ];
 
-const LOCAL_PROVIDER_IDS = ["ollama", "lmstudio", "openai-compatible", "llama.cpp"];
+const LOCAL_PROVIDER_IDS = ["ollama", "lmstudio", "llama-cpp", "lc-llama-cpp", "openai-compatible", "llama.cpp"];
 
 function rank(provider: ProviderSummary): number {
   if (provider.connections.length > 0) return 0;
@@ -43,10 +43,13 @@ function ProviderForm({ provider, onDone }: { provider: ProviderSummary; onDone:
 
   const method = provider.authMethods.find((item) => item.id === methodId);
   const fields = method ? method.fields : provider.fields;
-  const isOllama = provider.id.toLowerCase() === "ollama";
+  const providerId = provider.id.toLowerCase();
+  const isOllama = providerId === "ollama";
+  const isLlamaCpp = providerId === "llama-cpp" || providerId === "lc-llama-cpp";
   const hiddenOllamaUrl = (key: string) => isOllama && /url|host|endpoint/i.test(key);
   const fieldDefault = (field: { key: string; placeholder?: string | null; required?: boolean }) => {
     if (hiddenOllamaUrl(field.key)) return (field.placeholder ?? "").trim() || "http://127.0.0.1:11434";
+    if (isLlamaCpp && /url|host|endpoint/i.test(field.key)) return "http://127.0.0.1:8099/v1";
     return "";
   };
   const shownFields = fields.filter((field) => !hiddenOllamaUrl(field.key));
@@ -118,7 +121,11 @@ function ProviderForm({ provider, onDone }: { provider: ProviderSummary; onDone:
             autoComplete="off"
             spellCheck={false}
             value={values[field.key] ?? ""}
-            placeholder={field.placeholder ?? undefined}
+            placeholder={
+              isLlamaCpp && /url|host|endpoint/i.test(field.key)
+                ? "http://127.0.0.1:8099/v1"
+                : (field.placeholder ?? undefined)
+            }
             onChange={(event) =>
               setValues((previous) => ({ ...previous, [field.key]: event.target.value }))
             }
@@ -126,6 +133,13 @@ function ProviderForm({ provider, onDone }: { provider: ProviderSummary; onDone:
           />
         </label>
       ))}
+      {!isOllama && fields.every((field) => !field.required) ? (
+        <p className="rounded-lg border border-border bg-surface-secondary px-3 py-2 text-[11px] leading-relaxed text-muted">
+          {isLlamaCpp
+            ? "No fields are required ? just click Connect to use the local llama.cpp endpoint http://127.0.0.1:8099/v1."
+            : "No fields are required ? just click Connect to use the defaults."}
+        </p>
+      ) : null}
       {error && <p className="break-words text-xs text-error">{error}</p>}
       <div>
         <button type="submit" className="button-primary" disabled={!complete || busy}>
@@ -140,7 +154,7 @@ function ProviderForm({ provider, onDone }: { provider: ProviderSummary; onDone:
 /** Local providers run on this PC and have no per-token API bill; everything else is a billed API provider. */
 function providerKind(provider: ProviderSummary): "local" | "api" {
   const id = provider.id.toLowerCase();
-  if (id === "ollama" || id === "lmstudio" || id === "openai-compatible" || id === "llama.cpp") return "local";
+  if (LOCAL_PROVIDER_IDS.includes(id)) return "local";
   return "api";
 }
 

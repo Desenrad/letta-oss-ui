@@ -25,9 +25,9 @@ const MAX_HEIGHT = 240;
 const NO_FOLDERS: string[] = [];
 
 const PERMISSION_MODES: Array<{ mode: PermissionMode; label: string; detail: string }> = [
-  { mode: "standard", label: "Ask first", detail: "Asks before running commands or editing files" },
+  { mode: "standard", label: "Ask first", detail: "Asks before commands and edits; file tools stay in the working folder" },
   { mode: "acceptEdits", label: "Accept edits", detail: "Edits files freely, asks before commands" },
-  { mode: "unrestricted", label: "Full access", detail: "Runs everything without asking" },
+  { mode: "unrestricted", label: "Full access", detail: "Runs everything without asking; file tools still stay in the working folder" },
 ];
 
 const menuContent =
@@ -57,7 +57,7 @@ export function FolderMenu({ cwd }: { cwd: string }) {
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={menuContent} side="top" align="start" sideOffset={8}>
           <DropdownMenu.Label className="px-3 pb-1 pt-2 text-xs text-muted">
-            The agent works in this folder
+            Working folder: file tools stay here; commands start here
           </DropdownMenu.Label>
           <DropdownMenu.Item className={menuItem} disabled>
             <CheckIcon className="h-4 w-4 shrink-0 text-accent" />

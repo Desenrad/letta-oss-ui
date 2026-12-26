@@ -66,7 +66,7 @@ const STEPS: TourStep[] = [
     id: "folder",
     target: '[data-tour="folder-menu"]',
     title: "Choose your working folder",
-    body: "Your agent starts in your Documents folder by default - not your whole user profile. Pick a root folder for the work you want the agent to read, write and run commands in; you can change it per chat from this folder button.",
+    body: "Your agent starts in your Documents folder by default. This is the root for the agent's file tools (Read/Write/Edit/search) in this chat - they stay inside it. Shell commands start here but can still reach other paths your Windows account can access. Ask first still asks before commands/edits; Full access only auto-approves tools, it does not widen file-tool access. You can change the folder per chat here.",
   },
   {
     id: "memory",
