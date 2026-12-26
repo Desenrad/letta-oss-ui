@@ -433,6 +433,25 @@ function saveMessageStats(stats: Record<string, { tokens: number; seconds: numbe
   }
 }
 
+const LAST_TURNS_KEY = "letta.lastTurns";
+type SavedTurnStats = { lastTurn?: ChatState["lastTurn"]; lastTurnCancelled?: boolean };
+let savedTurns: Record<string, SavedTurnStats> = (() => {
+  try {
+    return JSON.parse(window.localStorage.getItem(LAST_TURNS_KEY) ?? "{}") as Record<string, SavedTurnStats>;
+  } catch {
+    return {};
+  }
+})();
+
+function saveLastTurn(conversationId: string, stats: SavedTurnStats): void {
+  savedTurns = { ...savedTurns, [conversationId]: stats };
+  try {
+    window.localStorage.setItem(LAST_TURNS_KEY, JSON.stringify(savedTurns));
+  } catch {
+    // storage is best-effort
+  }
+}
+
 /** Chats pinned to the top of the sidebar, newest pin first. */
 function readPinned(): string[] {
   try {
@@ -879,6 +898,13 @@ export const useAppStore = create<AppState>((set, get) => ({
           get().modelOverrides[event.conversationId] ??
           get().settings?.lastModel ??
           get().conversations.find((item) => item.id === event.conversationId)?.model;
+        const finishedLastTurn = finishedTurn ?? chat?.lastTurn;
+        if (finishedLastTurn) {
+          saveLastTurn(event.conversationId, {
+            lastTurn: finishedLastTurn,
+            lastTurnCancelled: Boolean(event.cancelled || event.error),
+          });
+        }
         set((state) => ({
           liveModelSpeeds: (() => {
             if (!finishedModel) return state.liveModelSpeeds;
@@ -1264,6 +1290,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           running: history.running,
           activity: history.running ? (chat.activity ?? history.activity) : null,
           approvals: history.approvals,
+          ...(savedTurns[conversationId]?.lastTurn
+            ? {
+                lastTurn: chat.lastTurn ?? savedTurns[conversationId]!.lastTurn,
+                lastTurnCancelled: chat.lastTurnCancelled ?? savedTurns[conversationId]!.lastTurnCancelled,
+              }
+            : {}),
         })),
       );
     } catch (error) {

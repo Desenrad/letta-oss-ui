@@ -355,6 +355,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Turn duration moved to terminal checkmark before Total Turn tok.
 - README raw HTML stripped/converted; images hug content.
 
+### Persist final-output turn stats across reload
+- Save lastTurn/lastTurnCancelled per conversation in localStorage (letta.lastTurns) and restore on history load; terminal check stats survive app restart.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
