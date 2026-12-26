@@ -49,12 +49,60 @@ function componentSourcesPlugin(): Plugin {
     walk(join(root, 'src/ui'));
     return components;
   };
+  const searchSource = (root: string, query: string) => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const matches: Array<{ file: string; line: number; text: string }> = [];
+    const walk = (dir: string) => {
+      let entries: Array<{ name: string; isDirectory: () => boolean }> = [];
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === 'node_modules' || entry.name === '.git') continue;
+          walk(full);
+          continue;
+        }
+        if (!/\.(tsx?|css|json)$/.test(entry.name)) continue;
+        let text = '';
+        try {
+          text = readFileSync(full, 'utf8');
+        } catch {
+          continue;
+        }
+        const file = relative(root, full).replace(/\\/g, '/');
+        const lines = text.split('\n');
+        if (file.toLowerCase().includes(needle)) {
+          matches.push({ file, line: 1, text: '(file name match)' });
+        }
+        for (let index = 0; index < lines.length && matches.length < 120; index += 1) {
+          const line = lines[index]!;
+          if (!line.toLowerCase().includes(needle)) continue;
+          matches.push({ file, line: index + 1, text: line.trim().slice(0, 220) });
+          if (matches.length >= 120) break;
+        }
+        if (matches.length >= 120) return;
+      }
+    };
+    walk(join(root, 'src'));
+    return matches;
+  };
   return {
     name: 'oss-ui-component-sources',
     configureServer(server) {
       server.middlewares.use('/__component-sources', (_req, res) => {
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ root: server.config.root, components: scan(server.config.root) }));
+      });
+      server.middlewares.use('/__source-search', (req, res) => {
+        const url = new URL(req.url || '/', 'http://localhost');
+        const matches = searchSource(server.config.root, url.searchParams.get('q') || '');
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ matches }));
       });
     },
   };

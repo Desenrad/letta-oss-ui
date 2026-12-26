@@ -58,6 +58,10 @@ export function DeveloperInspector() {
   const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [map, setMap] = useState<ComponentMap | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Array<{ file: string; line: number; text: string }>>([]);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     if (!enabled) {
@@ -65,6 +69,9 @@ export function DeveloperInspector() {
         setActive(false);
         setRect(null);
         setSelection(null);
+        setSearchOpen(false);
+        setQuery("");
+        setResults([]);
       }, 0);
       return () => window.clearTimeout(timer);
     }
@@ -79,6 +86,27 @@ export function DeveloperInspector() {
       live = false;
     };
   }, [enabled]);
+
+  useEffect(() => {
+    if (!enabled || !searchOpen) return;
+    const trimmed = query.trim();
+    const timer = window.setTimeout(() => {
+      if (!trimmed) {
+        setResults([]);
+        setSearching(false);
+        return;
+      }
+      setSearching(true);
+      fetch(`/__source-search?q=${encodeURIComponent(trimmed)}`, { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : { matches: [] }))
+        .then((data: { matches?: Array<{ file: string; line: number; text: string }> }) => {
+          setResults(data.matches ?? []);
+        })
+        .catch(() => setResults([]))
+        .finally(() => setSearching(false));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [enabled, searchOpen, query]);
 
   useEffect(() => {
     if (!enabled || !active) return;
@@ -135,6 +163,11 @@ export function DeveloperInspector() {
         event.preventDefault();
         setActive((value) => !value);
       }
+      if (event.altKey && event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setSearchOpen((value) => !value);
+        setActive(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -171,6 +204,21 @@ export function DeveloperInspector() {
         >
           {active ? "Selecting element... (Esc)" : "Inspect"}
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSearchOpen((value) => !value);
+            setActive(false);
+          }}
+          className={`rounded-full border px-3 py-1.5 text-[11px] font-medium shadow-card transition-colors ${
+            searchOpen
+              ? "border-accent bg-accent text-brand-content"
+              : "border-border bg-surface/95 text-ink-800 hover:border-accent/50 hover:text-accent"
+          }`}
+          title="Search source code (Alt+Shift+F): find text in files, click a result to open it"
+        >
+          Search code
+        </button>
       </div>
 
       {active && rect ? (
@@ -182,6 +230,59 @@ export function DeveloperInspector() {
           <span className="absolute -top-5 left-0 rounded bg-accent px-1.5 py-0.5 font-mono text-[10px] text-brand-content">
             {rect.width.toFixed(0)} x {rect.height.toFixed(0)}
           </span>
+        </div>
+      ) : null}
+
+      {searchOpen ? (
+        <div
+          data-dev-inspector
+          className="fixed bottom-14 left-3 z-[200] flex max-h-[70vh] w-[min(440px,94vw)] flex-col rounded-xl border border-border bg-surface p-3 text-xs shadow-elevated"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="font-semibold text-ink-900">Search source code</span>
+            <button
+              type="button"
+              aria-label="Close source search"
+              className="rounded p-0.5 text-muted hover:text-ink-900"
+              onClick={() => setSearchOpen(false)}
+            >
+              <CloseIcon className="h-4 w-4" />
+            </button>
+          </div>
+          <input
+            autoFocus
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Find text in src/... e.g. say-agent-head"
+            spellCheck={false}
+            className="field mb-2 w-full py-1.5 text-xs"
+          />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {searching ? (
+              <p className="px-1 py-2 text-[11px] text-muted">Searching...</p>
+            ) : query.trim() && results.length === 0 ? (
+              <p className="px-1 py-2 text-[11px] text-muted">No matches in src/.</p>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {results.map((result, index) => (
+                  <li key={`${result.file}:${result.line}:${index}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (map) void openDroppedFile(`${map.root.endsWith("/") ? map.root.slice(0, -1) : map.root}/${result.file}`);
+                      }}
+                      className="flex w-full flex-col gap-0.5 rounded-lg border border-border bg-surface-secondary px-2.5 py-1.5 text-left transition-colors hover:border-accent/50 hover:bg-surface-tertiary"
+                    >
+                      <span className="font-mono text-[10px] font-medium text-accent underline underline-offset-2">
+                        {result.file}:{result.line}
+                      </span>
+                      <span className="line-clamp-2 break-all font-mono text-[10px] text-muted">{result.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       ) : null}
 

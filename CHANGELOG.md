@@ -289,6 +289,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Fix Strata launcher spawn (why unload/start was slow or failed)
 - `runStrataHidden` now uses `spawn(strata.cmd, args, {shell:true})`; hand-built `cmd /s /c` quoting broke the launcher path, so launch/stop silently did nothing. Verified auto-start now comes up on :8091 in ~47s.
 
+### Developer mode source search
+- Added Search code button (Alt+Shift+F) in developer toolbar and Vite `/__source-search` endpoint scanning src files; results show file:line + snippet and open the file in Files pane.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
