@@ -1024,22 +1024,22 @@ export function ChatView() {
                               : "Estimated from the saved transcript for this older turn"
                           }
                         >
-                          {changes.removed > 0 ? (
-                            <span className="tabular-nums text-error">-{changes.removed}</span>
-                          ) : null}
-                          {changes.added > 0 ? (
-                            <span className="tabular-nums text-success">+{changes.added}</span>
+                          {terminalStats && (terminalStats.tokens || terminalStats.seconds) ? (
+                            <>
+                              {terminalStats.seconds ? `${formatDuration(terminalStats.seconds)} - ` : ""}
+                              Turn tok - {Math.round(terminalStats.tokens ?? 0).toLocaleString()}
+                            </>
                           ) : null}
                           {(changes.added > 0 || changes.removed > 0) &&
                           terminalStats &&
                           (terminalStats.tokens || terminalStats.seconds)
                             ? " - "
                             : ""}
-                          {terminalStats && (terminalStats.tokens || terminalStats.seconds) ? (
-                            <>
-                              {terminalStats.seconds ? `${formatDuration(terminalStats.seconds)} - ` : ""}
-                              Turn tok - {Math.round(terminalStats.tokens ?? 0).toLocaleString()}
-                            </>
+                          {changes.removed > 0 ? (
+                            <span className="tabular-nums text-error">-{changes.removed}</span>
+                          ) : null}
+                          {changes.added > 0 ? (
+                            <span className="tabular-nums text-success">+{changes.added}</span>
                           ) : null}
                         </span>
                       ) : null}

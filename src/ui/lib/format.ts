@@ -123,12 +123,12 @@ function textLineCount(text: string): number {
 
 /** File content written by a Bash/PowerShell command (here-string, heredoc, redirect). */
 function shellFileWrite(command: string): { path: string; addedText: string; removedText: string } | null {
-  const here = /@'\s*\r?\n([\s\S]*?)\r?\n'@/.exec(command);
+  const here = /@(['"])\s*\r?\n([\s\S]*?)\r?\n\1@/.exec(command);
   if (here) {
     let path = targetPath(command) ?? "";
     if (!path) {
       const setContent =
-        /(?:Set-Content|Out-File|Add-Content)\s+(?:-(?:Literal)?Path\s+)?(?:"([^"]+)"|'([^']+)'|([^\s\r\n|;]+))/i.exec(
+        /(?:Set-Content|Out-File|Add-Content)\s+(?:-(?:LiteralPath|FilePath|Path)\s+)?(?:"([^"]+)"|'([^']+)'|([^\s\r\n|;]+))/i.exec(
           command,
         );
       path = (setContent?.[1] || setContent?.[2] || setContent?.[3] || "").trim();
@@ -141,7 +141,7 @@ function shellFileWrite(command: string): { path: string; addedText: string; rem
       const py = /(?:write_text|writeFileSync|writeFile)\(\s*(?:"([^"]+)"|'([^']+)')/i.exec(command);
       path = (py?.[1] || py?.[2] || "").trim();
     }
-    if (path) return { path, addedText: here[1] ?? "", removedText: "" };
+    if (path) return { path, addedText: here[2] ?? "", removedText: "" };
   }
   const heredoc =
     /(?:cat|tee)\s+(?:>\s*)?(?:"([^"]+)"|'([^']+)'|([^\s<]+))?\s*<<-?\s*['"]?([A-Za-z0-9_]+)['"]?\s*\r?\n([\s\S]*?)\r?\n\4\b/.exec(
@@ -151,12 +151,22 @@ function shellFileWrite(command: string): { path: string; addedText: string; rem
     const path = (heredoc[1] || heredoc[2] || heredoc[3] || "").trim();
     if (path) return { path, addedText: heredoc[5] ?? "", removedText: "" };
   }
-  const echo = /(?:printf|echo)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*>\s*(?:"([^"]+)"|'([^']+)'|([^\s;]+))/i.exec(
+  const pipeWrite =
+    /(?:echo|Write-Output)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*\|\s*(?:Out-File|Set-Content|Add-Content)\s+(?:-(?:LiteralPath|FilePath|Path)\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;|]+))/i.exec(
+      command,
+    );
+  if (pipeWrite) {
+    const path = (pipeWrite[3] || pipeWrite[4] || pipeWrite[5] || "").trim();
+    if (path && !path.startsWith(">")) {
+      return { path, addedText: pipeWrite[1] ?? pipeWrite[2] ?? "", removedText: "" };
+    }
+  }
+  const echo = /(?:printf|echo)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*>\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/i.exec(
     command,
   );
   if (echo) {
     const path = (echo[3] || echo[4] || echo[5] || "").trim();
-    if (path) return { path, addedText: echo[1] ?? echo[2] ?? "", removedText: "" };
+    if (path && !path.startsWith(">")) return { path, addedText: echo[1] ?? echo[2] ?? "", removedText: "" };
   }
   return null;
 }
@@ -168,6 +178,27 @@ export function extractToolFileChange(
 ): { label: "Write" | "Edit"; target: string; addedText: string; removedText: string } | null {
   const short = name.toLowerCase();
   const path = inputPath(input);
+  if (short.includes("applypatch") || (short.includes("apply") && typeof input.input === "string")) {
+    const patch = typeof input.input === "string" ? input.input : "";
+    const fileMatch = /^\*\*\* (?:Update|Add) File: (.+)$/m.exec(patch);
+    if (fileMatch?.[1]) {
+      const removedLines: string[] = [];
+      const addedLines: string[] = [];
+      for (const line of patch.split(/\r?\n/)) {
+        if (line.startsWith("---") || line.startsWith("+++")) continue;
+        if (line.startsWith("-")) removedLines.push(line.slice(1));
+        else if (line.startsWith("+")) addedLines.push(line.slice(1));
+      }
+      if (removedLines.length > 0 || addedLines.length > 0) {
+        return {
+          label: "Edit",
+          target: baseName(fileMatch[1].trim()),
+          addedText: addedLines.join("\n"),
+          removedText: removedLines.join("\n"),
+        };
+      }
+    }
+  }
   if (
     path &&
     (short.includes("write") || short.includes("edit") || short.includes("patch") || short.includes("apply"))
@@ -276,7 +307,7 @@ function resolveVariable(command: string, variable: string): string | null {
 function targetPath(command: string): string | null {
   const join = /-(?:Literal)?Path\s+\(\s*Join-Path\s+[^)]*?['"]([^'"]+)['"]\s*\)/i.exec(command);
   if (join?.[1]) return join[1].trim();
-  const match = /-(?:Literal)?Path\s+(?:"([^"]+)"|'([^']+)'|([^\s|;]+))/i.exec(command);
+  const match = /-(?:LiteralPath|FilePath|Path)\s+(?:"([^"]+)"|'([^']+)'|([^\s|;]+))/i.exec(command);
   if (match) {
     let target = (match[1] || match[2] || match[3] || "").trim();
     target = target.replace(/[),;]+$/, "");

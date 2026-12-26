@@ -72,7 +72,7 @@ function AgentSwitcher() {
   return (
     <DropdownMenu.Root onOpenChange={setMenuOpen}>
       <div className="relative">
-      <DropdownMenu.Trigger data-tour="agent-menu" className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 pr-16 text-left hover:bg-ink-900/5 transition-colors outline-none">
+      <DropdownMenu.Trigger data-tour="agent-menu" className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 pr-[4.5rem] text-left hover:bg-ink-900/5 transition-colors outline-none">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-ink-900">
             {current?.name ?? "No agent"}
@@ -83,8 +83,8 @@ function AgentSwitcher() {
             </span>
           ) : null}
         </span>
-        <ChevronDownIcon className="h-4 w-4 shrink-0 text-muted" />
       </DropdownMenu.Trigger>
+      <ChevronDownIcon className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
       {current?.id ? (
         <button
           type="button"
