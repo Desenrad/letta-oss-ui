@@ -1,3 +1,8 @@
+/*
+ * Top-right appearance controls: hardware panel, zoom -/+/reset, and theme
+ * picker. Zoom is delegated to the Electron menu event path/main process and
+ * remembered in localStorage; theme is applied as data-theme on the root.
+ */
 import { useEffect, useState } from "react";
 import { HardwarePanel } from "./HardwarePanel";
 

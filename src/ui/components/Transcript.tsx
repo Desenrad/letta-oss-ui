@@ -1,3 +1,13 @@
+/*
+ * One transcript row renderer (user, assistant, reasoning, tool call,
+ * compaction).
+ *
+ * Assistant rows render the robot icon on the spline rail and the dynamic
+ * agent name above the bubble (.say-agent-head). Tool calls show a compact
+ * spline row with expandable input/result. Markdown answers use MDContent;
+ * copy/resend/speak actions live on the row footers. Row keys are used by
+ * Tool history and developer jump-to-line behaviors.
+ */
 import { memo, useRef, useState } from "react";
 import { describeToolCallParts, firstSentence } from "../lib/format";
 import { parseAttachments } from "../lib/attachments";

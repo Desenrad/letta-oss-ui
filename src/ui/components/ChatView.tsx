@@ -1,3 +1,13 @@
+/*
+ * The main chat screen.
+ *
+ * Lays out a full-width locked header (title, chat id, notes, tasks, tool
+ * history, hardware/appearance controls and developer buttons) above a row of
+ * the transcript + composer column and optional NotesPane. Owns transcript
+ * grouping, scroll/follow behavior, context ring/turn progress, composer dock
+ * and header popovers. Header height is h-12 everywhere (FilePane matches it).
+ * Agent name above assistant messages comes from Transcript.tsx, passed here.
+ */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { EMPTY_CHAT, NEW_CHAT, selectCwd, selectModel, useAppStore } from "../store";
 import { formatDuration } from "../lib/format";

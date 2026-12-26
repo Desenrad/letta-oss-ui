@@ -279,7 +279,7 @@ export function DeveloperInspector() {
                     <button
                       type="button"
                       onClick={() => {
-                        if (map) void openDroppedFile(`${map.root.endsWith("/") ? map.root.slice(0, -1) : map.root}/${result.file}`);
+                        if (map) void openDroppedFile(`${map.root.endsWith("/") ? map.root.slice(0, -1) : map.root}/${result.file}`, result.line);
                       }}
                       className="flex w-full flex-col gap-0.5 rounded-lg border border-border bg-surface-secondary px-2.5 py-1.5 text-left transition-colors hover:border-accent/50 hover:bg-surface-tertiary"
                     >
@@ -324,7 +324,7 @@ export function DeveloperInspector() {
                   onClick={() => {
                     const base = map.root.endsWith("/") ? map.root.slice(0, -1) : map.root;
                     const absolute = `${base}/${source.file}`;
-                    void openDroppedFile(absolute);
+                    void openDroppedFile(absolute, source.line);
                   }}
                   className="flex flex-col items-start rounded-lg border border-border bg-surface-secondary px-2.5 py-1.5 text-left transition-colors hover:border-accent/50 hover:bg-surface-tertiary"
                   title="Open this file in the Files pane"

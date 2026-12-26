@@ -1,3 +1,11 @@
+/*
+ * Preload bridge: exposes `window.bridge` to the renderer.
+ *
+ * Lists the AppRequests method names forwarded to ipc.ts through
+ * ipcRenderer.invoke, and exposes event subscriptions (`onEvent`). Anything
+ * added to AppRequests must also be listed in the forwarded method array here
+ * or the renderer will not see it until the app restarts.
+ */
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { AppBridge, AppEvent, AppRequests } from "./types.js" with { "resolution-mode": "import" };
 

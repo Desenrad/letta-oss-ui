@@ -297,6 +297,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Inspect and Search code moved from bottom-left toolbar to chat header far left of chat title.
 - Started manual module-header documentation comments across store, main, ipc, runtime, FilePane, ModelPicker, MemoryMap3D, DeveloperInspector.
 
+### Code viewer line numbers/jump, magnifier Find, Ctrl+Shift+J dev mode overlay, comment pass 2
+- FilePane displays line numbers, opens source at target line with scroll+flash, Find is a magnifier icon top-right. Developer Inspect/Search results pass line numbers.
+- Ctrl+Shift+J toggles Developer mode; red inner-glow border + large faint "Dev Mode" watermark; manual module comment pass continues on 8 more files.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

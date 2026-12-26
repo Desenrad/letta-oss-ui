@@ -54,6 +54,7 @@ export function FilePane() {
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState("");
   const [matchIndex, setMatchIndex] = useState(0);
+  const [flashLine, setFlashLine] = useState<number | null>(null);
 
   const path = pane?.path ?? "";
   const base = pane?.text ?? "";
@@ -93,7 +94,7 @@ export function FilePane() {
   useEffect(() => {
     if (!pane) return;
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && developerMode) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
         event.preventDefault();
         setEditing(false);
         setFindOpen(true);
@@ -145,6 +146,22 @@ export function FilePane() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [findOpen, needle, activeMatch, value]);
+
+  useEffect(() => {
+    const targetLine = pane?.line;
+    if (!targetLine) return;
+    let flashTimer = 0;
+    const scrollTimer = window.setTimeout(() => {
+      const row = contentRef.current?.querySelector<HTMLElement>(`[data-line="${targetLine}"]`);
+      row?.scrollIntoView({ block: "center" });
+      setFlashLine(targetLine);
+      flashTimer = window.setTimeout(() => setFlashLine(null), 1800);
+    }, 30);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(flashTimer);
+    };
+  }, [pane?.line, pane?.lineTick, pane?.path]);
 
   if (!pane) return null;
 
@@ -214,24 +231,26 @@ export function FilePane() {
             </button>
           ) : null}
           {status ? <span className="shrink-0 text-[10px] text-muted">{status}</span> : null}
-          {developerMode ? (
-            <button
-              type="button"
-              className="shrink-0 rounded-md px-1.5 py-1 text-[10px] text-muted hover:bg-surface-tertiary hover:text-ink-800"
-              title="Find in this file (Ctrl+F)"
-              onClick={() => {
-                setEditing(false);
-                setFindOpen(true);
-              }}
-            >
-              Find
-            </button>
-          ) : null}
           {pane.path ? (
             <button type="button" className="chip shrink-0" onClick={() => void save(value)}>
               Save
             </button>
           ) : null}
+          <button
+            type="button"
+            className="shrink-0 rounded-md p-1.5 text-muted hover:bg-surface-tertiary hover:text-ink-800"
+            title="Find in this file (Ctrl+F)"
+            aria-label="Find in file"
+            onClick={() => {
+              setEditing(false);
+              setFindOpen(true);
+            }}
+          >
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m16.5 16.5 4 4" strokeLinecap="round" />
+            </svg>
+          </button>
         </div>
 
         {findOpen ? (
@@ -306,7 +325,7 @@ export function FilePane() {
               event.preventDefault();
               setSelection({ start: target.selectionStart, end: target.selectionEnd });
             }}
-            className="absolute inset-0 resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words bg-transparent p-3 font-mono text-[12px] leading-5 text-ink-900 focus:outline-none"
+            className="absolute inset-0 resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words bg-transparent py-3 pl-14 pr-3 font-mono text-[12px] leading-5 text-ink-900 focus:outline-none"
           />
         ) : (
           <div
@@ -322,12 +341,15 @@ export function FilePane() {
               if (event.key === "Enter") setEditing(true);
             }}
             onMouseUp={referenceSelection}
-            className="absolute inset-0 cursor-text overflow-y-auto overflow-x-hidden p-3 font-mono text-[12px] leading-5 text-ink-900"
+            className="absolute inset-0 cursor-text overflow-y-auto overflow-x-hidden py-3 pl-14 pr-3 font-mono text-[12px] leading-5 text-ink-900"
           >
             {lines.map((line, index) => (
               <div
                 key={index}
-                className={`whitespace-pre-wrap break-words ${marked.includes(index) ? "bg-success/20" : ""}`}
+                data-line={index + 1}
+                className={`file-pane-line relative whitespace-pre-wrap break-words ${
+                  marked.includes(index) ? "bg-success/20" : ""
+                } ${flashLine === index + 1 ? "bg-accent/25 ring-1 ring-accent/50" : ""}`}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   addReference({

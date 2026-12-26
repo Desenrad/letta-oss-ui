@@ -1,3 +1,12 @@
+/*
+ * Pure layout + graph builder for the memory map.
+ *
+ * Groups files into top-level/subfolder buckets, places persona/human core
+ * anchors at the center (never MEMORY.md indexes), lays buckets on shells,
+ * spreads files in golden-angle disks, builds hierarchy/reference/inferred
+ * edges, and applies orbScale spacing. Returns nodes, buckets, edges and
+ * folder hubs; MemoryMap3D turns this into the Three.js scene.
+ */
 /**
  * Where memory files go in the 3D map. Pure math, no three.js: the renderer
  * only draws what this decides, so the layout can be tested without a canvas.

@@ -130,7 +130,7 @@ type AppState = {
   /** Messages typed while a turn was running, sent when it finishes. */
   pendingSends: Record<string, string[]>;
   /** The file showing in the right pane, if any. */
-  rightPane: { path: string; text: string } | null;
+  rightPane: { path: string; text: string; line?: number; lineTick?: number } | null;
   /** Width of the right pane, as a fraction of the window, dragged by the user. */
   paneWidth: number;
   setPaneWidth: (width: number) => void;
@@ -163,7 +163,7 @@ type AppState = {
   /** Pick a file and open it in the right pane. */
   attachFiles: () => Promise<void>;
   /** Open a file dropped anywhere in the app, given its path. */
-  openDroppedFile: (path: string) => Promise<void>;
+  openDroppedFile: (path: string, line?: number) => Promise<void>;
   closePane: () => void;
   savePane: (text: string) => Promise<void>;
   /** Adopt text that changed on disk without writing it back. */
@@ -1518,7 +1518,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (activeId) await get().addMedia(activeId, first);
   },
 
-  openDroppedFile: async (path) => {
+  openDroppedFile: async (path, line) => {
     // Preview first: never readTextFile a binary (a 25 MB m4a decoded as text
     // froze the renderer). Text opens in the editor pane; media/documents open
     // in the in-app FileViewer.
@@ -1530,7 +1530,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     if (preview.kind === "text" && preview.text !== undefined) {
-      set({ rightPane: { path, text: preview.text } });
+      set({ rightPane: { path, text: preview.text, line, lineTick: Date.now() } });
       return;
     }
     if (preview.kind === "audio") {

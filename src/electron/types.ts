@@ -1,3 +1,12 @@
+/*
+ * Shared contracts between the Electron main process and the React renderer.
+ *
+ * AppSettings = persisted user settings; SettingsUpdate = partial writes;
+ * AppRequests = every window.bridge method; AppEvents = streaming events sent
+ * main -> renderer (connection, turns, model preloading, portal); plus
+ * conversation/memory/model/cookbook/voice data shapes. Keep this file and
+ * preload.cts/ipc.ts in sync when adding a bridge endpoint.
+ */
 /**
  * The contract between the Electron main process and the renderer.
  * Types only - the renderer imports this file with `import type`.

@@ -1,3 +1,12 @@
+/*
+ * Message composer and its small menus.
+ *
+ * FolderMenu picks the working directory; TemplateMenu inserts starting prompt
+ * text into the draft; PresetPicker toggles per-chat one-shot preset chips;
+ * PermissionMenu sets tool permission mode. The composer owns draft, model,
+ * attachments, context ring, search mode (off/auto/always), voice controls and
+ * send/stop behavior, including queued mid-turn sends.
+ */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { droppedFilePath } from "../lib/droppedFile";
 import { contextFill } from "../lib/context";

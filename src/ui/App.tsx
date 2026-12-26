@@ -1,3 +1,11 @@
+/*
+ * Renderer root.
+ *
+ * Wires the bridge event stream into the store on mount, shows the app shell
+ * (Sidebar, ChatView/MemoryView, FilePane), global dialogs/panels, connection
+ * recovery banner, developer-mode Ctrl+Shift+J toggle + red border/watermark
+ * overlay, notices, onboarding and optional build watermark.
+ */
 import { useEffect } from "react";
 import { AgentSettingsDialog } from "./components/AgentSettingsDialog";
 import { CommandPalette } from "./components/CommandPalette";
@@ -35,7 +43,21 @@ export default function App() {
   const agentId = useAppStore((state) => state.agentId);
   const buildLabel = window.bridge?.buildLabel || "";
   const connectionStatus = useAppStore((state) => state.connection?.status);
+  const developerMode = useAppStore((state) => state.settings?.developerMode ?? false);
+  const saveSettings = useAppStore((state) => state.saveSettings);
   useNoticeChime();
+
+  // Ctrl+Shift+J toggles Developer mode (same shortcut as Letta web).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
+      if (event.key.toLowerCase() !== "j") return;
+      event.preventDefault();
+      void saveSettings({ developerMode: !developerMode });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [developerMode, saveSettings]);
 
   // Replace the main-process splash once the renderer has bootstrapped and the
   // backend connection settled (ready or error); main also has a fallback timer.
@@ -57,7 +79,7 @@ export default function App() {
 
   return (
     <div
-      className="flex h-screen overflow-hidden bg-surface text-ink-900"
+      className={`flex h-screen overflow-hidden bg-surface text-ink-900 ${developerMode ? "dev-mode" : ""}`}
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes("Files")) event.preventDefault();
       }}
@@ -98,6 +120,20 @@ export default function App() {
       <AudioToast />
       <NoticeStack />
       <Onboarding />
+      {developerMode ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[140] flex select-none items-center justify-center overflow-hidden"
+        >
+          <div className="absolute inset-0 shadow-[inset_0_0_0_2px_rgba(255,60,60,0.55),inset_0_0_36px_rgba(255,40,40,0.28),inset_0_0_90px_rgba(255,30,30,0.14)]" />
+          <span
+            className="rotate-[-8deg] whitespace-nowrap text-[13vw] font-black uppercase tracking-[0.16em]"
+            style={{ color: "rgba(255, 70, 70, 0.055)" }}
+          >
+            Dev Mode
+          </span>
+        </div>
+      ) : null}
       {buildLabel ? (
         <div
           aria-hidden="true"
