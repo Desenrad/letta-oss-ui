@@ -374,6 +374,12 @@ export type AgentSummary = {
   name: string;
   description: string | null;
   model: string | null;
+  /** Hidden background worker spawned by the harness Task tool. */
+  subagent?: boolean;
+  subagentType?: string | null;
+  parentAgentId?: string | null;
+  subagentStatus?: "running" | "idle" | "error";
+  subagentUpdatedAt?: number;
 };
 
 export type AgentDetails = AgentSummary & {
@@ -622,6 +628,7 @@ export type AppRequests = {
   reconnect(): ConnectionState;
   listImportableAgents(): ImportableAgent[];
   listAgents(): AgentSummary[];
+  listSubagents(parentAgentId: string): AgentSummary[];
   createAgent(input: { name?: string; model?: string; personality?: string; description?: string }): AgentSummary;
   /** Create a local agent from an exported Letta Agent File (.af/.json) or memory folder. */
   importAgent(input: {

@@ -32,26 +32,46 @@ const menuItem =
 
 function AgentSwitcher() {
   const agents = useAppStore((state) => state.agents);
+  const subagents = useAppStore((state) => state.subagents);
   const agentId = useAppStore((state) => state.agentId);
   const selectAgent = useAppStore((state) => state.selectAgent);
+  const refreshSubagents = useAppStore((state) => state.refreshSubagents);
   const setNewAgentOpen = useAppStore((state) => state.setNewAgentOpen);
   const setAgentSettingsOpen = useAppStore((state) => state.setAgentSettingsOpen);
-  const current = agents.find((agent) => agent.id === agentId);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const current = agents.find((agent) => agent.id === agentId) ?? subagents.find((agent) => agent.id === agentId);
+  const mainAgents = agents.filter((agent) => !agent.subagent);
+  const parentAgentId = current?.subagent ? (current.parentAgentId ?? null) : agentId;
+  const visibleSubagents = parentAgentId
+    ? subagents.filter((agent) => agent.parentAgentId === parentAgentId)
+    : [];
+
+  useEffect(() => {
+    if (!menuOpen || !parentAgentId) return;
+    void refreshSubagents(parentAgentId);
+    const timer = window.setInterval(() => void refreshSubagents(parentAgentId), 4000);
+    return () => window.clearInterval(timer);
+  }, [menuOpen, parentAgentId, refreshSubagents]);
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={setMenuOpen}>
       <DropdownMenu.Trigger data-tour="agent-menu" className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-ink-900/5 transition-colors outline-none">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-ink-900">
             {current?.name ?? "No agent"}
           </span>
+          {current?.subagent ? (
+            <span className="block truncate text-[10px] text-muted">
+              Sub-agent{current.subagentType ? ` - ${current.subagentType}` : ""}
+            </span>
+          ) : null}
         </span>
         <ChevronDownIcon className="h-4 w-4 shrink-0 text-muted" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content className={`${menuContent} w-[256px]`} align="start" sideOffset={6}>
-          <div className="max-h-72 overflow-y-auto">
-            {agents.map((agent) => (
+        <DropdownMenu.Content className={`${menuContent} w-[276px]`} align="start" sideOffset={6}>
+          <div className="max-h-80 overflow-y-auto">
+            {mainAgents.map((agent) => (
               <DropdownMenu.Item
                 key={agent.id}
                 className={menuItem}
@@ -65,9 +85,47 @@ function AgentSwitcher() {
                 </span>
               </DropdownMenu.Item>
             ))}
+            {visibleSubagents.length > 0 ? (
+              <>
+                <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                <DropdownMenu.Label className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                  Sub-Agents
+                </DropdownMenu.Label>
+                {visibleSubagents.map((agent) => {
+                  const status = agent.subagentStatus ?? "idle";
+                  const dot =
+                    status === "running"
+                      ? "bg-success animate-pulse"
+                      : status === "error"
+                        ? "bg-error"
+                        : "bg-muted-light";
+                  return (
+                    <DropdownMenu.Item
+                      key={agent.id}
+                      className={menuItem}
+                      onSelect={() => agent.id !== agentId && void selectAgent(agent.id, { persist: false })}
+                    >
+                      <span className="flex w-4 shrink-0 items-center justify-center">
+                        <span
+                          className={`h-2 w-2 rounded-full ${dot}`}
+                          title={status === "running" ? "Running" : status === "error" ? "Error" : "Idle"}
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{agent.name}</span>
+                        {agent.subagentType ? (
+                          <span className="block truncate text-[10px] text-muted">{agent.subagentType}</span>
+                        ) : null}
+                      </span>
+                      {agent.id === agentId ? <CheckIcon className="h-4 w-4 shrink-0 text-accent" /> : null}
+                    </DropdownMenu.Item>
+                  );
+                })}
+              </>
+            ) : null}
           </div>
-          {agents.length > 0 && <DropdownMenu.Separator className="my-1 h-px bg-border" />}
-          {current && (
+          {mainAgents.length > 0 && <DropdownMenu.Separator className="my-1 h-px bg-border" />}
+          {current && !current.subagent && (
             <DropdownMenu.Item className={menuItem} onSelect={() => setAgentSettingsOpen(true)}>
               <SettingsIcon className="h-4 w-4 shrink-0 text-muted" />
               Agent settings...

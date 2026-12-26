@@ -655,7 +655,13 @@ function ChatSettingsMenu() {
   );
 }
 
-export function Composer({ disabled }: { disabled: boolean }) {
+export function Composer({
+  disabled,
+  disabledReason,
+}: {
+  disabled: boolean;
+  disabledReason?: string;
+}) {
   const activeId = useAppStore((state) => state.activeId);
   const key = activeId ?? NEW_CHAT;
   const draft = useAppStore((state) => state.drafts[key] ?? "");
@@ -1062,7 +1068,7 @@ export function Composer({ disabled }: { disabled: boolean }) {
           data-tour="composer"
           placeholder={
             disabled
-              ? "Connect to Letta to start"
+              ? disabledReason ?? "Connect to Letta to start"
               : running
                 ? "Send a mid-turn message to steer the agent..."
                 : "Ask your agent to do something"

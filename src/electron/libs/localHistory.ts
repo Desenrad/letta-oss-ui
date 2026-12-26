@@ -19,7 +19,12 @@ function localBackendDir(): string {
 }
 
 function conversationDir(conversationId: string): string {
-  const key = Buffer.from(`conversation:${conversationId}`, "utf8").toString("base64").replace(/=+$/, "");
+  // Sub-agent default conversations are keyed `default:<agentId>` in the local
+  // backend; ordinary chats use `conversation:<id>`.
+  const source = conversationId.startsWith("default:agent-")
+    ? conversationId
+    : `conversation:${conversationId}`;
+  const key = Buffer.from(source, "utf8").toString("base64").replace(/=+$/, "");
   return join(localBackendDir(), "conversations", key);
 }
 

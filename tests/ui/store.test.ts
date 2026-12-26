@@ -72,6 +72,7 @@ function createBridge() {
     getConnection: vi.fn(),
     reconnect: vi.fn(),
     listAgents: vi.fn(async () => agents),
+    listSubagents: vi.fn(async () => []),
     createAgent: vi.fn(),
     importAgent: vi.fn(),
     listImportableAgents: vi.fn(async () => []),

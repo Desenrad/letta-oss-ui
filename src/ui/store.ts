@@ -115,6 +115,7 @@ type AppState = {
   connectionRecovering: boolean;
   connectionAttempts: number;
   agents: AgentSummary[];
+  subagents: AgentSummary[];
   agentsLoaded: boolean;
   agentId: string | null;
   models: ModelOption[];
@@ -214,6 +215,7 @@ type AppState = {
   seedPresets: (settings: AppSettings) => Promise<AppSettings>;
   handleEvent: (event: AppEvent) => void;
   refreshAgents: () => Promise<void>;
+  refreshSubagents: (parentAgentId: string) => Promise<void>;
   refreshModels: (force?: boolean) => Promise<void>;
   selectAgent: (agentId: string, options?: { persist?: boolean }) => Promise<void>;
   createAgent: (input: { name?: string; model?: string; personality?: string; description?: string }) => Promise<void>;
@@ -380,6 +382,7 @@ export function isCriticalTool(toolName: string): boolean {
 
 const CLEARED = {
   agents: [],
+  subagents: [],
   agentsLoaded: false,
   agentId: null,
   models: [],
@@ -1105,6 +1108,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  refreshSubagents: async (parentAgentId) => {
+    try {
+      set({ subagents: await api.listSubagents(parentAgentId) });
+    } catch {
+      // Sub-agent visibility is best effort; the main UI still works.
+    }
+  },
+
   refreshAgents: async () => {
     try {
       const [agents, settings] = await Promise.all([api.listAgents(), api.getSettings()]);
@@ -1134,6 +1145,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       const stored = agents.find((agent) => agent.id === settings.agentId)?.id;
       const agentId = stored ?? agents[0]?.id ?? null;
       if (agentId) await get().selectAgent(agentId, { persist: Boolean(stored) });
+      const currentId = get().agentId;
+      const primaryId =
+        agents.find((agent) => agent.id === currentId)?.id ??
+        get().subagents.find((agent) => agent.id === currentId)?.parentAgentId ??
+        agentId;
+      if (primaryId) void get().refreshSubagents(primaryId);
       else {
         set({
           agentId: null,
@@ -1166,6 +1183,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   selectAgent: async (agentId, options) => {
+    const chosenSubagent = get().subagents.find((agent) => agent.id === agentId);
     set({
       agentId,
       conversations: [],
@@ -1177,7 +1195,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     // Only a real choice is remembered. An automatic fallback still shows the agent
     // it picked, but must not overwrite the user's preference.
-    if (options?.persist !== false) {
+    if (options?.persist !== false && !chosenSubagent) {
       void api
         .updateSettings({ agentId })
         .then((settings) => set({ settings }))
@@ -1190,7 +1208,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         const last = readLastChat(agentId);
         if (last && last !== NEW_CHAT && !get().activeId && conversations.some((item) => item.id === last)) {
           get().openChat(last);
+        } else if (chosenSubagent && !get().activeId && conversations[0]) {
+          get().openChat(conversations[0].id);
         }
+        if (!chosenSubagent) void get().refreshSubagents(agentId);
       }
     } catch (error) {
       if (get().agentId === agentId) {

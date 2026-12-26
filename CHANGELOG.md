@@ -481,6 +481,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### First-response warmup reassurance after 10s
 - If a turn has produced no assistant/tool output for 10s, chat explains the local model is warming up (1-2 min possible) instead of looking hung.
 
+### Sub-Agent chats under agent selector with status dots
+- Sub-Agents section in agent selector lists hidden Task subagents with running/idle status dot and type; clicking shows their transcript view-only with shared-model note.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

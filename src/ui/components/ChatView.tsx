@@ -82,7 +82,11 @@ function SetupSteps({
 function Placeholder() {
   const connection = useAppStore((state) => state.connection);
   const agentsLoaded = useAppStore((state) => state.agentsLoaded);
-  const agent = useAppStore((state) => state.agents.find((item) => item.id === state.agentId));
+  const agent = useAppStore(
+    (state) =>
+      state.agents.find((item) => item.id === state.agentId) ??
+      state.subagents.find((item) => item.id === state.agentId),
+  );
   const reconnect = useAppStore((state) => state.reconnect);
   const openSettings = useAppStore((state) => state.openSettings);
   const setNewAgentOpen = useAppStore((state) => state.setNewAgentOpen);
@@ -278,7 +282,12 @@ export function ChatView() {
     window.addEventListener("oss-ui-chat-display", onDisplay);
     return () => window.removeEventListener("oss-ui-chat-display", onDisplay);
   }, []);
-  const agent = useAppStore((state) => state.agents.find((item) => item.id === state.agentId));
+  const agent = useAppStore(
+    (state) =>
+      state.agents.find((item) => item.id === state.agentId) ??
+      state.subagents.find((item) => item.id === state.agentId),
+  );
+  const isSubagent = Boolean(agent?.subagent);
   const notesOpen = useAppStore((state) => (activeId ? (state.notesOpen[activeId] ?? false) : false));
   const toggleNotes = useAppStore((state) => state.toggleNotes);
   // Keep notes with the chat they belong to: open the panel's text on demand.
@@ -975,6 +984,14 @@ export function ChatView() {
               </div>
             </div>
           ) : null}
+          {isSubagent ? (
+            <div className="pointer-events-auto mx-auto mb-2 w-full max-w-[1400px] px-6">
+              <div className="rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-ink-800">
+                <strong>Sub-agent transcript (view only).</strong> Sub-agents share the currently loaded model; only
+                one local model runs at a time, so background sub-agents queue behind the main chat.
+              </div>
+            </div>
+          ) : null}
           {approval && (
             <div className="pointer-events-auto">
               <ApprovalPanel
@@ -986,7 +1003,7 @@ export function ChatView() {
             </div>
           )}
           <div className="pointer-events-auto">
-            <Composer disabled={!ready} />
+            <Composer disabled={!ready || isSubagent} disabledReason={isSubagent ? "Sub-agent transcript (view only)" : undefined} />
           </div>
       {/* The model selector lives under the composer, centered on the chat
           column: the side groups take equal flexible width so the middle chip

@@ -8,7 +8,7 @@
  * reconnect after "App-server socket closed").
  */
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -522,6 +522,194 @@ export async function reconnect(): Promise<ConnectionState> {
 
 // --- Agents and models ------------------------------------------------------
 
+type LocalSubagentRecord = {
+  id: string;
+  name: string;
+  description: string | null;
+  model: string | null;
+  tags: string[];
+};
+
+function localBackendRoot(): string {
+  return process.env.LETTA_LOCAL_BACKEND_DIR || join(homedir(), ".letta", "lc-local-backend");
+}
+
+function readLocalAgentRecords(): LocalSubagentRecord[] {
+  const dir = join(localBackendRoot(), "agents");
+  const records: LocalSubagentRecord[] = [];
+  try {
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith(".json")) continue;
+      try {
+        const raw = JSON.parse(readFileSync(join(dir, file), "utf8")) as {
+          id?: string;
+          name?: string;
+          description?: string | null;
+          model?: string | null;
+          tags?: string[];
+        };
+        if (!raw.id) continue;
+        records.push({
+          id: raw.id,
+          name: raw.name || "Sub-agent",
+          description: raw.description ?? null,
+          model: raw.model ?? null,
+          tags: Array.isArray(raw.tags) ? raw.tags : [],
+        });
+      } catch {
+        // skip malformed agent files
+      }
+    }
+  } catch {
+    // no local backend agents
+  }
+  return records;
+}
+
+type LocalSubagentConversation = {
+  rawId: string;
+  agentId: string;
+  updatedAt: number;
+  title: string;
+  model: string | null;
+  archived: boolean;
+};
+
+function readLocalSubagentConversations(): LocalSubagentConversation[] {
+  const root = join(localBackendRoot(), "conversations");
+  const found: LocalSubagentConversation[] = [];
+  let dirs: string[] = [];
+  try {
+    dirs = readdirSync(root);
+  } catch {
+    return found;
+  }
+  for (const dir of dirs) {
+    try {
+      const raw = JSON.parse(readFileSync(join(root, dir, "conversation.json"), "utf8")) as {
+        id?: string;
+        agent_id?: string;
+        summary?: string | null;
+        updated_at?: string | null;
+        last_message_at?: string | null;
+        archived?: boolean;
+      };
+      if (!raw.agent_id) continue;
+      const updatedAt =
+        timestamp(raw.last_message_at) || timestamp(raw.updated_at) || 0;
+      if (!updatedAt) continue;
+      found.push({
+        rawId: raw.id || "default",
+        agentId: raw.agent_id,
+        updatedAt,
+        title: (raw.summary || "").trim(),
+        model: null,
+        archived: Boolean(raw.archived),
+      });
+    } catch {
+      // skip unreadable conversations
+    }
+  }
+  return found;
+}
+
+function firstUserTitle(conversationId: string): string {
+  try {
+    const source = conversationId.startsWith("default:agent-")
+      ? conversationId
+      : `conversation:${conversationId}`;
+    const key = Buffer.from(source, "utf8").toString("base64").replace(/=+$/, "");
+    const file = join(localBackendRoot(), "conversations", key, "messages.jsonl");
+    const lines = readFileSync(file, "utf8").split(/\r?\n/).slice(0, 24);
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const row = JSON.parse(line) as { message?: { role?: string; content?: unknown } };
+      if (row.message?.role !== "user") continue;
+      const content = row.message.content;
+      let text = "";
+      if (typeof content === "string") text = content;
+      else if (Array.isArray(content)) {
+        text = content
+          .map((part) =>
+            part && typeof part === "object" && (part as { type?: string }).type === "text"
+              ? String((part as { text?: string }).text ?? "")
+              : "",
+          )
+          .join(" ");
+      }
+      const clean = text.replace(/\s+/g, " ").trim();
+      if (clean && !clean.startsWith("<")) return clean.slice(0, 60);
+    }
+  } catch {
+    // fall back to a generic title
+  }
+  return "";
+}
+
+function isLocalSubagentAgent(agentId: string): boolean {
+  return readLocalAgentRecords().some(
+    (record) => record.id === agentId && record.tags.includes("role:subagent"),
+  );
+}
+
+function listLocalSubagentConversations(agentId: string): ConversationSummary[] {
+  const agent = readLocalAgentRecords().find((record) => record.id === agentId);
+  return readLocalSubagentConversations()
+    .filter((conversation) => conversation.agentId === agentId)
+    .map((conversation) => {
+      const id = conversation.rawId === "default" ? `default:${agentId}` : conversation.rawId;
+      return {
+        id,
+        agentId,
+        title: conversation.title || firstUserTitle(id) || `${agent?.name ?? "Sub-agent"} task`,
+        updatedAt: conversation.updatedAt,
+        model: agent?.model ?? null,
+        cwd: null,
+        archived: conversation.archived,
+      };
+    })
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function listSubagents(parentAgentId: string): AgentSummary[] {
+  if (!parentAgentId) return [];
+  const conversations = readLocalSubagentConversations();
+  const latestByAgent = new Map<string, LocalSubagentConversation>();
+  for (const conversation of conversations) {
+    const existing = latestByAgent.get(conversation.agentId);
+    if (!existing || conversation.updatedAt > existing.updatedAt) {
+      latestByAgent.set(conversation.agentId, conversation);
+    }
+  }
+  return readLocalAgentRecords()
+    .filter(
+      (record) =>
+        record.tags.includes("role:subagent") && record.tags.includes(`parent:${parentAgentId}`),
+    )
+    .map((record) => {
+      const conversation = latestByAgent.get(record.id);
+      const updatedAt = conversation?.updatedAt ?? 0;
+      const typeTag = record.tags.find((tag) => tag.startsWith("type:"));
+      const ageMs = updatedAt > 0 ? Date.now() - updatedAt : Number.POSITIVE_INFINITY;
+      return {
+        id: record.id,
+        name: record.name,
+        description: record.description,
+        model: record.model,
+        subagent: true,
+        subagentType: typeTag ? typeTag.slice("type:".length) : null,
+        parentAgentId,
+        subagentStatus: ageMs < 90_000 ? "running" : "idle",
+        subagentUpdatedAt: updatedAt,
+      } satisfies AgentSummary;
+    })
+    .sort(
+      (a, b) =>
+        (a.subagentStatus === "running" ? 0 : 1) - (b.subagentStatus === "running" ? 0 : 1) ||
+        (b.subagentUpdatedAt ?? 0) - (a.subagentUpdatedAt ?? 0),
+    );
+}
+
 function toAgentSummary(agent: LettaAgent): AgentSummary {
   return {
     id: agent.id,
@@ -762,6 +950,7 @@ function messageText(message: unknown): string {
 }
 
 export async function listConversations(agentId: string): Promise<ConversationSummary[]> {
+  if (isLocalSubagentAgent(agentId)) return listLocalSubagentConversations(agentId);
   const sdk = await ensureClient();
   const list = await sdk.conversations.list({ agentId, limit: 100 });
   const summaries = list
