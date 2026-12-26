@@ -49,9 +49,20 @@ function strataReasoningArgs(): string[] {
   const level = getSettings().reasoningLevel || "";
   if (!level) return [];
   if (level === "none") return ["--thinking", "off", "--effort", "off"];
-  if (level === "minimal" || level === "low") return ["--thinking", "on", "--effort", "low"];
+  // Strata's --effort low is only a prompt hint ("keep thinking brief"); without
+  // a hard reasoning budget Qwen4 can still think for 15k+ tokens. Match
+  // Strata's own low variant with reasoning-budget-tokens=2048 (minimal 1024).
+  if (level === "minimal") {
+    return ["--thinking", "on", "--effort", "low", "--set", "reasoning-budget-tokens=1024"];
+  }
+  if (level === "low") {
+    return ["--thinking", "on", "--effort", "low", "--set", "reasoning-budget-tokens=2048"];
+  }
+  if (level === "medium") {
+    return ["--thinking", "on", "--effort", "high", "--set", "reasoning-budget-tokens=8192"];
+  }
   if (level === "xhigh") return ["--thinking", "on", "--effort", "xhigh"];
-  // medium/high map to Strata's "high"; there is no medium tier.
+  // high maps to Strata's "high"; there is no medium tier; no hard cap on high/xhigh.
   return ["--thinking", "on", "--effort", "high"];
 }
 
