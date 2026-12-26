@@ -44,7 +44,7 @@ const FIT_LABEL: Record<CookbookRow["fit"], string> = {
   marginal: "MARGINAL",
   too_tight: "TIGHT",
   no_fit: "NO FIT",
-  unknown: "?",
+  unknown: "-",
 };
 
 const FIT_RANK: Record<CookbookRow["fit"], number> = {
@@ -63,7 +63,7 @@ const HUB_LABEL: Record<HubModelRepo["verdict"], string> = {
   too_big: "FIT: SSD",
   unknown: "checking fit",
 };
-const PLAN_LABEL: Record<string, string> = { gpu: "GPU only", ram: "GPU + RAM", ssd: "SSD/mmap (slow)", unknown: "?" };
+const PLAN_LABEL: Record<string, string> = { gpu: "GPU only", ram: "GPU + RAM", ssd: "SSD/mmap (slow)", unknown: "-" };
 const PLAN_CLASS: Record<string, string> = {
   gpu: "text-success",
   ram: "text-accent",
@@ -77,10 +77,10 @@ function PlanCell({ sizeGb, vramGb, ramGb }: { sizeGb: number; vramGb: number; r
       <span className={PLAN_CLASS[plan.plan]}>{PLAN_LABEL[plan.plan]}</span>
       <span className="font-mono text-[9px] text-muted">
         {plan.plan === "gpu"
-          ? `GPU ${plan.gpuNeedGb.toFixed(1)} ? RAM 0 ? SSD 0 GB`
+          ? `GPU ${plan.gpuNeedGb.toFixed(1)} GB | RAM 0 GB | SSD 0 GB`
           : plan.plan === "ram"
-            ? `GPU ${plan.gpuNeedGb.toFixed(1)} ? RAM ${plan.ramNeedGb.toFixed(1)} ? SSD 0 GB`
-            : `GPU ${plan.gpuNeedGb.toFixed(1)} ? RAM ${plan.ramNeedGb.toFixed(1)} ? SSD ${plan.ssdNeedGb.toFixed(1)} GB`}
+            ? `GPU ${plan.gpuNeedGb.toFixed(1)} GB | RAM ${plan.ramNeedGb.toFixed(1)} GB | SSD 0 GB`
+            : `GPU ${plan.gpuNeedGb.toFixed(1)} GB | RAM ${plan.ramNeedGb.toFixed(1)} GB | SSD ${plan.ssdNeedGb.toFixed(1)} GB`}
       </span>
     </span>
   );
@@ -1533,20 +1533,20 @@ export function ModelPicker({
                             {(row.usage ?? 0) > 0 ? `${row.usage}x` : "-"}
                           </td>
                           <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
-                            {row.paramsB ? `${row.paramsB}B` : "?"}
+                            {row.paramsB ? `${row.paramsB}B` : "-"}
                           </td>
-                          <td className="py-1.5 pr-3 font-mono text-[10px] text-muted">{row.quant ?? "?"}</td>
+                          <td className="py-1.5 pr-3 font-mono text-[10px] text-muted">{row.quant ?? "-"}</td>
                           <td className={statClass(betterVram)} title={hovered && actualVram === null ? "No measured VRAM yet" : undefined}>
-                            {showVram !== null && showVram !== undefined ? Number(showVram).toFixed(1) : "?"}
+                            {showVram !== null && showVram !== undefined ? Number(showVram).toFixed(1) : "-"}
                           </td>
                           <td className={statClass(betterContext)}>
-                            {showContext ? formatContextTokens(showContext) : "?"}
+                            {showContext ? formatContextTokens(showContext) : "-"}
                           </td>
                           <td className={statClass(betterTps)} title={hovered && actualTps === null ? "No measured speed yet" : undefined}>
-                            {showTps ? `${showTps} t/s` : "?"}
+                            {showTps ? `${showTps} t/s` : "-"}
                           </td>
                           <td className={statClass(betterScore)}>
-                            {showScore ?? "?"}
+                            {showScore ?? "-"}
                           </td>
                           <td className="py-1.5 text-muted">
                             <PlanCell sizeGb={row.requiredGb} vramGb={report?.vramGb ?? 0} ramGb={report?.ramGb ?? 0} />

@@ -281,8 +281,8 @@ export function NewAgentDialog() {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => setNewAgentOpen(next)}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[110] bg-black/40 backdrop-blur-[2px]" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[110] max-h-[88vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-elevated focus:outline-none">
+        <Dialog.Overlay className="fixed inset-0 z-[140] bg-black/45 backdrop-blur-[2px]" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[145] max-h-[88vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-elevated focus:outline-none">
           <Dialog.Title className="text-base font-semibold text-ink-900">Agent setup</Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-muted">
             Create a new agent, start with Letta&apos;s tour agent, or install an existing agent with its memory.

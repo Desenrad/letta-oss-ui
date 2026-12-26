@@ -493,6 +493,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### ChatGPT/other AI memory migration + subagent reply cards at chat top
 - Tour offers Migrate memory dialog (name/source/paste/file) creating a new agent with chunked reference memory + prepared organization prompt; subagent reply cards moved to top and hide deleted subagents.
 
+### Tour dialog stacking, cookbook question marks, memory migration organization rules
+- NewAgentDialog above tour; removed ? separators/labels in cookbook plan/table; migration prompt + seeded skill enforce deferred memory and Letta initializing-memory workflow.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

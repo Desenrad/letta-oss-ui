@@ -129,7 +129,7 @@ export function MemoryMigrationDialog({
               <p className="rounded-lg border border-border bg-surface-secondary px-3 py-2 text-[11px] leading-relaxed text-muted">
                 ChatGPT: Settings &gt; Personalization &gt; Memory &gt; Manage memories - copy everything there, or
                 paste any profile/notes you want your new agent to start with. Large exports are split into indexed
-                chunks automatically.
+                chunks automatically. No web search is required: the prepared message tells your agent to follow Letta&apos;s memory-organization skill and keep bulk imported facts in deferred memory, not core system files.
               </p>
               {error ? (
                 <p className="whitespace-pre-wrap break-words text-xs text-error" role="alert">
