@@ -445,6 +445,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Open Cookbook fix, smooth celebration fade-out, notes tip pre-position, The Wire card, pulsing Click here to load hint
 - Open Cookbook works while modal closed; celebration fades out smoothly; notes tour box waits for target instead of flashing center; Features card describes The Wire; unloaded model checkmark shows glowing pulsing Click here to load.
 
+### Cookbook searched-model parameter stats fix
+- Fixed params formula that divided by 100 (35B shown as ~0.4B); now reads total params from name (ignoring A3B active counts) with corrected size fallback; verified Qwen4 results show 35B.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -44,6 +44,19 @@ function weightFiles(files: HubModelFile[]): HubModelFile[] {
     .sort(bySizeDesc);
 }
 
+/** Parameter count from the model name when it states one (35B, 30B-A3B, 8x7B),
+ * falling back to the old size heuristic only when the name has no count. */
+function hubParamsB(name: string, sizeGb: number): number | null {
+  const product = /(\d+)x(\d+(?:\.\d+)?)B/i.exec(name);
+  if (product?.[1] && product[2]) {
+    return Math.round(Number(product[1]) * Number(product[2]) * 10) / 10;
+  }
+  const total = /(?:^|[^A-Za-z0-9])(\d+(?:\.\d+)?)B(?![A-Za-z0-9])/i.exec(name);
+  if (total?.[1]) return Math.round(Number(total[1]) * 10) / 10;
+  if (!(sizeGb > 0)) return null;
+  return Math.round((sizeGb / 0.6) * 10) / 10;
+}
+
 export async function searchHub(query: string, limit = 25): Promise<HubSearchReport> {
   const trimmed = query.trim();
   const params = new URLSearchParams({
@@ -108,7 +121,7 @@ export async function searchHub(query: string, limit = 25): Promise<HubSearchRep
           .filter((entry) => entry.path.endsWith(".gguf"))
           .map((entry) => ({ name: entry.path, sizeGb: fileSize(entry) / 1e9 }));
         const best = weightFiles(files)[0] ?? null;
-        const paramsB = best ? Math.round((best.sizeGb / 0.6) / 10) / 10 : null;
+        const paramsB = best ? hubParamsB(row.id, best.sizeGb) : null;
         row.bestFile = best?.name ?? null;
         row.bestSizeGb = best ? Math.round(best.sizeGb * 100) / 100 : 0;
         row.paramsB = paramsB;
@@ -192,7 +205,7 @@ export async function hubRepoDetail(repo: string): Promise<HubModelRepo> {
     id: meta.id ?? repo,
     downloads: meta.downloads ?? 0,
     likes: meta.likes ?? 0,
-    paramsB: best ? Math.round((best.sizeGb / 0.6) / 10) / 10 : null,
+    paramsB: best ? hubParamsB(meta.id ?? repo, best.sizeGb) : null,
     bestFile: best?.name ?? null,
     bestSizeGb: best ? Math.round(best.sizeGb * 100) / 100 : 0,
     verdict: judge(best?.sizeGb ?? 0, vramGb, ramGb),
