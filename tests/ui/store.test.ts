@@ -527,6 +527,7 @@ describe("sending", () => {
       text: withStyle("build it"),
       otid: "otid-1",
       cwd: "/recent",
+      searchMode: "off",
     });
 
     // The turn can start streaming before the request that created it returns.
