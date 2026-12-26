@@ -140,6 +140,7 @@ function createBridge() {
     saveMapSettings: vi.fn(async () => true),
     unloadStrata: vi.fn(async () => ({ ok: true })),
     compactConversation: vi.fn(async () => ({ ok: true })),
+    updateConversationContext: vi.fn(async () => ({ ok: true })),
     getReflectionSettings: vi.fn(async () => null),
     setReflectionSettings: vi.fn(async () => ({ ok: true })),
     researchStart: vi.fn(() => ({ path: "", notepad: "" })),

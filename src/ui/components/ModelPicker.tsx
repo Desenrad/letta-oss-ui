@@ -150,7 +150,7 @@ export function ModelPicker({
   const localEngine = useAppStore((state) => state.settings?.localEngine ?? "llama");
   // One model list: installed models, or hub results once a search finds none.
   // The left search box drives both; the right pane only ever shows details.
-  const [showInstalled, setShowInstalled] = useState(true);
+  const [showInstalled, setShowInstalled] = useState(false);
   const [mostUsed, setMostUsed] = useState(true);
   const [modelSpeeds, setModelSpeeds] = useState(readModelSpeeds);
   const [hoveredRow, setHoveredRow] = useState<string | null>(null);
@@ -279,15 +279,11 @@ export function ModelPicker({
   useEffect(() => {
     const term = query.trim();
     const timer = setTimeout(() => {
-      if (!term) {
-        setShowInstalled(true);
-        return;
-      }
-      setShowInstalled(false);
+      if (showInstalled) return;
       void searchHub(term);
     }, 350);
     return () => clearTimeout(timer);
-  }, [query, searchHub]);
+  }, [query, showInstalled, searchHub]);
 
   const HUB_SORT_LABELS: Record<typeof hubSort, string> = {
     trending: "Trending",
@@ -341,6 +337,7 @@ export function ModelPicker({
   // so there is no state write during render.
   const openWindow = () => {
     setOpen(true);
+    if (!hub) void searchHub("");
     if (!report) void scan();
   };
 
@@ -1008,35 +1005,26 @@ export function ModelPicker({
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter") return;
-                    if (!query.trim()) {
-                      setShowInstalled(false);
-                      void searchHub("");
-                    } else {
-                      void scan();
-                    }
+                    if (showInstalled) void scan();
+                    else void searchHub(query.trim());
                   }}
-                  placeholder="Search models... or leave blank and Browse All"
+                  placeholder="Search Hugging Face GGUF models..."
                   className="field min-w-[220px] flex-1"
                 />
                 <button
                   type="button"
-                  title="Show only models installed on this machine"
-                  onClick={() => setShowInstalled((current) => !current)}
+                  title={showInstalled ? "Show all downloadable Hugging Face models" : "Show only models installed on this machine"}
+                  onClick={() => {
+                    if (showInstalled) {
+                      setShowInstalled(false);
+                      void searchHub(query.trim());
+                    } else {
+                      setShowInstalled(true);
+                    }
+                  }}
                   className={`chip uppercase ${showInstalled ? "bg-accent text-brand-content" : ""}`}
                 >
                   INSTALLED
-                </button>
-                <button
-                  type="button"
-                  title="Browse all GGUF models on Hugging Face without typing a search"
-                  onClick={() => {
-                    setShowInstalled(false);
-                    setHubSortOpen(false);
-                    void searchHub("");
-                  }}
-                  className={`chip uppercase ${!showInstalled ? "bg-accent text-brand-content" : ""}`}
-                >
-                  BROWSE ALL
                 </button>
                 <button
                   type="button"
@@ -1384,8 +1372,8 @@ export function ModelPicker({
                     ) : null}
                     {!hub && !hubBusy ? (
                       <p className="py-4 text-[11px] text-muted">
-                        Type in the search box and press Enter to search Hugging Face, or use
-                        BROWSE ALL to list popular GGUF repos. Only GGUF repos are listed.
+                        Type in the search box to search Hugging Face GGUF models, or use INSTALLED
+                        to switch to models already on this machine.
                       </p>
                     ) : null}
                   </div>

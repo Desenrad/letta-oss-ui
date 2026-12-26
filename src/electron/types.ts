@@ -729,6 +729,8 @@ export type AppRequests = {
   applyReasoningLevel(): Promise<{ ok: boolean; detail?: string; error?: string }>;
   /** Summarize earlier messages and shrink the conversation context. */
   compactConversation(conversationId: string): { ok: boolean; error?: string };
+  /** Update the backend conversation's context window (e.g. Strata 256K). */
+  updateConversationContext(conversationId: string, contextWindowLimit: number): { ok: boolean; error?: string };
   /** Dream/reflection settings: trigger on step count or compaction, merge mode and instructions. */
   getReflectionSettings(
     agentId: string,

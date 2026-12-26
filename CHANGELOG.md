@@ -371,6 +371,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Removed getCookbook searchBrief web fallback (raw page dump) and its UI panel; HF hub search drives uninstalled model lookup.
 - Backend conversation context_window_limit/max_tokens exposed to renderer; context ring + Cookbook header show effective prompt budget (128k window - 32k output reserve) with used/total.
 
+### Cookbook hub default + Strata native 256K context
+- Cookbook opens all HF models (trending), removed Browse All; Installed toggle switches views.
+- Strata launch now requests 256K native context; conversation context limit auto-upgraded to 262144 for existing Strata chats; effective prompt budget 230144 (262144 - 32000 output).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

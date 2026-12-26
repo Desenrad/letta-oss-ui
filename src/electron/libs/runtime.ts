@@ -702,6 +702,21 @@ export async function forkConversation(
   return toConversationSummary(forked);
 }
 
+export async function updateConversationContext(
+  conversationId: string,
+  contextWindowLimit: number,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const sdk = await ensureClient();
+    await sdk.conversations.update(conversationId, { contextWindowLimit });
+    const cached = conversations.get(conversationId);
+    if (cached) conversations.set(conversationId, { ...cached, updatedAt: Date.now() });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: describeError(error) };
+  }
+}
+
 export async function loadHistory(conversationId: string, limit: number): Promise<HistoryResult> {
   // Local conversations keep the complete transcript on disk. The SDK only
   // returns the in-context window after compaction, which made old history

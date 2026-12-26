@@ -1284,13 +1284,29 @@ export const useAppStore = create<AppState>((set, get) => ({
       } catch {
         // optional backfill for older transcripts
       }
+      const strata256k =
+        get().settings?.localEngine === "strata" &&
+        history.contextWindowLimit !== undefined &&
+        history.contextWindowLimit < 262144;
+      if (strata256k) {
+        void api
+          .updateConversationContext(conversationId, 262144)
+          .then((result) => {
+            if (result.ok) {
+              set((state) =>
+                patchChat(state, conversationId, () => ({ contextWindowLimit: 262144 })),
+              );
+            }
+          })
+          .catch(() => undefined);
+      }
       set((state) =>
         patchChat(state, conversationId, (chat) => ({
           rows: mergeHistory(history.rows, chat.rows),
           loaded: true,
           loading: false,
           hasMore: history.hasMore,
-          contextWindowLimit: history.contextWindowLimit,
+          contextWindowLimit: strata256k ? 262144 : history.contextWindowLimit,
           maxTokens: history.maxTokens,
           running: history.running,
           activity: history.running ? (chat.activity ?? history.activity) : null,

@@ -68,6 +68,8 @@ export function launchStrataPreset(): boolean {
     "--no-api-key",
     "--vision",
     "off",
+    "--context",
+    "256k",
     ...strataReasoningArgs(),
     "--no-tui",
   ]);

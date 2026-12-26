@@ -64,6 +64,7 @@ const METHODS = [
   "setReasoningEffort",
   "applyReasoningLevel",
   "compactConversation",
+  "updateConversationContext",
   "getReflectionSettings",
   "setReflectionSettings",
   "saveMapSettings",

@@ -23,6 +23,7 @@ import {
   listAgents,
   listConversations,
   loadHistory,
+  updateConversationContext as updateConversationContextRequest,
   reconnect,
   renameConversation,
   respondApproval,
@@ -218,6 +219,11 @@ const handlers: Handlers = {
   },
   compactConversation: async (conversationId: string): Promise<{ ok: boolean; error?: string }> =>
     compactConversationRequest(conversationId),
+  updateConversationContext: async (
+    conversationId: string,
+    contextWindowLimit: number,
+  ): Promise<{ ok: boolean; error?: string }> =>
+    updateConversationContextRequest(conversationId, contextWindowLimit),
   getReflectionSettings: async (agentId: string, conversationId: string) =>
     getReflectionSettingsRequest(agentId, conversationId),
   setReflectionSettings: async (
