@@ -463,7 +463,7 @@ export function ChatView() {
           <AppearanceBar />
         </div>
         <div className="flex min-w-0 items-center justify-center gap-2">
-        <span className="truncate text-sm font-medium leading-none text-ink-700">
+        <span className="inline-flex h-5 min-w-0 items-center truncate text-sm font-medium leading-none text-ink-700">
           {activeId ? title || "New chat" : "New chat"}
         </span>
         {activeId ? (
@@ -504,7 +504,7 @@ export function ChatView() {
             notes
           </button>
         ) : null}
-        <div className="relative shrink-0">
+        <div className="relative flex h-5 shrink-0 items-center">
           <button
             type="button"
             onClick={() => setShowTasks((open) => !open)}
@@ -583,6 +583,7 @@ export function ChatView() {
             </>
           ) : null}
         </div>
+        <ArtifactsPanel rows={rows} />
         </div>
       </header>
 
@@ -636,12 +637,13 @@ export function ChatView() {
                 return (
                   <div
                     key={group.key}
+                    data-row-key={row.key}
                     onContextMenu={(event) => {
                       event.preventDefault();
                       setInspectMenu({ row, x: event.clientX, y: event.clientY });
                     }}
                   >
-                    <TranscriptRow row={row} running={running} active={false} />
+                    <TranscriptRow row={row} running={running} active={false} agentName={agent?.name || "Dev"} />
                   </div>
                 );
               }
@@ -660,6 +662,7 @@ export function ChatView() {
                     <div
                       key={row.key}
                       data-spline-row="1"
+                      data-row-key={row.key}
                       onContextMenu={(event) => {
                         event.preventDefault();
                         setInspectMenu({ row, x: event.clientX, y: event.clientY });
@@ -668,6 +671,7 @@ export function ChatView() {
                       <TranscriptRow
                         row={row}
                         running={running}
+                        agentName={agent?.name || "Dev"}
                         active={running && row.key === visibleRows[visibleRows.length - 1]?.key}
                       />
                     </div>
@@ -736,7 +740,6 @@ export function ChatView() {
         </div>
       )}
 
-      <ArtifactsPanel rows={rows} />
 
       {turnProgress && !turnProgress.done ? (
         <div className="px-6 pb-1">

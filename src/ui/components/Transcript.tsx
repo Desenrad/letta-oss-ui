@@ -71,7 +71,7 @@ function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
-const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
+const AssistantMessage = ({ row, agentName = "Dev" }: { row: ChatTextRow; agentName?: string }) => {
   const contentRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
   const leaked = parseLeakedCall(row.text);
@@ -85,6 +85,8 @@ const AssistantMessage = ({ row }: { row: ChatTextRow }) => {
   const stamp = formatStamp(row.at);
   return (
     <div className="spline-row spline-row--say relative w-full max-w-[74%]">
+      <img className="spline-agent-icon" src="/agent-icon.png" alt="" aria-hidden="true" />
+      <div className="say-agent-head" title={agentName}>{agentName}</div>
       <div className="min-w-0 break-words rounded-2xl border border-border bg-surface-secondary px-4 py-2.5">
         {stamp ? (
           <div className="mb-1 text-left font-mono text-[9px] tracking-wide text-muted-light">{stamp}</div>
@@ -440,16 +442,18 @@ export const TranscriptRow = memo(function TranscriptRow({
   row,
   active,
   running,
+  agentName,
 }: {
   row: ChatRow;
   active: boolean;
   running: boolean;
+  agentName?: string;
 }) {
   switch (row.kind) {
     case "user":
       return <UserMessage row={row} />;
     case "assistant":
-      return <AssistantMessage row={row} />;
+      return <AssistantMessage row={row} agentName={agentName} />;
     case "reasoning":
       return <Reasoning row={row} active={active} />;
     case "tool_call":

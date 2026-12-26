@@ -1,112 +1,136 @@
 import { useMemo, useState } from "react";
 import type { ChatRow } from "../types";
+import { describeToolCallParts, firstSentence } from "../lib/format";
 import { CloseIcon } from "./icons";
 
-type Artifact = {
-  id: string;
-  lang: string;
-  code: string;
+type ToolEntry = {
+  key: string;
+  name: string;
+  detail: string;
+  reason: string;
+  state: "ok" | "error" | "open";
 };
 
-/**
- * The last thing the agent handed over: a fenced code block from its most recent
- * answer. Kept beside the transcript rather than inside it, so a long file does
- * not push the conversation off the screen.
- */
-function latestArtifacts(rows: ChatRow[]): Artifact[] {
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
+/** Tool-call history for this conversation: what the agent ran and why. */
+function collectToolCalls(rows: ChatRow[]): ToolEntry[] {
+  const entries: ToolEntry[] = [];
+  for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];
-    if (!row || row.kind !== "assistant") continue;
-    const found: Artifact[] = [];
-    const fence = /```([\w+#.-]*)\r?\n([\s\S]*?)```/g;
-    let match = fence.exec(row.text);
-    while (match) {
-      found.push({
-        id: `${row.key}:${found.length}`,
-        lang: match[1] || "text",
-        code: match[2] ?? "",
-      });
-      match = fence.exec(row.text);
+    if (!row || row.kind !== "tool_call") continue;
+    let reason = "";
+    for (let back = index - 1; back >= 0; back -= 1) {
+      const previous = rows[back];
+      if (!previous) continue;
+      if (previous.kind === "user") break;
+      if (previous.kind === "reasoning" || previous.kind === "assistant") {
+        const text = (previous.text || "").trim();
+        if (text) {
+          reason = firstSentence(text, 96);
+          if (reason) break;
+        }
+      }
     }
-    if (found.length > 0) return found;
+    const parts = describeToolCallParts(row.toolName, row.toolInput ?? {});
+    const detail = [parts.label, parts.target].filter(Boolean).join(" ");
+    const state = row.result?.isError ? "error" : row.result ? "ok" : "open";
+    entries.push({
+      key: row.key,
+      name: row.toolName,
+      detail,
+      reason: reason || detail || "No reason recorded before this call",
+      state,
+    });
   }
-  return [];
+  return entries.reverse();
 }
 
 export function ArtifactsPanel({ rows }: { rows: ChatRow[] }) {
-  const artifacts = useMemo(() => latestArtifacts(rows), [rows]);
+  const entries = useMemo(() => collectToolCalls(rows), [rows]);
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
-  const [copied, setCopied] = useState(false);
 
-  if (artifacts.length === 0) return null;
-  const current = artifacts[Math.min(active, artifacts.length - 1)];
-  if (!current) return null;
+  const jumpTo = (key: string) => {
+    const target = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.classList.add("rounded-xl", "ring-2", "ring-accent/70");
+    window.setTimeout(() => {
+      target.classList.remove("rounded-xl", "ring-2", "ring-accent/70");
+    }, 1600);
+  };
 
   return (
     <>
       <button
         type="button"
-        onClick={() => {
-          setOpen(!open);
-          setCopied(false);
-        }}
-        className="chip absolute right-4 top-14 z-20 border border-border bg-surface shadow-soft"
+        onClick={() => setOpen((value) => !value)}
+        className={`inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[10px] leading-none ${
+          open
+            ? "border-accent bg-accent text-brand-content"
+            : "border-border bg-surface-secondary text-muted hover:text-ink-800"
+        }`}
         aria-pressed={open}
+        title="Tool calls in this conversation, why the agent made them, and jump to the call"
       >
-        {open ? "Hide artifact" : artifacts.length > 1 ? `Artifacts ${artifacts.length}` : "Artifact"}
+        tools{entries.length > 0 ? ` ${entries.length}` : ""}
       </button>
 
       {open ? (
-        <aside className="absolute bottom-0 right-0 top-12 z-20 flex w-[26rem] max-w-[85%] flex-col border-l border-border bg-surface shadow-elevated">
+        <aside className="fixed bottom-0 right-0 top-12 z-50 flex w-[min(26rem,92vw)] flex-col border-l border-border bg-surface shadow-elevated">
           <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-            <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-700">
-              {current.lang}
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink-800">
+              Tool calls
             </span>
+            <span className="text-[10px] text-muted-light">{entries.length} calls</span>
             <button
               type="button"
-              className="rounded-md px-2 py-1 text-xs text-ink-600 hover:bg-surface-tertiary"
-              onClick={() => {
-                void navigator.clipboard.writeText(current.code).then(() => setCopied(true));
-              }}
-            >
-              {copied ? "Copied" : "Copy"}
-            </button>
-            <button
-              type="button"
-              aria-label="Close artifacts"
+              aria-label="Close tool calls"
               className="rounded-md p-1 text-muted hover:bg-surface-tertiary hover:text-ink-800"
               onClick={() => setOpen(false)}
             >
               <CloseIcon className="h-4 w-4" />
             </button>
           </div>
-
-          {artifacts.length > 1 ? (
-            <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-2 py-1.5">
-              {artifacts.map((artifact, index) => (
-                <button
-                  key={artifact.id}
-                  type="button"
-                  onClick={() => {
-                    setActive(index);
-                    setCopied(false);
-                  }}
-                  className={`shrink-0 rounded-md px-2 py-1 font-mono text-[11px] ${
-                    index === active
-                      ? "bg-surface-tertiary text-ink-900"
-                      : "text-muted hover:bg-surface-tertiary"
-                  }`}
-                >
-                  {artifact.lang}
-                </button>
-              ))}
+          {entries.length === 0 ? (
+            <p className="px-4 py-6 text-xs text-muted">No tool calls in this conversation yet.</p>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+              <ul className="flex flex-col gap-1.5">
+                {entries.map((entry) => (
+                  <li key={entry.key}>
+                    <button
+                      type="button"
+                      onClick={() => jumpTo(entry.key)}
+                      className="flex w-full flex-col gap-0.5 rounded-lg border border-border bg-surface-secondary px-3 py-2 text-left transition-colors hover:border-accent/50 hover:bg-surface-tertiary"
+                      title="Jump to this tool call in the chat"
+                    >
+                      <span className="flex items-center gap-2">
+                        <span
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            entry.state === "error"
+                              ? "bg-error"
+                              : entry.state === "ok"
+                                ? "bg-success"
+                                : "bg-warning"
+                          }`}
+                        />
+                        <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold text-ink-800">
+                          {entry.name}
+                        </span>
+                        {entry.detail ? (
+                          <span className="max-w-[45%] truncate font-mono text-[10px] text-muted">
+                            {entry.detail}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="line-clamp-2 pl-3.5 text-[11px] leading-snug text-muted">
+                        {entry.reason}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
-          ) : null}
-
-          <pre className="min-h-0 flex-1 overflow-auto bg-surface-secondary p-3 font-mono text-[11px] leading-relaxed text-ink-800">
-            {current.code}
-          </pre>
+          )}
         </aside>
       ) : null}
     </>

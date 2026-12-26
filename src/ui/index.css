@@ -809,32 +809,33 @@ input:focus-visible {
   0%, 100% { box-shadow: 0 0 10px rgba(227, 237, 53, 0.4), inset 0 0 4px rgba(227, 237, 53, 0.16); }
   50% { box-shadow: 0 0 18px rgba(227, 237, 53, 0.75), inset 0 0 7px rgba(227, 237, 53, 0.28); }
 }
-.turn-spline .spline-row--say::before {
-  content: var(--agent-name, "DEV");
+.turn-spline .spline-row--say .spline-agent-icon {
   position: absolute;
-  left: calc(var(--spline-x) - var(--spline-pad) - 8px);
-  top: 4px;
-  width: 16px;
-  min-width: 16px;
-  height: auto;
-  max-height: 170px;
-  padding: 4px 1px;
+  left: calc(var(--spline-x) - var(--spline-pad) - 11px);
+  top: 0;
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 50%;
+  border: 1px solid var(--mint-dim, rgba(154, 245, 220, 0.35));
+  background: #090e16;
+  object-fit: contain;
+  z-index: 3;
+}
+.turn-spline .spline-row--say .say-agent-head {
   display: flex;
   align-items: center;
-  justify-content: center;
+  height: 22px;
+  margin-bottom: 3px;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  border-radius: 8px;
-  border: 1px solid var(--mint-dim, rgba(154, 245, 220, 0.35));
-  background: #0a0f18;
   color: var(--mint, #9af5dc);
-  font: 7.5px var(--mono, monospace);
-  letter-spacing: 0.08em;
-  box-shadow: 0 0 7px rgba(154, 245, 220, 0.2);
-  z-index: 3;
+  font: 600 9px var(--mono, monospace);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .turn-spline .spline-row--say {
   margin-left: 0;

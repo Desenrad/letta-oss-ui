@@ -277,6 +277,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Agent icon: light blue loaded, grey unloaded, glow running, 450ms fade transitions. Header is full-width and locked when notes open; title/notes/tasks aligned from one parent; NotesPane fills below header. Spline agent tag is vertical dynamic name pill. Composer blur stops before scrollbar.
 - Removed stray folder-menu one-shot text; Template/Preset menu headers explain difference; search modes Off/Auto/Always with notice.
 
+### Spline robot/name above message, header alignment, tool calls panel, Strata stop retry
+- Assistant spline rows show robot icon on rail and agent name above bubble, aligned; long names ellipsized without shifting layout.
+- Header title/notes/tasks/tools share h-5 items-center alignment; ArtifactsPanel repurposed to Tool calls history with reasons/jump-to-call; button in header (no longer low/right overlay).
+- Strata stop waits up to 120s with a halfway retry.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
