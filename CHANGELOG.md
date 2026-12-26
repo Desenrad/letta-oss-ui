@@ -286,6 +286,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - New Settings > Developer toggle enables Inspect element (Alt+Shift+I): click any UI element to see React components, source file/line links; click opens file in Files pane. Vite dev endpoint maps component names to file/line.
 - Renamed Artifacts to Tool history, moved next to Hardware, bordered pill + hover glow. Agent name above outputs 11px bold, shifted 30px; robot icon aligned. Strata unload shows elapsed progress; stop waits 120s with halfway retry.
 
+### Fix Strata launcher spawn (why unload/start was slow or failed)
+- `runStrataHidden` now uses `spawn(strata.cmd, args, {shell:true})`; hand-built `cmd /s /c` quoting broke the launcher path, so launch/stop silently did nothing. Verified auto-start now comes up on :8091 in ~47s.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

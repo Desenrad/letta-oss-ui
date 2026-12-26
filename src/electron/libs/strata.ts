@@ -26,12 +26,16 @@ export function strataLauncherPath(): string {
   );
 }
 
-/** Spawn the Strata terminal hidden through cmd.exe so no console window flashes. */
+/**
+ * Spawn the Strata terminal hidden without a console window. `shell: true`
+ * lets Node quote the .cmd launcher correctly; hand-building a `/s /c` line
+ * broke the quoted path so launch/stop silently did nothing.
+ */
 export function runStrataHidden(args: string[]): boolean {
   const cmd = strataLauncherPath();
   if (!existsSync(cmd)) return false;
-  const line = [`"${cmd}"`, ...args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg))].join(" ");
-  const child = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", line], {
+  const child = spawn(cmd, args, {
+    shell: true,
     detached: true,
     stdio: "ignore",
     windowsHide: true,
