@@ -459,7 +459,8 @@ export function ChatView() {
       style={{ "--agent-name": JSON.stringify(agent?.name || "Dev") } as CSSProperties}
     >
       <header className="app-drag relative flex h-12 shrink-0 items-center justify-center gap-2 border-b border-border px-6">
-        <div className="absolute right-3 top-0 flex h-12 items-center">
+        <div className="absolute right-3 top-0 flex h-12 items-center gap-2">
+          <ArtifactsPanel rows={rows} />
           <AppearanceBar />
         </div>
         <div className="flex min-w-0 items-center justify-center gap-2">
@@ -583,7 +584,6 @@ export function ChatView() {
             </>
           ) : null}
         </div>
-        <ArtifactsPanel rows={rows} />
         </div>
       </header>
 

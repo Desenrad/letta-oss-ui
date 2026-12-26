@@ -282,6 +282,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Header title/notes/tasks/tools share h-5 items-center alignment; ArtifactsPanel repurposed to Tool calls history with reasons/jump-to-call; button in header (no longer low/right overlay).
 - Strata stop waits up to 120s with a halfway retry.
 
+### Developer mode inspect element, Tool history button by hardware, larger agent name, Strata progress
+- New Settings > Developer toggle enables Inspect element (Alt+Shift+I): click any UI element to see React components, source file/line links; click opens file in Files pane. Vite dev endpoint maps component names to file/line.
+- Renamed Artifacts to Tool history, moved next to Hardware, bordered pill + hover glow. Agent name above outputs 11px bold, shifted 30px; robot icon aligned. Strata unload shows elapsed progress; stop waits 120s with halfway retry.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

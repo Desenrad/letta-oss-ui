@@ -59,6 +59,8 @@ export type AppSettings = {
   reasoningLevel: string;
   /** Stop llama-server and Ollama models when the app quits. On unless turned off. */
   unloadOnQuit: boolean;
+  /** Show in-app developer tools such as Inspect element. */
+  developerMode: boolean;
 };
 
 /**
@@ -299,6 +301,7 @@ export type SettingsUpdate = {
   lastLlamaModel?: string;
   plainAgentId?: string;
   reasoningLevel?: string;
+  developerMode?: boolean;
 };
 
 export type Preset = {

@@ -825,16 +825,17 @@ input:focus-visible {
 .turn-spline .spline-row--say .say-agent-head {
   display: flex;
   align-items: center;
-  height: 22px;
+  height: 24px;
+  margin-left: 30px;
   margin-bottom: 3px;
   min-width: 0;
-  max-width: 100%;
+  max-width: calc(100% - 30px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--mint, #9af5dc);
-  font: 600 9px var(--mono, monospace);
-  letter-spacing: 0.1em;
+  font: 700 11px var(--mono, monospace);
+  letter-spacing: 0.09em;
   text-transform: uppercase;
 }
 .turn-spline .spline-row--say {

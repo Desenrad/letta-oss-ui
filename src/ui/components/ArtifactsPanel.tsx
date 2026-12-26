@@ -63,22 +63,22 @@ export function ArtifactsPanel({ rows }: { rows: ChatRow[] }) {
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className={`inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[10px] leading-none ${
+        className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
           open
-            ? "border-accent bg-accent text-brand-content"
-            : "border-border bg-surface-secondary text-muted hover:text-ink-800"
+            ? "border-accent bg-accent/15 text-accent shadow-[0_0_10px_rgba(154,245,220,0.25)]"
+            : "border-border bg-surface-secondary/90 text-muted shadow-soft hover:border-accent/50 hover:text-ink-800 hover:shadow-[0_0_10px_rgba(154,245,220,0.18)]"
         }`}
         aria-pressed={open}
-        title="Tool calls in this conversation, why the agent made them, and jump to the call"
+        title="Tool history: every tool call in this conversation, why the agent made it, and jump to the call"
       >
-        tools{entries.length > 0 ? ` ${entries.length}` : ""}
+        Tool history{entries.length > 0 ? ` ${entries.length}` : ""}
       </button>
 
       {open ? (
         <aside className="fixed bottom-0 right-0 top-12 z-50 flex w-[min(26rem,92vw)] flex-col border-l border-border bg-surface shadow-elevated">
           <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink-800">
-              Tool calls
+              Tool history
             </span>
             <span className="text-[10px] text-muted-light">{entries.length} calls</span>
             <button

@@ -544,10 +544,15 @@ export function ModelPicker({
               onClick={(event) => {
                 event.stopPropagation();
                 setStrataUnloading(true);
-                const notice = startNotice("Stopping Strata and unloading the model...");
+                const started = Date.now();
+                const notice = startNotice("Stopping Strata and unloading the model...", "Saving conversation cache and closing :8091");
+                const tick = window.setInterval(() => {
+                  notice.update(0, `Stopping Strata... ${Math.round((Date.now() - started) / 1000)}s`);
+                }, 1000);
                 void window.bridge
                   .unloadStrata()
                   .then(async (result) => {
+                    window.clearInterval(tick);
                     notice.finish(
                       result.ok ? "Strata stopped - model unloaded" : "Could not stop Strata",
                       result.ok ? "done" : "error",
@@ -560,6 +565,7 @@ export function ModelPicker({
                     await refreshLoaded();
                   })
                   .catch((error: unknown) => {
+                    window.clearInterval(tick);
                     notice.finish(
                       "Could not stop Strata",
                       "error",

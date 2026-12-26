@@ -1,0 +1,238 @@
+import { useEffect, useMemo, useState } from "react";
+import { useAppStore } from "../store";
+import { CloseIcon } from "./icons";
+
+type SourceEntry = { file: string; line: number };
+type ComponentMap = { root: string; components: Record<string, SourceEntry[]> };
+
+type Selection = {
+  tag: string;
+  id: string;
+  classes: string;
+  text: string;
+  componentNames: string[];
+  sources: Array<{ name: string; file: string; line: number }>;
+};
+
+function componentNamesFor(element: Element): string[] {
+  const key = Object.keys(element).find((name) => name.startsWith("__reactFiber$"));
+  if (!key) return [];
+  let fiber = (element as unknown as Record<string, unknown>)[key] as {
+    type?: unknown;
+    return?: unknown;
+  } | null;
+  const names: string[] = [];
+  for (let depth = 0; fiber && depth < 40; depth += 1) {
+    const type = fiber.type as
+      | { displayName?: string; name?: string; type?: { name?: string }; render?: { name?: string } }
+      | string
+      | undefined;
+    const name =
+      typeof type === "string"
+        ? ""
+        : (type?.displayName || type?.name || type?.type?.name || type?.render?.name || "").trim();
+    if (name && name !== "Provider" && name !== "Consumer" && !name.startsWith("_") && !names.includes(name)) {
+      names.push(name);
+    }
+    fiber = fiber.return as typeof fiber;
+  }
+  return names;
+}
+
+function describe(element: Element): Omit<Selection, "sources"> {
+  const htmlElement = element as HTMLElement;
+  return {
+    tag: element.tagName.toLowerCase(),
+    id: element.id || "",
+    classes: typeof htmlElement.className === "string" ? htmlElement.className : "",
+    text: (htmlElement.innerText || element.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160),
+    componentNames: componentNamesFor(element),
+  };
+}
+
+/** Appears only when Developer mode is enabled in Settings. */
+export function DeveloperInspector() {
+  const enabled = useAppStore((state) => state.settings?.developerMode ?? false);
+  const openDroppedFile = useAppStore((state) => state.openDroppedFile);
+  const [active, setActive] = useState(false);
+  const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [map, setMap] = useState<ComponentMap | null>(null);
+
+  useEffect(() => {
+    if (!enabled) {
+      const timer = window.setTimeout(() => {
+        setActive(false);
+        setRect(null);
+        setSelection(null);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    let live = true;
+    fetch("/__component-sources", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: ComponentMap | null) => {
+        if (live && data) setMap(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+
+  useEffect(() => {
+    if (!enabled || !active) return;
+    const previousCursor = document.documentElement.style.cursor;
+    document.documentElement.style.cursor = "crosshair";
+    const isInspector = (target: EventTarget | null) =>
+      target instanceof Element && Boolean(target.closest("[data-dev-inspector]"));
+    const onMove = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || isInspector(target)) {
+        setRect(null);
+        return;
+      }
+      const box = target.getBoundingClientRect();
+      setRect({ left: box.left, top: box.top, width: box.width, height: box.height });
+    };
+    const onClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || isInspector(target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const info = describe(target);
+      const sources: Selection["sources"] = [];
+      for (const name of info.componentNames) {
+        const entries = map?.components[name] ?? [];
+        for (const entry of entries.slice(0, 2)) sources.push({ name, ...entry });
+        if (sources.length >= 4) break;
+      }
+      setSelection({ ...info, sources });
+      setActive(false);
+      setRect(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setActive(false);
+        setRect(null);
+      }
+    };
+    document.addEventListener("pointermove", onMove, true);
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.documentElement.style.cursor = previousCursor;
+      document.removeEventListener("pointermove", onMove, true);
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [active, enabled, map]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey && event.shiftKey && event.key.toLowerCase() === "i") {
+        event.preventDefault();
+        setActive((value) => !value);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enabled]);
+
+  const summary = useMemo(() => {
+    if (!selection) return "";
+    return [
+      `<${selection.tag}${selection.id ? ` id="${selection.id}"` : ""}${selection.classes ? ` class="${selection.classes}"` : ""}>`,
+      selection.componentNames.length ? `Components: ${selection.componentNames.join(" > ")}` : "",
+      selection.text ? `Text: ${selection.text}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }, [selection]);
+
+  if (!enabled) return null;
+
+  return (
+    <>
+      <div data-dev-inspector className="fixed bottom-3 left-3 z-[180] flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            setActive((value) => !value);
+            setRect(null);
+          }}
+          className={`rounded-full border px-3 py-1.5 text-[11px] font-medium shadow-card transition-colors ${
+            active
+              ? "border-accent bg-accent text-brand-content"
+              : "border-border bg-surface/95 text-ink-800 hover:border-accent/50 hover:text-accent"
+          }`}
+          title="Inspect element (Alt+Shift+I): click any UI element to see its source file and line"
+        >
+          {active ? "Selecting element... (Esc)" : "Inspect"}
+        </button>
+      </div>
+
+      {active && rect ? (
+        <div
+          data-dev-inspector
+          className="pointer-events-none fixed z-[190] rounded-sm border border-accent bg-accent/10"
+          style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
+        >
+          <span className="absolute -top-5 left-0 rounded bg-accent px-1.5 py-0.5 font-mono text-[10px] text-brand-content">
+            {rect.width.toFixed(0)} x {rect.height.toFixed(0)}
+          </span>
+        </div>
+      ) : null}
+
+      {selection ? (
+        <div
+          data-dev-inspector
+          className="fixed bottom-14 left-3 z-[200] w-[min(380px,92vw)] max-h-[60vh] overflow-y-auto rounded-xl border border-border bg-surface p-3 text-xs shadow-elevated"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="font-semibold text-ink-900">Inspected element</span>
+            <button
+              type="button"
+              aria-label="Close inspector"
+              className="rounded p-0.5 text-muted hover:text-ink-900"
+              onClick={() => setSelection(null)}
+            >
+              <CloseIcon className="h-4 w-4" />
+            </button>
+          </div>
+          <pre className="mb-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-secondary p-2 font-mono text-[10px] text-ink-700">
+            {summary}
+          </pre>
+          {selection.sources.length > 0 && map ? (
+            <div className="grid gap-1.5">
+              {selection.sources.map((source, index) => (
+                <button
+                  key={`${source.file}:${source.line}:${index}`}
+                  type="button"
+                  onClick={() => {
+                    const base = map.root.endsWith("/") ? map.root.slice(0, -1) : map.root;
+                    const absolute = `${base}/${source.file}`;
+                    void openDroppedFile(absolute);
+                  }}
+                  className="flex flex-col items-start rounded-lg border border-border bg-surface-secondary px-2.5 py-1.5 text-left transition-colors hover:border-accent/50 hover:bg-surface-tertiary"
+                  title="Open this file in the Files pane"
+                >
+                  <span className="font-mono text-[11px] font-medium text-accent underline underline-offset-2">
+                    {source.file}:{source.line}
+                  </span>
+                  <span className="text-[10px] text-muted">{source.name}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] leading-snug text-muted">
+              No source mapping found (production build, or the element is inside a library component). Component
+              names: {selection.componentNames.length ? selection.componentNames.join(" > ") : "none detected"}.
+            </p>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+}

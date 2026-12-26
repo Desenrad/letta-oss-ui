@@ -62,6 +62,7 @@ type StoredSettings = {
    *  a detached llama-server outliving the window holds the VRAM and keeps
    *  the port after the app is gone, so quitting frees both. */
   unloadOnQuit?: boolean;
+  developerMode?: boolean;
 };
 
 export type ConnectionConfig = {
@@ -159,6 +160,7 @@ export function getSettings(): AppSettings {
     reasoningLevel: stored.reasoningLevel ?? "",
     memoryDisabled: stored.memoryDisabled ?? false,
     unloadOnQuit: stored.unloadOnQuit ?? true,
+    developerMode: stored.developerMode ?? false,
   };
 }
 
@@ -199,6 +201,7 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
   if (update.plainAgentId !== undefined) next.plainAgentId = update.plainAgentId.trim();
   if (update.reasoningLevel !== undefined) next.reasoningLevel = update.reasoningLevel.trim();
   if (update.memoryDisabled !== undefined) next.memoryDisabled = update.memoryDisabled;
+  if (update.developerMode !== undefined) next.developerMode = Boolean(update.developerMode);
   save(next);
 
   if (update.agentId !== undefined) setAgentId(update.agentId);

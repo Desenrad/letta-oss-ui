@@ -13,6 +13,7 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "voice", label: "Voice" },
   { id: "wire", label: "Wire" },
   { id: "usage", label: "Usage" },
+  { id: "developer", label: "Developer" },
 ];
 
 /** Tools worth a saved answer. Anything else still asks. */
@@ -1414,6 +1415,25 @@ export function SettingsDialog() {
               budget={settings.monthlyBudgetUsd ?? 100}
               onBudget={(monthlyBudgetUsd) => void saveSettings({ monthlyBudgetUsd })}
             />
+          )}
+          {open && tab === "developer" && settings && (
+            <div className="grid gap-3">
+              <label className="flex cursor-pointer items-start gap-2 text-sm text-ink-800">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-[var(--color-accent)]"
+                  checked={Boolean(settings.developerMode)}
+                  onChange={(event) => void saveSettings({ developerMode: event.target.checked })}
+                />
+                <span>
+                  <span className="block font-medium">Developer mode</span>
+                  <span className="mt-0.5 block text-xs leading-snug text-muted">
+                    Shows an Inspect button at the bottom-left. Click it, then click any UI element to see its React
+                    component, source file and line. Click a source file to open it in the Files pane.
+                  </span>
+                </span>
+              </label>
+            </div>
           )}
           </div>
         </Dialog.Content>

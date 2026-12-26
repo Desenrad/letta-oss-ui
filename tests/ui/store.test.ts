@@ -39,6 +39,7 @@ const settings: AppSettings = {
   localEngine: "llama",
   reasoningLevel: "",
   unloadOnQuit: false,
+  developerMode: false,
 };
 
 const agents: AgentSummary[] = [
