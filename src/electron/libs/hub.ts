@@ -49,7 +49,7 @@ export async function searchHub(query: string, limit = 25): Promise<HubSearchRep
   const params = new URLSearchParams({ filter: "gguf", limit: String(limit), sort: "downloads", direction: "-1" });
   if (trimmed) params.set("search", trimmed);
   const repos = await hfJson<
-    Array<{ id: string; downloads?: number; likes?: number; createdAt?: string; lastModified?: string }>
+    Array<{ id: string; downloads?: number; likes?: number; tags?: string[]; createdAt?: string; lastModified?: string }>
   >(`/api/models?${params.toString()}`);
 
   const fit = await getFitReport();
@@ -70,6 +70,7 @@ export async function searchHub(query: string, limit = 25): Promise<HubSearchRep
     likes: repo.likes ?? 0,
     createdAt: repo.createdAt,
     lastModified: repo.lastModified,
+    tags: repo.tags ?? [],
     paramsB: null,
     bestFile: null,
     bestSizeGb: 0,
@@ -157,6 +158,9 @@ export async function hubRepoDetail(repo: string): Promise<HubModelRepo> {
       .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, "`$1`")
       .replace(/<\/(div|p|section|details|summary)>/gi, "\n\n")
       .replace(/<[^>]+>/g, "")
+      // HTML blocks are indented in READMEs; after tag stripping those spaces
+      // made Markdown render the content as a code block (leaking raw markup).
+      .replace(/^[ \t]+/gm, "")
       .replace(/\n{3,}/g, "\n\n")
       .trim();
     if (text.length > 14_000) text = `${text.slice(0, 14_000)}\n\n... (description truncated)`;

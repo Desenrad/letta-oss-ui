@@ -375,6 +375,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Cookbook opens all HF models (trending), removed Browse All; Installed toggle switches views.
 - Strata launch now requests 256K native context; conversation context limit auto-upgraded to 262144 for existing Strata chats; effective prompt budget 230144 (262144 - 32000 output).
 
+### Cookbook capability dropdown, empty-filter guidance, README indentation/images, dynamic native context guidance
+- Replaced tool/type chips with Capabilities dropdown; Most Used hidden outside Installed; empty states explain active filters with Clear.
+- Model notes HTML indentation fix stops raw badge code blocks; images capped 140px/280px.
+- Strata context metadata exposed to capabilities; ring + Cookbook header dynamically explain native max vs window and warn above native.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

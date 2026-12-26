@@ -387,11 +387,13 @@ function ContextRing({
   onSetWindow,
   fullWindow,
   reserve,
+  modelMax,
 }: {
   used: number;
   window: number;
   fullWindow?: number | null;
   reserve?: number;
+  modelMax?: number | null;
   /** The largest context that makes sense here: what the GPU can serve. */
   ceiling: number;
   /** What the automatic fit would serve, shown when nothing is pinned. */
@@ -472,6 +474,15 @@ function ContextRing({
           {reserve && fullWindow ? (
             <p className="mt-1 text-[10px] text-muted-light">
               Prompt budget {formatTokens(windowSize)} = {formatTokens(fullWindow)} context ? {formatTokens(reserve)} reserved for output.
+            </p>
+          ) : null}
+          {modelMax ? (
+            <p className={`mt-1 text-[10px] ${fullWindow && fullWindow > modelMax ? "text-warning" : "text-muted-light"}`}>
+              {fullWindow && fullWindow > modelMax
+                ? `Above this model's native max (${formatTokens(modelMax)}): experimental scaling, answers may be less reliable.`
+                : fullWindow && fullWindow < modelMax
+                  ? `This model supports up to ${formatTokens(modelMax)}; raise the context in Cookbook to use more.`
+                  : `Using the model's native context limit (${formatTokens(modelMax)}).`}
             </p>
           ) : null}
           <input
@@ -1145,6 +1156,7 @@ export function Composer({ disabled }: { disabled: boolean }) {
               autoWindow={shownAutoWindow}
               fullWindow={backendWindow}
               reserve={backendOutputReserve}
+              modelMax={windowCeiling}
               onSetWindow={setContextWindow}
             />
           ) : null}

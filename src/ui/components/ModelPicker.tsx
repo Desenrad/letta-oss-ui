@@ -194,6 +194,8 @@ export function ModelPicker({
   const [hub, setHub] = useState<HubSearchReport | null>(null);
   const [hubSort, setHubSort] = useState<"trending" | "likes" | "downloads" | "created" | "updated" | "params" | "params-asc">("trending");
   const [hubSortOpen, setHubSortOpen] = useState(false);
+  const [capOpen, setCapOpen] = useState(false);
+  const [modelNativeCap, setModelNativeCap] = useState<number | null>(null);
   const [hubBusy, setHubBusy] = useState(false);
   const [hubError, setHubError] = useState("");
   // Which hub request is the newest, so a stale response cannot overwrite it.
@@ -285,6 +287,57 @@ export function ModelPicker({
     return () => clearTimeout(timer);
   }, [query, showInstalled, searchHub]);
 
+  useEffect(() => {
+    if (!open || !value) {
+      setModelNativeCap(null);
+      return;
+    }
+    let live = true;
+    window.bridge
+      .getModelCapabilities()
+      .then((caps) => {
+        if (!live) return;
+        const key = value.replace(/^[^/]+\//, "");
+        const info = caps[key];
+        setModelNativeCap(info?.nativeWindow ?? info?.window ?? null);
+      })
+      .catch(() => {
+        if (live) setModelNativeCap(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [open, value]);
+
+  const activeFilters: string[] = [
+    ...(need.tools ? ["Tools"] : []),
+    ...(need.vision ? ["Vision"] : []),
+    ...(need.thinking ? ["Thinking"] : []),
+    ...(strataOnly ? ["Strata-compatible"] : []),
+    ...(device === "gpu" ? ["GPU mode"] : device === "ram" ? ["CPU only"] : []),
+  ];
+  const clearFilters = () => {
+    setNeed({ tools: false, vision: false, thinking: false });
+    setStrataOnly(false);
+    setDevice("all");
+    setCapOpen(false);
+  };
+  const selectedNativeContext =
+    report?.rows.find((row) => {
+      const wanted = (value ?? "").replace(/^ollama\//, "").split(/[\\/]/).pop()?.replace(/\.gguf$/i, "") ?? "";
+      return row.name === wanted && row.nativeContext;
+    })?.nativeContext ??
+    report?.rows.find((row) => row.loaded && row.nativeContext)?.nativeContext ??
+    modelNativeCap;
+  const repoMatchesFilters = (repo: HubModelRepo) => {
+    const haystack = `${repo.id} ${(repo.tags ?? []).join(" ")}`.toLowerCase();
+    if (need.tools && !/tool|function.?call|agent/.test(haystack)) return false;
+    if (need.vision && !/vision|image-text|multimodal|\bvl\b|image/.test(haystack)) return false;
+    if (need.thinking && !/thinking|reasoning/.test(haystack)) return false;
+    if (strataOnly && !/qwen4|qwen-4/.test(repo.id.toLowerCase())) return false;
+    return true;
+  };
+
   const HUB_SORT_LABELS: Record<typeof hubSort, string> = {
     trending: "Trending",
     likes: "Most likes",
@@ -295,7 +348,7 @@ export function ModelPicker({
     "params-asc": "Least parameters",
   };
   const sortedHubRows = useMemo(() => {
-    const list = [...(hub?.rows ?? [])];
+    const list = [...(hub?.rows ?? [])].filter(repoMatchesFilters);
     const stamp = (value: string | undefined) => (value ? Date.parse(value) || 0 : 0);
     switch (hubSort) {
       case "likes": list.sort((a, b) => b.likes - a.likes); break;
@@ -776,6 +829,16 @@ export function ModelPicker({
                 >
                   tok prompt budget{backendWindow ? ` (${Math.round(backendWindow / 1024)}k window${backendReserve ? ` - ${Math.round(backendReserve / 1024)}k output` : ""})` : ", applies on next load"}
                 </span>
+                {selectedNativeContext ? (
+                  <span
+                    className={`text-[10px] ${backendWindow && backendWindow > selectedNativeContext ? "text-warning" : "text-muted-light"}`}
+                    title="Dynamic from this model's architecture metadata. Going above it uses experimental scaling and may reduce answer reliability."
+                  >
+                    {backendWindow && backendWindow > selectedNativeContext
+                      ? `above native ${Math.round(selectedNativeContext / 1024)}k ? experimental, less reliable`
+                      : `native max ${Math.round(selectedNativeContext / 1024)}k`}
+                  </span>
+                ) : null}
               </label>
               <button
                 type="button"
@@ -1026,14 +1089,16 @@ export function ModelPicker({
                 >
                   INSTALLED
                 </button>
-                <button
-                  type="button"
-                  title="Show the models you use most, most-used first"
-                  onClick={() => setMostUsed((current) => !current)}
-                  className={`chip uppercase ${mostUsed ? "bg-accent text-brand-content" : ""}`}
-                >
-                  MOST USED
-                </button>
+                {showInstalled ? (
+                  <button
+                    type="button"
+                    title="Show the models you use most, most-used first"
+                    onClick={() => setMostUsed((current) => !current)}
+                    className={`chip uppercase ${mostUsed ? "bg-accent text-brand-content" : ""}`}
+                  >
+                    MOST USED
+                  </button>
+                ) : null}
                 <div className="flex overflow-hidden rounded-lg border border-border">
                   {(["all", "gpu", "ram"] as const).map((option) => (
                     <button
@@ -1051,27 +1116,63 @@ export function ModelPicker({
                 <button type="button" className="chip" onClick={() => void scan()} disabled={scanning}>
                   {scanning ? "scanning..." : "RESCAN"}
                 </button>
-                {(["tools", "vision", "thinking"] as const).map((capability) => (
+                <div className="relative">
                   <button
-                    key={capability}
                     type="button"
-                    title={`Only show models with ${capability}`}
-                    onClick={() => setNeed((current) => ({ ...current, [capability]: !current[capability] }))}
-                    className={`chip uppercase ${
-                      need[capability] ? "bg-accent text-brand-content" : ""
-                    }`}
+                    title="Filter models by capability"
+                    onClick={() => setCapOpen((value) => !value)}
+                    className={`chip uppercase ${activeFilters.length > 0 ? "bg-accent text-brand-content" : ""}`}
                   >
-                    {capability}
+                    Capabilities{activeFilters.length > 0 ? ` (${activeFilters.length})` : ""}
                   </button>
-                ))}
-                <button
-                  type="button"
-                  title="Inferred Strata compatibility: Qwen4-family models known to have a Strata pack on this machine. No official manifest exists yet."
-                  onClick={() => setStrataOnly((current) => !current)}
-                  className={`chip uppercase ${strataOnly ? "bg-accent text-brand-content" : ""}`}
-                >
-                  STRATA-COMPATIBLE
-                </button>
+                  {capOpen ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Close capability filters"
+                        className="fixed inset-0 z-20 cursor-default"
+                        onClick={() => setCapOpen(false)}
+                      />
+                      <div className="absolute left-0 top-full z-30 mt-1 w-60 rounded-lg border border-border bg-surface p-2 text-[11px] shadow-elevated">
+                        <div className="mb-1 px-1 text-[10px] uppercase tracking-wide text-muted">Tool / model types</div>
+                        {([
+                          ["tools", "Tools (function calling)"],
+                          ["vision", "Vision / multimodal"],
+                          ["thinking", "Thinking / reasoning"],
+                        ] as const).map(([key, label]) => (
+                          <label key={key} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-surface-tertiary">
+                            <input
+                              type="checkbox"
+                              className="accent-[var(--color-accent)]"
+                              checked={need[key]}
+                              onChange={() => setNeed((current) => ({ ...current, [key]: !current[key] }))}
+                            />
+                            <span className="text-ink-800">{label}</span>
+                          </label>
+                        ))}
+                        <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-surface-tertiary">
+                          <input
+                            type="checkbox"
+                            className="accent-[var(--color-accent)]"
+                            checked={strataOnly}
+                            onChange={() => setStrataOnly((current) => !current)}
+                          />
+                          <span className="text-ink-800">Strata-compatible (Qwen4)</span>
+                        </label>
+                        <div className="mt-1 flex items-center justify-between border-t border-border px-1 pt-2">
+                          <span className="text-[10px] text-muted-light">Applies to installed + Hugging Face results</span>
+                          <button
+                            type="button"
+                            className="text-[10px] text-accent hover:underline"
+                            onClick={clearFilters}
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
               </div>
 
               <div className="mt-2 flex items-center gap-2">
@@ -1293,7 +1394,21 @@ export function ModelPicker({
                     {rows.length === 0 ? (
                       <tr>
                         <td colSpan={10} className="py-6 text-center text-muted">
-                          {report ? "No model matches this filter." : "Scanning..."}
+                          {report ? (
+                            activeFilters.length > 0 ? (
+                              <span>
+                                No installed models match the active filters:{" "}
+                                <span className="text-ink-700">{activeFilters.join(", ")}</span>.{" "}
+                                <button type="button" className="text-accent underline" onClick={clearFilters}>
+                                  Clear filters
+                                </button>
+                              </span>
+                            ) : (
+                              "No installed model matches this search."
+                            )
+                          ) : (
+                            "Scanning..."
+                          )}
                         </td>
                       </tr>
                     ) : null}
@@ -1367,8 +1482,20 @@ export function ModelPicker({
                         <HubBadge repo={repo} />
                       </button>
                     ))}
-                    {hub && hub.rows.length === 0 && !hubBusy ? (
-                      <p className="py-4 text-[11px] text-muted">Nothing matched that search.</p>
+                    {hub && sortedHubRows.length === 0 && !hubBusy ? (
+                      <p className="py-4 text-[11px] text-muted">
+                        {hub.rows.length > 0 && activeFilters.length > 0 ? (
+                          <span>
+                            No Hugging Face models match the active filters:{" "}
+                            <span className="text-ink-700">{activeFilters.join(", ")}</span>.{" "}
+                            <button type="button" className="text-accent underline" onClick={clearFilters}>
+                              Clear filters
+                            </button>
+                          </span>
+                        ) : (
+                          "Nothing matched that search."
+                        )}
+                      </p>
                     ) : null}
                     {!hub && !hubBusy ? (
                       <p className="py-4 text-[11px] text-muted">

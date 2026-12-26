@@ -1251,7 +1251,34 @@ export async function getModelCapabilities(): Promise<Record<string, ModelInfo>>
       }
     }),
   );
-  return Object.fromEntries(entries);
+  const map = Object.fromEntries(entries);
+  // Strata serves its own OpenAI-compatible endpoint with context metadata.
+  try {
+    const response = await fetch("http://127.0.0.1:8091/v1/models", { signal: AbortSignal.timeout(2500) });
+    if (response.ok) {
+      const body = (await response.json()) as {
+        data?: Array<{ id?: string; context_length?: number; max_model_len?: number; max_context_length?: number }>;
+      };
+      for (const entry of body.data ?? []) {
+        if (!entry.id) continue;
+        const context = Number(entry.max_model_len ?? entry.context_length ?? entry.max_context_length);
+        if (!Number.isFinite(context) || context <= 0) continue;
+        map[entry.id] = {
+          capabilities: [],
+          window: context,
+          nativeWindow: context,
+          parent: null,
+          params: null,
+          quant: null,
+          layers: null,
+          experts: null,
+        };
+      }
+    }
+  } catch {
+    // Strata not running; other models still report.
+  }
+  return map;
 }
 
 /**
