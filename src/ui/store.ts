@@ -226,6 +226,7 @@ type AppState = {
   }) => Promise<{ agent: AgentSummary; importedFiles: number; totalFiles: number; warnings: string[] }>;
   updateAgent: (update: AgentUpdate) => Promise<AgentSummary>;
   deleteAgent: () => Promise<void>;
+  deleteSubagent: (agentId: string) => Promise<void>;
   openChat: (conversationId: string | null) => void;
   /** The attached local file shown in the in-app viewer, if any. */
   fileViewer: { path: string; name: string; kind: string } | null;
@@ -1255,6 +1256,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ agentSettingsOpen: false });
     // Picks another agent, or shows the "create your first agent" screen.
     await get().refreshAgents();
+  },
+
+  deleteSubagent: async (agentId) => {
+    const target = get().subagents.find((agent) => agent.id === agentId);
+    const parentId = target?.parentAgentId ?? get().settings?.agentId ?? null;
+    await api.deleteSubagent(agentId);
+    set((state) => ({
+      subagents: state.subagents.filter((agent) => agent.id !== agentId),
+    }));
+    if (get().agentId === agentId) {
+      set({ agentId: parentId, conversations: [], activeId: null, view: "chat", memory: null });
+      if (parentId) await get().selectAgent(parentId, { persist: false });
+    }
+    if (parentId) void get().refreshSubagents(parentId);
   },
 
   togglePin: (conversationId) => {

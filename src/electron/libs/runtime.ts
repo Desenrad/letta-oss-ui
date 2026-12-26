@@ -8,7 +8,7 @@
  * reconnect after "App-server socket closed").
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -669,6 +669,41 @@ function listLocalSubagentConversations(agentId: string): ConversationSummary[] 
       };
     })
     .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export async function deleteSubagent(agentId: string): Promise<void> {
+  const record = readLocalAgentRecords().find((item) => item.id === agentId);
+  if (!record || !record.tags.includes("role:subagent")) {
+    throw new Error("That agent is not a removable sub-agent.");
+  }
+  try {
+    const sdk = await ensureClient();
+    await sdk.agents.delete(agentId);
+  } catch {
+    // Local hidden agents may not exist in the SDK index; clean the files below.
+  }
+  const root = localBackendRoot();
+  try {
+    unlinkSync(join(root, "agents", `${agentId}.json`));
+  } catch {
+    // already gone
+  }
+  const conversationsRoot = join(root, "conversations");
+  try {
+    for (const dir of readdirSync(conversationsRoot)) {
+      const dirPath = join(conversationsRoot, dir);
+      try {
+        const raw = JSON.parse(readFileSync(join(dirPath, "conversation.json"), "utf8")) as {
+          agent_id?: string;
+        };
+        if (raw.agent_id === agentId) rmSync(dirPath, { recursive: true, force: true });
+      } catch {
+        // skip unreadable entries
+      }
+    }
+  } catch {
+    // no local conversations
+  }
 }
 
 export function listSubagents(parentAgentId: string): AgentSummary[] {

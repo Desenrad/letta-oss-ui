@@ -487,6 +487,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Sub-agent transcripts: nerd stats + live background wake sync
 - Ended subagent chats show duration/token stats; idle chat polling displays harness wake-up replies from background task notifications without sending a new message.
 
+### Sub-agent reply cards in parent chat + manual delete
+- Parent chat shows clickable "Sub-agent replied" cards; clicking opens the sub-agent transcript; view-only banner can delete idle sub-agents with confirm.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -251,6 +251,44 @@ function recoverGroupStats(agents: ChatRow[]): { tokens: number; seconds: number
   return { tokens: Math.ceil(chars / 4), seconds };
 }
 
+type SubagentReplyNotice = {
+  key: string;
+  taskId: string;
+  status: string;
+  summary: string;
+  agentId: string | null;
+};
+
+/** Task subagent completion notices arrive as hidden user rows; turn each into
+ * a clickable reply card instead of swallowing them. */
+function parseSubagentReplies(rows: ChatRow[]): SubagentReplyNotice[] {
+  const taskAgents = new Map<string, string>();
+  for (const row of rows) {
+    if (row.kind !== "tool_call") continue;
+    const content = row.result?.content ?? "";
+    if (!content.includes("Task running in background")) continue;
+    const re = /Task running in background with task ID:\s*(task_\d+)[\s\S]*?Agent ID:\s*(agent-[\w-]+)/g;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(content))) {
+      if (match[1] && match[2]) taskAgents.set(match[1], match[2]);
+    }
+  }
+  const notices: SubagentReplyNotice[] = [];
+  for (const row of rows) {
+    if (row.kind !== "user") continue;
+    const text = row.text;
+    if (!/^\s*<task-notification>/i.test(text)) continue;
+    const taskId = /<task-id>\s*([^<]+?)\s*<\/task-id>/i.exec(text)?.[1]?.trim() ?? "";
+    const status = /<status>\s*([^<]+?)\s*<\/status>/i.exec(text)?.[1]?.trim() ?? "completed";
+    const summary =
+      /<summary>\s*([\s\S]*?)\s*<\/summary>/i.exec(text)?.[1]?.replace(/\s+/g, " ").trim() ??
+      "Sub-agent task completed";
+    const agentId = /(?:^|\s)agent_id=([\w-]+)/i.exec(text)?.[1] ?? taskAgents.get(taskId) ?? null;
+    notices.push({ key: `${row.key}:${taskId}`, taskId, status, summary, agentId });
+  }
+  return notices;
+}
+
 export function ChatView() {
   const activeId = useAppStore((state) => state.activeId);
   const [chatDisplay, setChatDisplay] = useState(() => {
@@ -543,6 +581,16 @@ export function ChatView() {
     return candidates.some((row) => row.kind !== "user" && row.kind !== "compaction");
   }, [chat.rows]);
   const warmupHint = running && !turnHasOutput && elapsed >= 10;
+  const subagentReplies = useMemo(
+    () => (isSubagent ? [] : parseSubagentReplies(chat.rows).slice(-3)),
+    [chat.rows, isSubagent],
+  );
+  const openSubagentReply = async (agentId: string | null) => {
+    if (!agentId) return;
+    const parentId = isSubagent ? (agent?.parentAgentId ?? null) : (agent?.id ?? null);
+    if (parentId) await refreshSubagents(parentId);
+    await selectAgent(agentId, { persist: false });
+  };
 
   // Background Task subagents wake the harness conversation on their own; poll
   // an idle local transcript so their result (and any assistant follow-up)
@@ -592,6 +640,13 @@ export function ChatView() {
     Boolean(model && /^llama[.-]cpp\//i.test(model)) &&
     Boolean(llamaCppConnection) &&
     llamaCppConnection!.connections.length === 0;
+  const selectAgent = useAppStore((state) => state.selectAgent);
+  const refreshSubagents = useAppStore((state) => state.refreshSubagents);
+  const deleteSubagent = useAppStore((state) => state.deleteSubagent);
+  const [confirmDeleteSubagent, setConfirmDeleteSubagent] = useState(false);
+  useEffect(() => {
+    setConfirmDeleteSubagent(false);
+  }, [activeId, isSubagent]);
   const openSettings = useAppStore((state) => state.openSettings);
   const saveSettings = useAppStore((state) => state.saveSettings);
   const setNotice = useAppStore((state) => state.setNotice);
@@ -998,10 +1053,79 @@ export function ChatView() {
           ) : null}
           {isSubagent ? (
             <div className="pointer-events-auto mx-auto mb-2 w-full max-w-[1400px] px-6">
-              <div className="rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-ink-800">
-                <strong>Sub-agent transcript (view only).</strong> Sub-agents share the currently loaded model; only
-                one local model runs at a time, so background sub-agents queue behind the main chat.
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-ink-800">
+                <span className="min-w-0 flex-1">
+                  <strong>Sub-agent transcript (view only).</strong> Sub-agents share the currently loaded model; only
+                  one local model runs at a time, so background sub-agents queue behind the main chat.
+                </span>
+                {agent?.id ? (
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {confirmDeleteSubagent ? (
+                      <>
+                        <button
+                          type="button"
+                          className="rounded-md border border-error/60 bg-error/15 px-2 py-0.5 text-[11px] font-medium text-error hover:bg-error/25"
+                          onClick={() => {
+                            void deleteSubagent(agent.id).finally(() => setConfirmDeleteSubagent(false));
+                          }}
+                        >
+                          Confirm delete
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded-md border border-border px-2 py-0.5 text-[11px] text-muted hover:text-ink-800"
+                          onClick={() => setConfirmDeleteSubagent(false)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={agent.subagentStatus === "running"}
+                        title={
+                          agent.subagentStatus === "running"
+                            ? "Stop the sub-agent before deleting it"
+                            : "Delete this sub-agent and its transcript"
+                        }
+                        className="rounded-md border border-error/40 px-2 py-0.5 text-[11px] font-medium text-error hover:bg-error/10 disabled:cursor-not-allowed disabled:opacity-40"
+                        onClick={() => setConfirmDeleteSubagent(true)}
+                      >
+                        Delete sub-agent
+                      </button>
+                    )}
+                  </span>
+                ) : null}
               </div>
+            </div>
+          ) : null}
+          {!isSubagent && subagentReplies.length > 0 ? (
+            <div className="pointer-events-auto mx-auto mb-2 flex w-full max-w-[1400px] flex-col gap-1 px-6">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Sub-agent replies</div>
+              {subagentReplies.map((reply) => {
+                const ok = /completed|success|done/i.test(reply.status);
+                return (
+                  <button
+                    key={reply.key}
+                    type="button"
+                    disabled={!reply.agentId}
+                    onClick={() => void openSubagentReply(reply.agentId)}
+                    title={reply.agentId ? "Open this sub-agent's chat" : "Sub-agent no longer exists"}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-secondary/95 px-3 py-2 text-left text-xs text-ink-800 transition-colors hover:border-accent/50 hover:bg-surface-tertiary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-success" : "bg-error"}`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        <strong>Sub-agent replied:</strong> {reply.summary}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[11px] font-medium text-accent">Open sub-agent chat</span>
+                  </button>
+                );
+              })}
             </div>
           ) : null}
           {approval && (
