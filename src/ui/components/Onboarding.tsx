@@ -47,14 +47,14 @@ const STEPS: TourStep[] = [
     id: "engines",
     target: '[data-tour="model-picker"]',
     title: "Two local engines: llama.cpp vs Strata",
-    body: "Both run local models on the same 16 GB GPU, so only one can run at a time. llama.cpp (:8099) is the general GGUF engine: works with many model families and keeps prompt-cache reuse + a disk cache. Strata (:8091) is tuned specifically for Qwen4: a prepared Qwen4 pack with resident/paged experts, parked conversation KV snapshots and MTP drafts, so it boots/restarts and resumes long chats much faster. Switching engines stops the other first.",
+    body: "Both run local models on the same 16 GB GPU, so only one can run at a time. llama.cpp (:8099) is the general GGUF engine: broad model compatibility, prompt-cache reuse and a disk cache. Strata (:8091) is tuned for Qwen4: a prepared Qwen4 pack with resident/paged experts, parked conversation KV snapshots and MTP drafts, so it boots/resumes long chats much faster. Switching engines stops the other first.",
     more: "When to pick which:\n- Strata: best for Qwen4 long-context chats. Faster boot/restart and resume because its conversation cache parks KV snapshots instead of re-prefilling; 128K preset, int8 KV, effort flags off/low/high/xhigh.\n- llama.cpp: best for other GGUF model families. Broad compatibility, --cache-reuse + --cache-disk so prompt prefixes survive restarts; a cold load of a big/high-context model can still take minutes.\n- You cannot run both at once on the 16 GB card; the Engine toggle stops one before starting the other. The footer chip shows STRATA or the served model.\n- Thinking level is an engine start flag; choosing a local thinking level now reloads the active model automatically.",
   },
   {
     id: "cookbook",
     target: '[role="dialog"][aria-label="Model cookbook"]',
     title: "Cookbook: choose or load a model",
-    body: "The Cookbook is your local model library. Scan/Download searches installed models first, then Hugging Face; Serve shows local servers; Dependencies checks runtimes; Settings holds context/dependencies. Pick a model row to select it; the status dot loads/unloads it (Strata starts its engine). Models are not bundled - download one here if the list is empty.",
+    body: "The Cookbook is your model library. Download searches all downloadable Hugging Face GGUF models (or switch to INSTALLED for models already on this PC); Serve shows local servers; Dependencies checks runtimes. Click a model to use it - loaded models show an X to unload (Strata also stops its engine). The Context field sets the prompt budget for the next load, and native model limits are shown beside it. Models are not bundled - download one here if the list is empty.",
   },
   {
     id: "composer",
@@ -440,7 +440,19 @@ export function Onboarding() {
         style={tipStyle}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-accent">Step {step + 1} of {STEPS.length}</span>
+          <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-accent">
+            Step {step + 1} of {STEPS.length}
+            <span className="ml-2 inline-flex items-center gap-1 align-middle">
+              {STEPS.map((item, index) => (
+                <span
+                  key={item.id}
+                  className={`inline-block h-1.5 rounded-full transition-all ${
+                    index === step ? "w-4 bg-accent" : index < step ? "w-1.5 bg-accent/50" : "w-1.5 bg-border"
+                  }`}
+                />
+              ))}
+            </span>
+          </span>
           <button type="button" className="text-xs text-muted hover:text-ink-800" onClick={() => close("skipped")}>Skip</button>
         </div>
         <h2 className="mt-2 text-base font-semibold text-ink-900">{current.title}</h2>
