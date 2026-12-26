@@ -983,6 +983,7 @@ export function Composer({ disabled }: { disabled: boolean }) {
       onPaste={onComposerPaste}
     >
       <div
+        data-tour="composer-box"
         className="rounded-2xl border border-border shadow-card transition-colors focus-within:border-border-hover"
         style={{
           background: "color-mix(in srgb, var(--color-surface) 66%, transparent)",

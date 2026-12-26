@@ -418,6 +418,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Search mode defaults to off; runtime removes external web tools and sends a harness preset telling agent to answer from memory and inform the user when web search is off; user can cycle Search to auto/always.
 - Quit prompt now intercepts window close before destruction; Cancel keeps/reopens the window.
 
+### Tour flow polish: no Cookbook flicker, engines highlight + installed toggle, full composer highlight, notes after voice, instant highlight, borderless celebration
+- Step 5 highlights engines panel with INSTALLED on; step 6 switches to web HF catalog (INSTALLED off) while Cookbook stays open; tour tip locked bottom-right of Cookbook dialog.
+- Step 7 highlights full composer box; notes now after voice; highlight updates pre-paint without animation; celebration adds no extra dim over tour.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

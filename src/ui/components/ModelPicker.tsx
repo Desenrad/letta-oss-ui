@@ -177,10 +177,20 @@ export function ModelPicker({
     window.addEventListener("oss-ui-close-model-picker", onCloseRequest);
     const onOpenRequest = () => openWindow();
     window.addEventListener("oss-ui-open-model-picker", onOpenRequest);
+    const onViewRequest = (event: Event) => {
+      const installed = Boolean((event as CustomEvent<{ installed?: boolean }>).detail?.installed);
+      setShowInstalled(installed);
+      if (!installed) {
+        setHubLimit(25);
+        void searchHub("");
+      }
+    };
+    window.addEventListener("oss-ui-cookbook-view", onViewRequest);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("oss-ui-close-model-picker", onCloseRequest);
       window.removeEventListener("oss-ui-open-model-picker", onOpenRequest);
+      window.removeEventListener("oss-ui-cookbook-view", onViewRequest);
     };
   }, [open]);
   useEffect(() => {
@@ -1016,7 +1026,7 @@ export function ModelPicker({
               <div className="flex min-h-0 w-1/2 flex-col border-r border-border">
               <div className="shrink-0 p-4 pb-2">
               <h2 className="text-sm font-semibold text-ink-900">Scan / Download</h2>
-              <div className="mt-3 rounded-lg border border-border bg-surface-secondary px-3 py-2">
+              <div data-tour="cookbook-engines" className="mt-3 rounded-lg border border-border bg-surface-secondary px-3 py-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Engine</span>
                   <button

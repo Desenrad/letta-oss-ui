@@ -4,7 +4,7 @@
  * Completion/skip state is persisted; developer builds currently force-show
  * it for iteration.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAppStore } from "../store";
 
 const SEEN_KEY = "oss-ui.onboarded.v1";
@@ -51,7 +51,7 @@ const STEPS: TourStep[] = [
   },
   {
     id: "engines",
-    target: '[role="dialog"][aria-label="Model cookbook"]',
+    target: '[data-tour="cookbook-engines"]',
     title: "Two local engines: llama.cpp vs Strata",
     body: "Both run local models on the same 16 GB GPU, so only one can run at a time. llama.cpp (:8099) is the general GGUF engine: broad model compatibility, prompt-cache reuse and a disk cache. Strata (:8091) is tuned for Qwen4: a prepared Qwen4 pack with resident/paged experts, parked conversation KV snapshots and MTP drafts, so it boots/resumes long chats much faster. Switching engines stops the other first.",
     more: "When to pick which:\n- Strata: best for Qwen4 long-context chats. Faster boot/restart and resume because its conversation cache parks KV snapshots instead of re-prefilling; 128K preset, int8 KV, effort flags off/low/high/xhigh.\n- llama.cpp: best for other GGUF model families. Broad compatibility, --cache-reuse + --cache-disk so prompt prefixes survive restarts; a cold load of a big/high-context model can still take minutes.\n- You cannot run both at once on the 16 GB card; the Engine toggle stops one before starting the other. The footer chip shows STRATA or the served model.\n- Thinking level is an engine start flag; choosing a local thinking level now reloads the active model automatically.",
@@ -60,11 +60,11 @@ const STEPS: TourStep[] = [
     id: "cookbook",
     target: '[role="dialog"][aria-label="Model cookbook"]',
     title: "Cookbook: choose or load a model",
-    body: "The Cookbook is your model library. Download searches all downloadable Hugging Face GGUF models (or switch to INSTALLED for models already on this PC); Serve shows local servers; Dependencies checks runtimes. Click a model to use it - loaded models show an X to unload (Strata also stops its engine). The Context field sets the prompt budget for the next load, and native model limits are shown beside it. Models are not bundled - download one here if the list is empty.",
+    body: "INSTALLED is switched off, so this is the web-searchable Hugging Face catalog of GGUF models you can download. Type a query, sort, filter by Capabilities, click a result to read its model notes, then download the file you want. Switch INSTALLED back on to see models already on this PC; click an installed model to use it (the X unloads it). Serve and Dependencies check local servers and runtimes.",
   },
   {
     id: "composer",
-    target: '[data-tour="composer"]',
+    target: '[data-tour="composer-box"]',
     title: "Start chatting",
     body: "Type or use the mic. You can also send a message while a turn is running (it queues as a mid-turn steer) and copy answers as formatted rich text.",
   },
@@ -75,17 +75,17 @@ const STEPS: TourStep[] = [
     body: "Pick a preset to add a way of working to one message: Deep Research, Critic, Code Review, Socratic Tutor and more. The instruction rides on that message only and clears after send. Templates, next to it, just insert a starting prompt into the draft.",
   },
   {
-    id: "notes",
-    target: '[data-tour="notes"]',
-    title: "Chat notes: projects and next steps",
-    body: "Notes are this chat's live working pad, sent with every turn. The agent updates them by section (replace_section / append_section) and never wipes the whole notepad; previous versions are backed up in notes-history. Research notepads belong in Memory instead.",
-  },
-  {
     id: "voice",
     target: '[data-tour="voice"]',
     title: "Voice mode",
     body: "Tap the mic to talk. Speech is transcribed and spoken through the local voice service; the same phone portal shows inline audio, live progress, and the voice orb (pictured). Voice speed is adjustable in Settings > Voice.",
     image: VOICE_PHOTO,
+  },
+  {
+    id: "notes",
+    target: '[data-tour="notes"]',
+    title: "Chat notes: projects and next steps",
+    body: "Notes are this chat's live working pad, sent with every turn. The agent updates them by section (replace_section / append_section) and never wipes the whole notepad; previous versions are backed up in notes-history. Research notepads belong in Memory instead.",
   },
   {
     id: "memory",
@@ -148,7 +148,7 @@ const CONFETTI_COLORS = ["#f87171", "#fbbf24", "#34d399", "#60a5fa", "#c084fc", 
 
 function MemoryCelebration({ phase, phrase }: { phase: "congrats" | "phrase"; phrase: string }) {
   return (
-    <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center overflow-hidden bg-black/30" aria-live="polite">
+    <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center overflow-hidden" aria-live="polite">
       {phase === "congrats"
         ? Array.from({ length: 36 }, (_, index) => (
             <span
@@ -252,8 +252,11 @@ export function Onboarding() {
     setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
   }, [open, phase, step]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     measure();
+  }, [measure]);
+
+  useEffect(() => {
     const onResize = () => measure();
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onResize, true);
@@ -278,9 +281,6 @@ export function Onboarding() {
     } else if (id === "cookbook" || id === "engines") {
       if (state.settingsOpen) state.setSettingsOpen(false);
       if (state.view === "memory") state.openChat(state.activeId);
-      window.setTimeout(() => {
-        visibleTarget('[data-tour="model-picker"]')?.querySelector<HTMLElement>("button")?.click();
-      }, 180);
     } else if (id === "memory") {
       state.openMemory();
     } else if (id === "notes") {
@@ -306,9 +306,6 @@ export function Onboarding() {
       if (state.view === "memory") state.openChat(state.activeId);
     }
     return () => {
-      if (id === "cookbook" || id === "engines") {
-        window.dispatchEvent(new Event("oss-ui-close-model-picker"));
-      }
       if (id === "notes") {
         const current = useAppStore.getState();
         if (current.view === "chat" && current.activeId && current.notesOpen[current.activeId]) {
@@ -322,6 +319,30 @@ export function Onboarding() {
       }
     };
   }, [open, phase, step]);
+
+  // Keep Cookbook mounted across Step 5 (engines) -> Step 6 (cookbook) so it
+  // does not fade out/in. Step 5 shows INSTALLED models; Step 6 switches to the
+  // web-searchable download catalog.
+  const stepId = STEPS[step]?.id;
+  const cookbookStep = open && phase === "steps" && (stepId === "engines" || stepId === "cookbook");
+  useEffect(() => {
+    if (!cookbookStep) {
+      return;
+    }
+    const openTimer = window.setTimeout(() => {
+      visibleTarget('[data-tour="model-picker"]')?.querySelector<HTMLElement>("button")?.click();
+    }, 180);
+    const viewTimer = window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent("oss-ui-cookbook-view", { detail: { installed: stepId === "engines" } }),
+      );
+    }, 260);
+    return () => {
+      window.clearTimeout(openTimer);
+      window.clearTimeout(viewTimer);
+      window.dispatchEvent(new Event("oss-ui-close-model-picker"));
+    };
+  }, [cookbookStep, stepId]);
 
   useEffect(() => {
     setShowMore(false);
@@ -511,13 +532,15 @@ export function Onboarding() {
   const imageWidth = 360;
   let tipStyle: React.CSSProperties;
   if (current.id === "engines" || current.id === "cookbook") {
-    // Lock the tour box to the Cookbook dialog's bottom-right corner (both the
-    // engines explanation and the Cookbook step happen inside the open dialog).
-    if (rect) {
+    // Lock the tour box to the Cookbook dialog's bottom-right corner. Step 5
+    // highlights the inner engines panel, so anchor to the dialog explicitly.
+    const dialogNode = visibleTarget('[role="dialog"][aria-label="Model cookbook"]');
+    const dialogRect = dialogNode?.getBoundingClientRect() ?? null;
+    if (dialogRect) {
       tipStyle = {
         width: tipWidth,
-        right: Math.max(12, window.innerWidth - (rect.left + rect.width) + 8),
-        bottom: Math.max(12, window.innerHeight - (rect.top + rect.height) + 8),
+        right: Math.max(12, window.innerWidth - dialogRect.right + 8),
+        bottom: Math.max(12, window.innerHeight - dialogRect.bottom + 8),
       };
     } else {
       tipStyle = { width: tipWidth, right: 16, bottom: SAFE_BOTTOM };
@@ -548,7 +571,7 @@ export function Onboarding() {
       <div className="pointer-events-none absolute inset-0">
         {rect ? (
           <div
-            className="absolute rounded-xl border-2 border-accent shadow-[0_0_0_9999px_rgba(0,0,0,0.62)] transition-all duration-150"
+            className="absolute rounded-xl border-2 border-accent shadow-[0_0_0_9999px_rgba(0,0,0,0.62)]"
             style={{
               top: rect.top - pad,
               left: rect.left - pad,
