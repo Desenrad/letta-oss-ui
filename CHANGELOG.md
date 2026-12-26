@@ -454,6 +454,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Step 3 Next: guard Radix focus/interact outside dismissal during tour
 - SettingsDialog prevents focus/interact outside dismissal while tourActive, so clicking Next cannot close Settings before advancing; verified fresh flow create Tutor + Step 3 Next with real pointer events.
 
+### Celebration fades when leaving Memory; spline animated Click here to load indicator
+- Leaving memory step immediately fades celebration text; load hint has animated spline/dots and never returns after a confirmed successful load.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

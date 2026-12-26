@@ -411,6 +411,15 @@ export function Onboarding() {
     };
   }, [open, phase, step]);
 
+  // Leaving the memory step (Next/Back/Skip) immediately starts fading any
+  // celebration text instead of leaving it frozen on screen.
+  useEffect(() => {
+    if (STEPS[step]?.id === "memory") return;
+    setCelebration((current) => (current ? { ...current, phase: "fade" } : current));
+    const timer = window.setTimeout(() => setCelebration(null), 760);
+    return () => window.clearTimeout(timer);
+  }, [step, phase]);
+
   useEffect(() => {
     if (open && phase === "steps") document.documentElement.dataset.tourActive = "1";
     else delete document.documentElement.dataset.tourActive;
@@ -447,6 +456,7 @@ export function Onboarding() {
     if (state.settingsOpen) state.setSettingsOpen(false);
     if (state.view === "memory") state.openChat(state.activeId);
     delete document.documentElement.dataset.tourActive;
+    setCelebration(null);
     setOpen(false);
   };
 

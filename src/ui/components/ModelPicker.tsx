@@ -94,6 +94,31 @@ const HUB_CLASS: Record<HubModelRepo["verdict"], string> = {
   unknown: "border-border text-muted",
 };
 
+const LOAD_HINT_KEY = "oss-ui.model.loadHintDone";
+
+function LoadHint() {
+  return (
+    <>
+      <span className="load-hint-glow pointer-events-none absolute bottom-[calc(100%+21px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-accent/40 bg-surface px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-accent">
+        Click here to load
+      </span>
+      <svg
+        className="pointer-events-none absolute bottom-[calc(100%+2px)] left-1/2 h-4 w-2 -translate-x-1/2 overflow-visible text-accent"
+        viewBox="0 0 8 16"
+        aria-hidden="true"
+      >
+        <path d="M4 0 C4 5 4 10 4 15" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1" strokeLinecap="round" />
+        <circle r="1.4" fill="currentColor">
+          <animateMotion dur="1.3s" repeatCount="indefinite" path="M4 0 C4 5 4 10 4 15" />
+        </circle>
+        <circle r="1.1" fill="currentColor" opacity="0.7">
+          <animateMotion dur="1.3s" begin="0.55s" repeatCount="indefinite" path="M4 0 C4 5 4 10 4 15" />
+        </circle>
+      </svg>
+    </>
+  );
+}
+
 function HubBadge({ repo }: { repo: HubModelRepo }) {
   return (
     <span
@@ -564,6 +589,21 @@ export function ModelPicker({
   // A model being pulled into memory: loading is not instant (11s warm on this
   // machine), and without this the chip just sat on "cold" while nothing happened.
   const [loadingModel, setLoadingModel] = useState<string | null>(null);
+  const [loadHintDone, setLoadHintDone] = useState(() => {
+    try {
+      return window.localStorage.getItem(LOAD_HINT_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const markLoadHintDone = useCallback(() => {
+    setLoadHintDone(true);
+    try {
+      window.localStorage.setItem(LOAD_HINT_KEY, "1");
+    } catch {
+      // storage unavailable; session flag still hides it
+    }
+  }, []);
 
   /** Pick a model and pull it into memory, so the chip turns from cold to loaded. */
   const choose = (handle: string) => {
@@ -631,6 +671,7 @@ export function ModelPicker({
           if (result.ok && result.handle) {
             void useAppStore.getState().refreshModels(true);
             onChange(result.handle);
+            markLoadHintDone();
             const status = await window.bridge.getStrataStatus();
             setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
             notice.finish("Strata ready", "done", result.model ?? result.handle);
@@ -646,6 +687,7 @@ export function ModelPicker({
           : await window.bridge.loadModel(handle, windowLimit);
         if (result.ok) {
           notice.finish(`${result.model} loaded`, "done");
+          markLoadHintDone();
           onChange(result.model);
         } else {
           notice.finish(`Could not load ${result.model}`, "error", result.detail);
@@ -659,7 +701,7 @@ export function ModelPicker({
         setLoadingModel(null);
       }
     },
-    [loadingModel, onChange, refreshLoaded, startNotice, windowLimit],
+    [loadingModel, markLoadHintDone, onChange, refreshLoaded, startNotice, windowLimit],
   );
 
   return (
@@ -751,9 +793,7 @@ export function ModelPicker({
                 void load(value);
               }}
             >
-              <span className="load-hint-glow pointer-events-none absolute bottom-[calc(100%+5px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-accent/40 bg-surface px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-accent">
-                Click here to load
-              </span>
+              {!loading && !loadHintDone ? <LoadHint /> : null}
               {"\u2713"}
             </button>
           ) : !strataSelected && selectedLoaded ? (
@@ -799,9 +839,7 @@ export function ModelPicker({
                 void load(value);
               }}
             >
-              <span className="load-hint-glow pointer-events-none absolute bottom-[calc(100%+5px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-accent/40 bg-surface px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-accent">
-                Click here to load
-              </span>
+              {!loading && !loadHintDone ? <LoadHint /> : null}
               {"\u2713"}
             </button>
           ) : null}
