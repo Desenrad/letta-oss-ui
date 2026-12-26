@@ -20,14 +20,26 @@ function stepZoom(current: number, direction: number): number {
   return [...ZOOM_STEPS].reverse().find((value) => value < current - 0.001) ?? ZOOM_STEPS[0]!;
 }
 
+function themeLabel(name: Theme): string {
+  return name === "default" ? "Original" : name;
+}
 function readTheme(): Theme {
   const saved = localStorage.getItem(THEME_KEY);
-  return THEMES.includes(saved as Theme) ? (saved as Theme) : "default";
+  return THEMES.includes(saved as Theme) ? (saved as Theme) : "fui";
 }
-
+/** First launch: adapt text size to the display. OS scale is already in CSS px. */
+function defaultZoomForScreen(): number {
+  const width = window.screen?.width || window.innerWidth || 1920;
+  const height = window.screen?.height || window.innerHeight || 1080;
+  const area = width * height;
+  if (width >= 2400 || area >= 3_000_000) return 1.25;
+  if (width >= 1900 || area >= 2_000_000) return 1.15;
+  if (width >= 1500) return 1.05;
+  return 1;
+}
 function readZoom(): number {
   const saved = Number(localStorage.getItem(ZOOM_KEY));
-  return Number.isFinite(saved) && saved >= 0.6 && saved <= 2.4 ? saved : 1;
+  return Number.isFinite(saved) && saved >= 0.6 && saved <= 2.4 ? saved : defaultZoomForScreen();
 }
 
 /**
@@ -129,7 +141,7 @@ export function AppearanceBar() {
         onClick={() => setOpen((value) => !value)}
         title="Choose a theme"
       >
-        {theme}
+        {themeLabel(theme)}
       </button>
       {open ? (
         <div className="absolute right-0 top-7 flex gap-1 rounded-lg border border-border bg-surface p-1 shadow-card">
@@ -145,7 +157,7 @@ export function AppearanceBar() {
                 setOpen(false);
               }}
             >
-              {name}
+              {themeLabel(name)}
             </button>
           ))}
         </div>

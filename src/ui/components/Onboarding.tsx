@@ -35,7 +35,7 @@ const STEPS: TourStep[] = [
     id: "agent",
     target: '[data-tour="agent-menu"]',
     title: "Create or install your agent",
-    body: "OSS-UI needs an agent before you can chat. Click Create agent, give it a name, and optionally pick a model now - you can switch models later. Each agent keeps its own memory, skills and notes on this computer. Already using Letta elsewhere? Create the local agent here, then copy its memory files from your existing agent in the Memory tab.",
+    body: "OSS-UI needs a local agent before you can chat. Use Letta's built-in tour agent (Tutor) for a guided start, create a blank agent, or install an existing agent. From Letta web/Cloud, export an Agent File (.af) from agent settings; local full memory typically lives in %USERPROFILE%/.letta/lc-local-backend/memfs/<agent-id>/memory (or %USERPROFILE%/.letta/agents/<agent-id>/memory). Installing copies the agent config and memory files so it starts with the same working memory.",
   },
   {
     id: "settings",
@@ -111,6 +111,76 @@ const FEATURE_MAP: Array<[string, string]> = [
   ["Harness previews and guardrails", "Preview clone with watermark and isolated state, architecture pre-commit guard, automated tests, Wire mailbox between Dev Cloud and Dev Local."],
 ];
 
+type MemoryStatFile = { path: string; content?: string; size?: number };
+
+const MEMORY_PHRASES: Array<{ when: (s: { files: number; chars: number; folders: number; system: boolean; notes: boolean; skills: boolean }) => boolean; text: string }> = [
+  { when: (s) => s.files >= 200, text: "Huge memory! Your agent is practically a librarian for you." },
+  { when: (s) => s.files >= 100 && s.chars >= 100_000, text: "Wow, your agent has a serious memory archive - it really knows you." },
+  { when: (s) => s.files >= 50, text: "That is a rich memory - your agent has plenty to draw from." },
+  { when: (s) => s.files < 50, text: "Your agent is fairly new - it will only get better from here!" },
+  { when: (s) => s.chars >= 50_000, text: "Deep memory! Your agent has pages of context to lean on." },
+  { when: (s) => s.folders >= 3, text: "A tidy memory - system, notes and references are all in place." },
+  { when: (s) => s.skills, text: "Skills loaded - your agent can pick up procedures and get sharper." },
+  { when: (s) => s.files <= 5, text: "A clean start. Every chat will grow this memory." },
+  { when: (s) => s.files >= 20 && s.folders >= 2, text: "A well-built memory: useful structure and real substance." },
+  { when: (s) => s.chars >= 10_000 && s.files <= 25, text: "Focused memory - real substance without the clutter." },
+  { when: (s) => s.system && s.notes, text: "Core identity plus working notes - that is how a good agent remembers." },
+  { when: () => true, text: "Every memory file makes your agent a little more yours." },
+];
+
+function pickMemoryPhrase(files: MemoryStatFile[]): string {
+  const paths = files.map((file) => file.path);
+  const chars = files.reduce((sum, file) => sum + (file.content?.length ?? file.size ?? 0), 0);
+  const folders = new Set(paths.map((p) => p.split("/")[0] ?? "")).size;
+  const stats = {
+    files: files.length,
+    chars,
+    folders,
+    system: paths.some((p) => p.startsWith("system/")),
+    notes: paths.some((p) => p.startsWith("notes/")),
+    skills: paths.some((p) => p.startsWith("skills/")),
+  };
+  const matching = MEMORY_PHRASES.filter((entry) => entry.when(stats));
+  return matching[Math.floor(Math.random() * matching.length)]?.text ?? MEMORY_PHRASES[MEMORY_PHRASES.length - 1]!.text;
+}
+
+const CONFETTI_COLORS = ["#f87171", "#fbbf24", "#34d399", "#60a5fa", "#c084fc", "#f472b6", "#2dd4bf"];
+
+function MemoryCelebration({ phase, phrase }: { phase: "congrats" | "phrase"; phrase: string }) {
+  return (
+    <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center overflow-hidden" aria-live="polite">
+      {phase === "congrats"
+        ? Array.from({ length: 36 }, (_, index) => (
+            <span
+              key={index}
+              className="memory-confetti-piece"
+              style={{
+                left: `${(index * 37) % 100}%`,
+                backgroundColor: CONFETTI_COLORS[index % CONFETTI_COLORS.length],
+                animationDelay: `${(index % 9) * 0.08}s`,
+                animationDuration: `${1.7 + (index % 5) * 0.18}s`,
+              }}
+            />
+          ))
+        : null}
+      <div
+        className={`rounded-2xl border border-accent/40 bg-surface/95 px-6 py-4 text-center shadow-2xl backdrop-blur transition-opacity duration-700 ${
+          phase === "phrase" ? "celebration-phrase-in" : ""
+        }`}
+      >
+        {phase === "congrats" ? (
+          <>
+            <div className="text-xl font-bold text-ink-900">Congratulations!</div>
+            <div className="mt-1 text-xs text-muted">Your agent is installed and its memory is ready.</div>
+          </>
+        ) : (
+          <div className="max-w-md text-base font-semibold text-ink-900">{phrase}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function visibleTarget(selector: string): HTMLElement | null {
   const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
   for (const node of nodes) {
@@ -125,6 +195,9 @@ function visibleTarget(selector: string): HTMLElement | null {
 /** Short non-blocking spotlight tour; phone setup prompt + skippable map; Esc closes. */
 export function Onboarding() {
   const agentCount = useAppStore((state) => state.agents.length);
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [celebration, setCelebration] = useState<{ phase: "congrats" | "phrase"; phrase: string } | null>(null);
+  const celebratedRef = useRef(false);
   const currentAgentName = useAppStore(
     (state) => state.agents.find((item) => item.id === state.agentId)?.name ?? null,
   );
@@ -154,6 +227,8 @@ export function Onboarding() {
   useEffect(() => {
     const reopen = () => {
       startedAtRef.current = Date.now();
+      celebratedRef.current = false;
+      setCelebration(null);
       setPhase("steps");
       setStep(0);
       setOpen(true);
@@ -251,6 +326,36 @@ export function Onboarding() {
   useEffect(() => {
     setShowMore(false);
   }, [step, phase]);
+
+  useEffect(() => {
+    if (!open || phase !== "steps" || STEPS[step]?.id !== "memory" || celebratedRef.current) return;
+    let retry = 0;
+    let cancelled = false;
+    let toPhrase = 0;
+    let clear = 0;
+    const check = () => {
+      if (cancelled || celebratedRef.current) return;
+      const files = useAppStore.getState().memory?.files ?? [];
+      if (files.length === 0) {
+        if (retry < 12) {
+          retry += 1;
+          window.setTimeout(check, 400);
+        }
+        return;
+      }
+      celebratedRef.current = true;
+      const phrase = pickMemoryPhrase(files as MemoryStatFile[]);
+      setCelebration({ phase: "congrats", phrase });
+      toPhrase = window.setTimeout(() => setCelebration({ phase: "phrase", phrase }), 2600);
+      clear = window.setTimeout(() => setCelebration(null), 8200);
+    };
+    check();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(toPhrase);
+      window.clearTimeout(clear);
+    };
+  }, [open, phase, step]);
 
   useEffect(() => {
     if (open && phase === "steps") document.documentElement.dataset.tourActive = "1";
@@ -502,15 +607,42 @@ export function Onboarding() {
                 </button>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">No agent installed yet - create one to continue.</span>
+              <div className="grid gap-1.5">
+                <span className="text-muted">No agent installed yet - choose one to continue:</span>
                 <button
                   type="button"
-                  className="button-primary h-7 px-2.5 text-xs"
-                  onClick={() => useAppStore.getState().setNewAgentOpen(true)}
+                  disabled={agentBusy}
+                  className="button-primary h-8 w-full justify-center text-xs"
+                  onClick={() => {
+                    setAgentBusy(true);
+                    void useAppStore
+                      .getState()
+                      .createAgent({ name: "Tutor", personality: "tutorial" })
+                      .finally(() => setAgentBusy(false));
+                  }}
                 >
-                  Create agent
+                  {agentBusy ? "Installing Tutor..." : "Use Letta's tour agent (Tutor)"}
                 </button>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    className="button-secondary h-7 flex-1 justify-center px-2 text-[11px]"
+                    onClick={() => useAppStore.getState().setNewAgentOpen(true, "create")}
+                  >
+                    Create blank agent
+                  </button>
+                  <button
+                    type="button"
+                    className="button-secondary h-7 flex-1 justify-center px-2 text-[11px]"
+                    onClick={() => useAppStore.getState().setNewAgentOpen(true, "import")}
+                  >
+                    Install existing agent
+                  </button>
+                </div>
+                <span className="text-[10px] leading-snug text-muted-light">
+                  Letta web export: Agent File (.af) from agent settings. Local memory folder:{" "}
+                  %USERPROFILE%/.letta/lc-local-backend/memfs/&lt;agent-id&gt;/memory or .letta/agents/&lt;agent-id&gt;/memory.
+                </span>
               </div>
             )}
           </div>
@@ -565,6 +697,7 @@ export function Onboarding() {
           </button>
         </div>
       ) : null}
+      {celebration ? <MemoryCelebration phase={celebration.phase} phrase={celebration.phrase} /> : null}
     </div>
   );
 }

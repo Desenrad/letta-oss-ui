@@ -8,6 +8,9 @@
  * reconnect after "App-server socket closed").
  */
 import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   LettaAgentClient,
   createTranscriptAccumulator,
@@ -49,6 +52,8 @@ import {
 } from "./settings.js";
 import { describeError, mergeHistory, projectHistory, toChatRow } from "./transcript.js";
 import { loadLocalConversationLimits, loadLocalConversationRows } from "./localHistory.js";
+import { writeMemoryFile } from "./memory.js";
+import { readAgentImport } from "./agentImport.js";
 import { recordUsage } from "./usage.js";
 import { fetchPageText, webSearch, configureSearch } from "./search.js";
 import { getNotes, notesTool } from "./notes.js";
@@ -404,6 +409,7 @@ async function connect(): Promise<LettaAgentClient> {
 
   let next: LettaAgentClient | null = null;
   let owned: AppServerHandle | null = null;
+  let controlUrl: string | undefined = config.serverUrl;
   try {
     let detail: string;
     if (config.backend === "remote") {
@@ -425,6 +431,7 @@ async function connect(): Promise<LettaAgentClient> {
           appServer: { url: externalUrl, harnessBackend: "local" },
         });
         detail = externalUrl;
+        controlUrl = externalUrl;
       } else {
         owned = await startAppServer({
           harnessBackend: cloud ? "api" : "local",
@@ -440,20 +447,18 @@ async function connect(): Promise<LettaAgentClient> {
           appServer: { url: owned.url, harnessBackend: cloud ? "api" : "local" },
         });
         detail = cloud ? "Letta Cloud" : "This computer";
+        controlUrl = owned.url;
       }
     }
 
     // A cheap request that proves the server is reachable and authenticated.
     await next.agents.list({ limit: 1 });
 
-    setControlTarget(
-      owned
-        ? { url: owned.url }
-        : {
-            url: config.serverUrl,
-            ...(config.serverToken ? { authToken: config.serverToken } : {}),
-          },
-    );
+    if (!controlUrl) throw new Error("No app-server URL for control requests.");
+    setControlTarget({
+      url: controlUrl,
+      ...(config.serverToken ? { authToken: config.serverToken } : {}),
+    });
     const providers = (await serverBackend()) === "local";
 
     owned?.onExit((reason) => {
@@ -541,16 +546,92 @@ export async function listAgents(): Promise<AgentSummary[]> {
   return agents.map(toAgentSummary);
 }
 
-export async function createAgent(input: { name: string; model?: string }): Promise<AgentSummary> {
+export async function createAgent(input: {
+  name?: string;
+  model?: string;
+  personality?: string;
+  description?: string;
+}): Promise<AgentSummary> {
   const sdk = await ensureClient();
   const agentId = await sdk.createAgent({
-    name: input.name.trim() || "My agent",
+    name: input.name?.trim() || (input.personality === "tutorial" ? "Tutor" : "My agent"),
     // New agents get the web tools; without them the model says it cannot search.
     baseTools: WEB_TOOLS,
     ...(input.model ? { model: input.model } : {}),
+    ...(input.personality ? { personality: input.personality as never } : {}),
+    ...(input.description ? { description: input.description } : {}),
   });
   setAgentId(agentId);
   return toAgentSummary(await sdk.agents.retrieve(agentId));
+}
+
+export async function importAgent(input: {
+  path: string;
+  name?: string;
+  model?: string;
+}): Promise<{ agent: AgentSummary; importedFiles: number; totalFiles: number; warnings: string[] }> {
+  const data = readAgentImport(input.path, input.name);
+  const agent = await createAgent({
+    name: data.name || "Imported agent",
+    ...(input.model ? { model: input.model } : {}),
+    ...(data.description ? { description: data.description } : {}),
+  });
+  const entries = Object.entries(data.files);
+  let importedFiles = 0;
+  let directWrites = 0;
+  const warnings: string[] = [];
+  const backendDir = process.env.LETTA_LOCAL_BACKEND_DIR || join(homedir(), ".letta", "lc-local-backend");
+  const memoryDir = [
+    join(backendDir, "memfs", agent.id, "memory"),
+    join(backendDir, agent.id, "memory"),
+  ].find((candidate) => existsSync(candidate));
+  for (const [path, content] of entries) {
+    try {
+      await writeMemoryFile(agent.id, path, content);
+      importedFiles += 1;
+    } catch (error) {
+      // Preview/external app-servers can have no control socket for memory writes;
+      // write into the local memfs repo directly so import still works.
+      if (!memoryDir) {
+        warnings.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+        continue;
+      }
+      try {
+        const target = join(memoryDir, path);
+        const root = join(memoryDir, "..");
+        if (!target.startsWith(root)) throw new Error("unsafe path");
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, content, "utf8");
+        importedFiles += 1;
+        directWrites += 1;
+      } catch (writeError) {
+        warnings.push(`${path}: ${writeError instanceof Error ? writeError.message : String(writeError)}`);
+      }
+    }
+  }
+  if (directWrites > 0 && memoryDir && existsSync(join(memoryDir, ".git"))) {
+    try {
+      execFileSync("git", ["-C", memoryDir, "add", "-A"], { stdio: "ignore", timeout: 15_000 });
+      execFileSync(
+        "git",
+        [
+          "-C",
+          memoryDir,
+          "-c",
+          "user.name=OSS-UI",
+          "-c",
+          "user.email=oss-ui@localhost",
+          "commit",
+          "-m",
+          `Import agent memory (${directWrites} files)`,
+        ],
+        { stdio: "ignore", timeout: 15_000 },
+      );
+    } catch {
+      // files are on disk even if git commit fails; next memory write commits them
+    }
+  }
+  return { agent, importedFiles, totalFiles: entries.length, warnings };
 }
 
 export async function getAgent(agentId: string): Promise<AgentDetails> {

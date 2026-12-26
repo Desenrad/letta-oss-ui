@@ -599,7 +599,13 @@ export type AppRequests = {
   getConnection(): ConnectionState;
   reconnect(): ConnectionState;
   listAgents(): AgentSummary[];
-  createAgent(input: { name: string; model?: string }): AgentSummary;
+  createAgent(input: { name?: string; model?: string; personality?: string; description?: string }): AgentSummary;
+  /** Create a local agent from an exported Letta Agent File (.af/.json) or memory folder. */
+  importAgent(input: {
+    path: string;
+    name?: string;
+    model?: string;
+  }): Promise<{ agent: AgentSummary; importedFiles: number; totalFiles: number; warnings: string[] }>;
   getAgent(agentId: string): AgentDetails;
   updateAgent(agentId: string, update: AgentUpdate): AgentSummary;
   deleteAgent(agentId: string): void;

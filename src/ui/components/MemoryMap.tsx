@@ -10,6 +10,8 @@ import { useAppStore } from "../store";
 import { DEFAULT_MAP_APPEARANCE, MemoryMap3D, type BucketOffsets, type MapAppearance } from "./MemoryMap3D";
 import type { MemoryLayoutStyle } from "./memoryLayout";
 
+const EMPTY_MEMORY_FILES: never[] = [];
+
 /**
  * How the memory hangs together: files as nodes, references as edges, in an
  * interactive 3D space. The layout math lives in memoryLayout.ts and the
@@ -54,7 +56,7 @@ export function MemoryMap({
   expanded?: boolean;
   onToggleExpand?: () => void;
 }) {
-  const allFiles = useAppStore((state) => state.memory?.files ?? []);
+  const allFiles = useAppStore((state) => state.memory?.files ?? EMPTY_MEMORY_FILES);
   // MEMORY.md files are folder indexes, not content; keep them out of the graph.
   const files = useMemo(
     () => allFiles.filter((file) => !/(^|\/)MEMORY\.md$/i.test(file.path)),

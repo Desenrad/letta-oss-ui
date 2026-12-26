@@ -17,6 +17,7 @@ import {
   archiveConversation,
   forkConversation,
   createAgent,
+  importAgent,
   deleteAgent,
   getAgent,
   getConnection,
@@ -109,6 +110,7 @@ const handlers: Handlers = {
   reconnect,
   listAgents,
   createAgent,
+  importAgent,
   getAgent,
   updateAgent,
   deleteAgent,
@@ -255,7 +257,7 @@ const handlers: Handlers = {
     const result = await dialog.showOpenDialog(window, {
       properties: ["openFile", "multiSelections"],
       filters: [
-        { name: "Text and code", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "md", "txt", "json", "csv", "log", "jsonl", "yml", "yaml", "ps1", "ts", "tsx", "js", "py", "html", "css"] },
+        { name: "Text and code", extensions: ["af", "png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "md", "txt", "json", "csv", "log", "jsonl", "yml", "yaml", "ps1", "ts", "tsx", "js", "py", "html", "css"] },
         { name: "All files", extensions: ["*"] },
       ],
     });

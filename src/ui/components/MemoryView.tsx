@@ -236,6 +236,7 @@ export function MemoryView() {
   const memorySidebarSlot = useAppStore((state) => state.memorySidebarSlot);
   const memory = useAppStore((state) => state.memory);
   const loadMemory = useAppStore((state) => state.loadMemory);
+  const setNewAgentOpen = useAppStore((state) => state.setNewAgentOpen);
   const saveMemoryFile = useAppStore((state) => state.saveMemoryFile);
   const deleteMemoryFile = useAppStore((state) => state.deleteMemoryFile);
 
@@ -543,7 +544,29 @@ export function MemoryView() {
           <MemoryTimeline agentId={agentId} refreshKey={timelineRefresh} />
         ) : (
         <div className="flex min-w-0 flex-1 flex-col">
-          {memory?.error ? (
+          {!agentId || /invalid url/i.test(memory?.error ?? "") ? (
+            <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+              <h2 className="text-lg font-semibold text-ink-900">No agent memory yet</h2>
+              <p className="mt-2 max-w-md text-sm text-muted">
+                There is no agent installed on this computer, so there are no memory files to show. Add an agent
+                from the agent menu: use Letta&apos;s tour agent, create a blank agent, or install an existing agent
+                from a Letta Agent File (.af) or its memory folder.
+              </p>
+              <p className="mt-2 max-w-md text-[11px] text-muted-light">
+                Typical local memory folders:{" "}
+                <span className="font-mono">%USERPROFILE%/.letta/lc-local-backend/memfs/&lt;agent-id&gt;/memory</span>{" "}
+                or <span className="font-mono">%USERPROFILE%/.letta/agents/&lt;agent-id&gt;/memory</span>.
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <button type="button" className="button-primary" onClick={() => setNewAgentOpen(true)}>
+                  Add an agent
+                </button>
+                <button type="button" className="button-secondary" onClick={() => openChat(activeId)}>
+                  Back to chat
+                </button>
+              </div>
+            </div>
+          ) : memory?.error ? (
             <div className="p-6 text-sm text-error" role="alert">
               {memory.error}
             </div>

@@ -195,6 +195,7 @@ type AppState = {
   settingsOpen: boolean;
   settingsTab: SettingsTab;
   newAgentOpen: boolean;
+  newAgentMode: "create" | "import";
   agentSettingsOpen: boolean;
   /** Conversation ids pinned to the top of the sidebar. */
   pinned: string[];
@@ -215,7 +216,12 @@ type AppState = {
   refreshAgents: () => Promise<void>;
   refreshModels: (force?: boolean) => Promise<void>;
   selectAgent: (agentId: string, options?: { persist?: boolean }) => Promise<void>;
-  createAgent: (input: { name: string; model?: string }) => Promise<void>;
+  createAgent: (input: { name?: string; model?: string; personality?: string; description?: string }) => Promise<void>;
+  importAgent: (input: {
+    path: string;
+    name?: string;
+    model?: string;
+  }) => Promise<{ agent: AgentSummary; importedFiles: number; totalFiles: number; warnings: string[] }>;
   updateAgent: (update: AgentUpdate) => Promise<AgentSummary>;
   deleteAgent: () => Promise<void>;
   openChat: (conversationId: string | null) => void;
@@ -303,7 +309,7 @@ type AppState = {
   };
   dismissNotice: (id: number) => void;
   setSettingsOpen: (open: boolean) => void;
-  setNewAgentOpen: (open: boolean) => void;
+  setNewAgentOpen: (open: boolean, mode?: "create" | "import") => void;
   setAgentSettingsOpen: (open: boolean) => void;
 };
 
@@ -665,6 +671,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   settingsOpen: false,
   settingsTab: "connection",
   newAgentOpen: false,
+  newAgentMode: "create",
   agentSettingsOpen: false,
 
   bootstrap: async () => {
@@ -1198,6 +1205,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     const agent = await api.createAgent(input);
     set((state) => ({ agents: [agent, ...state.agents.filter((item) => item.id !== agent.id)] }));
     await get().selectAgent(agent.id);
+  },
+  importAgent: async (input) => {
+    const result = await api.importAgent(input);
+    set((state) => ({ agents: [result.agent, ...state.agents.filter((item) => item.id !== result.agent.id)] }));
+    await get().selectAgent(result.agent.id);
+    return result;
   },
 
   // Update and delete reject on failure so the dialog can show the reason.
@@ -2044,7 +2057,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   dismissNotice: (id) =>
     set((state) => ({ notices: state.notices.filter((notice) => notice.id !== id) })),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
-  setNewAgentOpen: (newAgentOpen) => set({ newAgentOpen }),
+  setNewAgentOpen: (newAgentOpen, mode) =>
+    set((state) => ({ newAgentOpen, newAgentMode: mode ?? (newAgentOpen ? state.newAgentMode : "create") })),
   setAgentSettingsOpen: (agentSettingsOpen) => set({ agentSettingsOpen }),
 }));
 

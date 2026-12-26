@@ -397,6 +397,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - New tour step right after welcome tells first-time users to create/install their agent; Create agent opens dialog above tour; Next blocked until an agent exists (Skip available).
 - First-run guard cards include provider/agent/model checklist; composer requires a selected model; Choose a model card opens Cookbook/Providers.
 
+### First-run tour agent + existing agent import, memory celebration, Fui default/adaptive zoom, no-memory state
+- Tour agent step offers Letta's Tutor tour agent, blank create, or install existing agent from Agent File (.af) or local memory folder; dialog explains where data lives.
+- Memory step opens Memory and celebrates with confetti + stat-aware phrase; no-agent memory view explains how to add an agent.
+- Fui default theme, Original rename, first-launch adaptive zoom, smaller PREVIEW BUILD label, MemoryMap selector/control URL fixes.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

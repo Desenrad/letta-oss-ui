@@ -16,6 +16,7 @@ const METHODS = [
   "reconnect",
   "listAgents",
   "createAgent",
+  "importAgent",
   "getAgent",
   "updateAgent",
   "deleteAgent",

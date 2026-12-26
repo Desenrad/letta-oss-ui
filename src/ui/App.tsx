@@ -142,10 +142,10 @@ export default function App() {
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-[100] flex select-none items-center justify-center overflow-hidden"
         >
-          <span className="rotate-[-24deg] whitespace-nowrap text-[15vw] font-black uppercase tracking-[0.18em] text-ink-900 opacity-[0.055]">
+          <span className="rotate-[-24deg] whitespace-nowrap text-[7.5vw] font-black uppercase tracking-[0.14em] text-ink-900 opacity-[0.055]">
             {buildLabel}
           </span>
-          <span className="absolute right-3 top-1 rounded bg-warning/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-warning">
+          <span className="absolute right-3 top-1 rounded bg-warning/15 px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-wider text-warning">
             {buildLabel}
           </span>
         </div>

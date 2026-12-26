@@ -86,6 +86,7 @@ function Placeholder() {
   const reconnect = useAppStore((state) => state.reconnect);
   const openSettings = useAppStore((state) => state.openSettings);
   const setNewAgentOpen = useAppStore((state) => state.setNewAgentOpen);
+  const createAgent = useAppStore((state) => state.createAgent);
   const activeIdForModel = useAppStore((state) => state.activeId);
   const model = useAppStore((state) => selectModel(state, activeIdForModel ?? NEW_CHAT));
   // Known to have no provider connected (not merely still loading).
@@ -150,9 +151,21 @@ function Placeholder() {
           it at.
         </p>
         <SetupSteps provider={true} agent={false} model={Boolean(model)} />
-        <button type="button" className="button-primary mt-5" onClick={() => setNewAgentOpen(true)}>
-          Create agent
-        </button>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            className="button-primary"
+            onClick={() => void createAgent({ name: "Tutor", personality: "tutorial" })}
+          >
+            Use Letta's tour agent
+          </button>
+          <button type="button" className="button-secondary" onClick={() => setNewAgentOpen(true, "create")}>
+            Create blank agent
+          </button>
+          <button type="button" className="button-secondary" onClick={() => setNewAgentOpen(true, "import")}>
+            Install existing agent
+          </button>
+        </div>
       </Centered>
     );
   }
