@@ -1056,3 +1056,6 @@ input:focus-visible {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .celebration-phrase-in { animation: celebration-phrase-in 700ms ease-out both; }
+.celebration-glow {
+  text-shadow: 0 0 18px rgba(154, 245, 220, 0.65), 0 0 38px rgba(154, 245, 220, 0.35), 0 2px 18px rgba(0, 0, 0, 0.9);
+}

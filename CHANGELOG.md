@@ -434,6 +434,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Import dialog shows detected agents sorted by most memory files, exact Letta API/SDK export instructions, and live stage/percentage progress.
 - Import copies 622 files asynchronously in ~5s with one commit (no UI freeze); preview cleanup scripts added.
 
+### Tour flow cleanup, glowing celebration, Features settings tab, memory map hint cleanup
+- Step 4 copy no longer repeats provider/engine info; memory tour step moved right after Cookbook; notes stays after voice.
+- Celebration text larger with soft glow; Settings has Features tab at end with tour button; connection replay removed; jelly motion hint removed from memory map edit.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

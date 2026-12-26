@@ -10,6 +10,7 @@ import { isCriticalTool, useAppStore, type SettingsTab } from "../store";
 import type { AppSettings, BackendKind, Preset, SettingsUpdate, ToolPolicy } from "../types";
 import { CloseIcon, Spinner } from "./icons";
 import { ProvidersPanel } from "./ProvidersPanel";
+import { FEATURE_MAP } from "./Onboarding";
 
 const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "connection", label: "Connection" },
@@ -21,6 +22,7 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "usage", label: "Usage" },
   { id: "developer", label: "Developer" },
   { id: "dream", label: "Dream" },
+  { id: "features", label: "Features" },
 ];
 
 /** Tools worth a saved answer. Anything else still asks. */
@@ -1646,18 +1648,34 @@ export function SettingsDialog() {
           <div key={tab} className="ui-list-fade min-h-0 flex-1 overflow-y-auto px-5 pb-5">
           {/* Mounted per open so the form always starts from the saved settings. */}
           {open && tab === "connection" && settings && (
-            <div className="grid gap-3">
-              <SettingsForm settings={settings} onClose={() => setSettingsOpen(false)} />
-              <button
-                type="button"
-                className="button-secondary justify-self-start"
-                onClick={() => {
-                  setSettingsOpen(false);
-                  window.dispatchEvent(new Event("oss-ui-onboarding"));
-                }}
-              >
-                Replay feature tour
-              </button>
+            <SettingsForm settings={settings} onClose={() => setSettingsOpen(false)} />
+          )}
+          {open && tab === "features" && (
+            <div className="mt-4 grid gap-3">
+              <p className="text-sm text-muted">
+                A map of what this app can do. Start the guided feature tour any time; it walks through the main
+                workspace step by step.
+              </p>
+              <div>
+                <button
+                  type="button"
+                  className="button-primary"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    window.dispatchEvent(new Event("oss-ui-onboarding"));
+                  }}
+                >
+                  Show features (start tour)
+                </button>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {FEATURE_MAP.map(([name, text]) => (
+                  <div key={name} className="rounded-xl border border-border bg-surface-secondary p-3">
+                    <div className="text-xs font-semibold text-ink-900">{name}</div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-muted">{text}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
           {open && tab === "providers" && <ProvidersPanel />}

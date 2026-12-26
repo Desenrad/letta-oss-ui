@@ -46,8 +46,8 @@ const STEPS: TourStep[] = [
   {
     id: "model",
     target: '[data-tour="model-picker"]',
-    title: "Pick a model and engine",
-    body: "This chip opens the Cookbook and shows the active model. The Engine toggle switches llama.cpp (:8099) and Strata (:8091); both need the same GPU, so only one runs at a time.",
+    title: "Choose your model",
+    body: "This chip shows the active model and opens the Cookbook when clicked. Pick a local model there, or connect an API provider for cloud models - you can switch models at any time. The next steps open the Cookbook and explain its two local engines.",
   },
   {
     id: "engines",
@@ -61,6 +61,13 @@ const STEPS: TourStep[] = [
     target: '[role="dialog"][aria-label="Model cookbook"]',
     title: "Cookbook: choose or load a model",
     body: "INSTALLED is switched off, so this is the web-searchable Hugging Face catalog of GGUF models you can download. Type a query, sort, filter by Capabilities, click a result to read its model notes, then download the file you want. Switch INSTALLED back on to see models already on this PC; click an installed model to use it (the X unloads it). Serve and Dependencies check local servers and runtimes.",
+  },
+  {
+    id: "memory",
+    target: '[data-tour="memory"]',
+    title: "Why Letta memory is different",
+    body: "Letta gives your agent a memory it writes and manages itself, stored as files you can open and read. Core facts stay in the agent's context; the rest is searched only when needed, so it remembers you across chats and restarts without filling the window.",
+    more: "How the folders work:\n- system/ (memory root files like persona.md, human.md): core memory always loaded into the model's context every turn. Keep it small - aim for under ~15k tokens (about 10% of the context budget); the Memory view shows an estimate.\n- reference/: long-term library of settled facts, projects and research; retrieved on demand, not always in context.\n- skills/: procedures the agent can load when a task calls for them.\n- notes/: working notes for in-flight work, dated logs and investigation write-ups; read when resuming an active task. Settled conclusions belong in reference/.\nThe agent edits core memory itself; archival/document retrieval is separate. Because memory is files on your computer (unless you use a cloud provider), you can inspect, fix or delete anything. It is not a perfect record, can go stale, and is not internet search.",
   },
   {
     id: "composer",
@@ -87,16 +94,9 @@ const STEPS: TourStep[] = [
     title: "Chat notes: projects and next steps",
     body: "Notes are this chat's live working pad, sent with every turn. The agent updates them by section (replace_section / append_section) and never wipes the whole notepad; previous versions are backed up in notes-history. Research notepads belong in Memory instead.",
   },
-  {
-    id: "memory",
-    target: '[data-tour="memory"]',
-    title: "Why Letta memory is different",
-    body: "Letta gives your agent a memory it writes and manages itself, stored as files you can open and read. Core facts stay in the agent's context; the rest is searched only when needed, so it remembers you across chats and restarts without filling the window.",
-    more: "How the folders work:\n- system/ (memory root files like persona.md, human.md): core memory always loaded into the model's context every turn. Keep it small - aim for under ~15k tokens (about 10% of the context budget); the Memory view shows an estimate.\n- reference/: long-term library of settled facts, projects and research; retrieved on demand, not always in context.\n- skills/: procedures the agent can load when a task calls for them.\n- notes/: working notes for in-flight work, dated logs and investigation write-ups; read when resuming an active task. Settled conclusions belong in reference/.\nThe agent edits core memory itself; archival/document retrieval is separate. Because memory is files on your computer (unless you use a cloud provider), you can inspect, fix or delete anything. It is not a perfect record, can go stale, and is not internet search.",
-  },
 ];
 
-const FEATURE_MAP: Array<[string, string]> = [
+export const FEATURE_MAP: Array<[string, string]> = [
   ["Local engines: llama.cpp + Strata", "llama.cpp (:8099): general GGUF engine, broad model compatibility + prompt disk cache. Strata (:8091): Qwen4-tuned pack with parked KV conversation snapshots, MTP drafts and fast restarts/resume. One GPU, one engine at a time."],
   ["Memory files + reflection", "Durable agent memory files with cue stubs, sectioned notes, history backups, memory map/timeline views, and background reflection turns that consolidate what was learned."],
   ["Chat notes", "Per-chat projects and next steps, one section per project, sent every turn and safely updated by section."],
@@ -164,17 +164,17 @@ function MemoryCelebration({ phase, phrase }: { phase: "congrats" | "phrase"; ph
           ))
         : null}
       <div
-        className={`px-6 py-4 text-center drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)] transition-opacity duration-700 ${
+        className={`celebration-glow px-6 py-4 text-center transition-opacity duration-700 ${
           phase === "phrase" ? "celebration-phrase-in" : ""
         }`}
       >
         {phase === "congrats" ? (
           <>
-            <div className="text-2xl font-bold text-white">Congratulations!</div>
-            <div className="mt-1 text-sm text-white/80">Your agent is installed and its memory is ready.</div>
+            <div className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl">Congratulations!</div>
+            <div className="mt-2 text-base text-white/85">Your agent is installed and its memory is ready.</div>
           </>
         ) : (
-          <div className="max-w-md text-xl font-semibold text-white">{phrase}</div>
+          <div className="max-w-xl text-3xl font-semibold leading-snug text-white">{phrase}</div>
         )}
       </div>
     </div>

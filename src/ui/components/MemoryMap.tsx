@@ -182,7 +182,7 @@ export function MemoryMap({
             type="button"
             className={`chip h-7 ${editing ? "bg-accent text-brand-content" : ""}`}
             onClick={() => setEditing((value) => !value)}
-            title="Drag buckets on the 2D plane; files follow with jelly motion"
+            title="Edit memory map layout"
           >
             {editing ? "Done" : "Edit"}
           </button>
@@ -242,12 +242,6 @@ export function MemoryMap({
           ) : null}
         </div>
       </div>
-
-      {editing ? (
-        <div className="shrink-0 border-b border-border bg-surface-secondary/40 px-3 py-1.5 text-[11px] text-muted">
-          Drag bucket names on the plane to move their groups. Memory files follow with jelly motion while you drag. Positions save automatically; Reset restores defaults.
-        </div>
-      ) : null}
 
       <div className="relative min-h-0 flex-1">
         <MemoryMap3D
