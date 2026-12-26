@@ -289,6 +289,8 @@ type AppState = {
   branchFrom: (conversationId: string, messageId: string) => Promise<void>;
   saveSettings: (update: SettingsUpdate) => Promise<void>;
   compactConversation: (conversationId: string) => Promise<void>;
+  /** Conversation IDs with a manual compaction in flight. */
+  compacting: Record<string, boolean>;
   loadProviders: () => Promise<void>;
   connectProvider: (input: {
     providerId: string;
@@ -389,6 +391,7 @@ export function isCriticalTool(toolName: string): boolean {
 }
 
 const CLEARED = {
+  compacting: {},
   agents: [],
   subagents: [],
   agentsLoaded: false,
@@ -1979,6 +1982,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ settings: await api.updateSettings(update) });
   },
   compactConversation: async (conversationId) => {
+    set((state) => ({ compacting: { ...state.compacting, [conversationId]: true } }));
     const notice = get().startNotice("Compacting conversation context...");
     try {
       const result = await api.compactConversation(conversationId);
@@ -1991,6 +1995,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     } catch (error) {
       notice.finish("Could not compact context", "error", error instanceof Error ? error.message : String(error));
+    } finally {
+      set((state) => {
+        const next = { ...state.compacting };
+        delete next[conversationId];
+        return { compacting: next };
+      });
     }
   },
 

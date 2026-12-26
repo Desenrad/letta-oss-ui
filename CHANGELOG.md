@@ -520,6 +520,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Copy/resend checkmark feedback + Compact context button
 - Copy/resend flash a checkmark on success; context ring menu has a Compact context button wired to compactConversation, disabled during running turns.
 
+### Compaction row full-width glow + spinning context ring while compacting
+- Compaction divider stretches full width with accent glow; context ring spins and tooltip/popup says Compacting context while compaction is running.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

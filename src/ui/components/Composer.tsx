@@ -446,11 +446,22 @@ function ContextRing({
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        aria-label="Context window"
+        aria-label={compacting ? "Context window - compacting" : "Context window"}
         aria-expanded={open}
-        className="relative grid h-7 w-7 place-items-center rounded-full hover:bg-surface-tertiary"
-        title={`~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Click to change the context window.`}
+        aria-busy={compacting}
+        className={`relative grid h-7 w-7 place-items-center rounded-full hover:bg-surface-tertiary ${compacting ? "text-accent" : ""}`}
+        title={
+          compacting
+            ? `Compacting context - summarizing earlier messages (${percent}% used). Click for status.`
+            : `~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Click to change the context window.`
+        }
       >
+        {compacting ? (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-0.5 animate-spin rounded-full border-2 border-accent/20 border-t-accent shadow-[0_0_10px_rgba(154,245,220,0.35)]"
+          />
+        ) : null}
         <svg viewBox="0 0 20 20" className="h-7 w-7 -rotate-90">
           <circle cx="10" cy="10" r={radius} fill="none" strokeWidth="2" className="stroke-border" />
           <circle
@@ -475,6 +486,12 @@ function ContextRing({
               {formatTokens(used)} / {formatTokens(windowSize)}
             </span>
           </div>
+          {compacting ? (
+            <p className="mt-2 flex items-center gap-2 rounded-md border border-accent/30 bg-accent/10 px-2 py-1.5 text-[10px] font-medium text-accent">
+              <span aria-hidden="true" className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-accent/25 border-t-accent" />
+              Compacting context - summarizing earlier messages...
+            </p>
+          ) : null}
           {reserve && fullWindow ? (
             <p className="mt-1 text-[10px] text-muted-light">
               Prompt budget {formatTokens(windowSize)} = {formatTokens(fullWindow)} context ? {formatTokens(reserve)} reserved for output.
@@ -681,7 +698,7 @@ export function Composer({
   disabledReason?: string;
 }) {
   const activeId = useAppStore((state) => state.activeId);
-  const [compacting, setCompacting] = useState(false);
+  const compacting = useAppStore((state) => (activeId ? Boolean(state.compacting[activeId]) : false));
   const key = activeId ?? NEW_CHAT;
   const draft = useAppStore((state) => state.drafts[key] ?? "");
   const running = useAppStore((state) =>
@@ -920,12 +937,7 @@ export function Composer({
     : [];
   const runCompact = async () => {
     if (!activeId || running || compacting) return;
-    setCompacting(true);
-    try {
-      await compactConversation(activeId);
-    } finally {
-      setCompacting(false);
-    }
+    await compactConversation(activeId);
   };
   const runSlashCommand = async (raw: string) => {
     const name = raw.trim().split(/\s+/)[0]?.toLowerCase() ?? "";

@@ -174,8 +174,7 @@ function Compaction({ row }: { row: ChatCompactionRow }) {
       ? `${before.toLocaleString()} → ${after.toLocaleString()} tokens`
       : null;
   return (
-    <div className="spline-row spline-row--compaction relative w-full max-w-[74%] overflow-hidden rounded-xl border border-border bg-surface-secondary text-sm">
-      <img className="spline-agent-icon" src={useAppStore.getState().agentIcon?.src ?? "/agent-icon.png"} alt="" aria-hidden="true" />
+    <div className="spline-row spline-row--compaction relative w-full max-w-none overflow-hidden rounded-lg border border-accent/25 bg-surface-secondary/80 text-sm shadow-[0_0_16px_rgba(154,245,220,0.16)] transition-shadow hover:shadow-[0_0_24px_rgba(154,245,220,0.28)]">
       <button
         type="button"
         onClick={() => setOpen(!open)}
