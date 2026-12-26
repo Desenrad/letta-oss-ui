@@ -7,7 +7,7 @@
  */
 
 import { execFile, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getSettings } from "./settings.js";
 
@@ -55,6 +55,42 @@ function strataReasoningArgs(): string[] {
   return ["--thinking", "on", "--effort", "high"];
 }
 
+/** Hard thinking-token caps for Strata server settings (matches Strata's own low variant). */
+function strataReasoningBudgetTokens(level: string): number | null {
+  if (level === "minimal") return 1024;
+  if (level === "low") return 2048;
+  if (level === "medium") return 8192;
+  return null;
+}
+
+/** Strata launch carries server settings saved in the previous run config.
+ * reasoning_budget_tokens is a server setting, not an engine flag, so write it
+ * into the launch config before `strata launch` rebuilds/carries it. */
+function applyStrataServerReasoningBudget(): void {
+  const configPath = join(
+    process.env.LOCALAPPDATA || "",
+    "Strata",
+    "launch",
+    `${STRATA_PRESET.toLowerCase()}.json`,
+  );
+  if (!existsSync(configPath)) return;
+  try {
+    const cfg = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    const budget = strataReasoningBudgetTokens(getSettings().reasoningLevel || "");
+    if (budget === null) {
+      if ("reasoning_budget_tokens" in cfg) {
+        delete cfg.reasoning_budget_tokens;
+        writeFileSync(configPath, JSON.stringify(cfg, null, 2), "utf8");
+      }
+    } else if (cfg.reasoning_budget_tokens !== budget) {
+      cfg.reasoning_budget_tokens = budget;
+      writeFileSync(configPath, JSON.stringify(cfg, null, 2), "utf8");
+    }
+  } catch {
+    // A malformed or missing config is left for Strata itself to rebuild.
+  }
+}
+
 let strataStarting = false;
 
 /** True after this app launched Strata until it serves or is stopped. */
@@ -64,6 +100,7 @@ export function isStrataStarting(): boolean {
 
 /** Launch the tuned Qwen4 preset on :8091, local access, no API key, no vision, no TUI. */
 export function launchStrataPreset(): boolean {
+  applyStrataServerReasoningBudget();
   const launched = runStrataHidden([
     "launch",
     "--preset",
