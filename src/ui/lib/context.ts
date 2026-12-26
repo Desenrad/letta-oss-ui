@@ -25,22 +25,28 @@ export function contextFill(rows: readonly ChatRow[], draft = ""): number {
   let total = countTokens(draft);
   let start = Math.max(0, lastCompaction);
   const compaction = lastCompaction >= 0 ? rows[lastCompaction] : undefined;
+  let compactionAt = 0;
   if (compaction?.kind === "compaction") {
     // The backend reports exact post-compaction context tokens; use them instead
     // of estimating from the summary text (which read as ~0% in the ring).
     const exact = compaction.stats?.contextTokensAfter;
     total += typeof exact === "number" && exact > 0 ? exact : countTokens(compaction.summary);
+    compactionAt = compaction.at ?? 0;
     start = lastCompaction + 1;
   }
-  for (let index = start; index < rows.length; index += 1) {
+  for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];
-    if (!row) continue;
+    if (!row || row.kind === "compaction") continue;
+    // Count only messages newer than the compaction; local history order can
+    // contain older rows after it depending on key ordering.
+    const afterCompaction = compactionAt
+      ? typeof row.at === "number" && row.at > compactionAt
+      : index >= start;
+    if (!afterCompaction) continue;
     total += countTokens(
       row.kind === "tool_call"
         ? `${row.toolName} ${JSON.stringify(row.toolInput)} ${row.result?.content ?? ""}`
-        : row.kind === "compaction"
-          ? row.summary
-          : row.text,
+        : row.text,
     );
   }
   return total;

@@ -1014,3 +1014,24 @@ input:focus-visible {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+
+.turn-status-origin {
+  position: absolute;
+  left: 7px;
+  top: -24px;
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--color-accent, #9af5dc);
+  box-shadow: 0 0 10px rgba(154, 245, 220, 0.65);
+  z-index: 2;
+}
+.model-notes .md-body img {
+  max-height: 160px;
+}
+.model-notes .md-body .md-inline-image {
+  margin-top: 0;
+}
+.model-notes .md-body p .md-inline-image > div {
+  border-radius: 6px;
+}

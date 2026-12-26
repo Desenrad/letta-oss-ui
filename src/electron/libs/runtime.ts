@@ -715,10 +715,16 @@ export async function loadHistory(conversationId: string, limit: number): Promis
     // only emits a new divider when another compaction happens live.
     const newest = [...localRows].reverse().find((row) => row.kind === "compaction");
     if (newest && newest.kind === "compaction") lastSentCompaction.set(conversationId, newest.key);
+    // Keep the latest compaction divider in the loaded page so it does not
+    // vanish on restart when many rows follow it.
+    const pagedRows =
+      newest && newest.kind === "compaction" && !windowRows.some((row) => row.key === newest.key)
+        ? [newest, ...windowRows]
+        : windowRows;
     return {
       rows: turn
         ? mergeHistory(
-            windowRows,
+            pagedRows,
             turn.accumulator.rows().map((row) => toChatRow(row, turn.rowTimes.get(row.key) ?? Date.now())),
           )
         : windowRows,

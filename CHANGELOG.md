@@ -358,6 +358,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Persist final-output turn stats across reload
 - Save lastTurn/lastTurnCancelled per conversation in localStorage (letta.lastTurns) and restore on history load; terminal check stats survive app restart.
 
+### Model notes image/media polish, context ring accuracy, compaction persistence, recovered old turn stats, minimal voice chatter
+- Model notes images capped/centered badges; click remote images/GIFs opens built-in FileViewer; README HTML cleaned. Context ring shows used/total and counts only post-compaction rows; latest compaction divider retained after restart; old turn stats estimated from transcript. New turn origin marker shown before rows. Voice callouts/stall speech minimized.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

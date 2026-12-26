@@ -152,6 +152,26 @@ function inspectText(row: ChatRow): string {
   return row.raw ?? row.text;
 }
 
+/** Recover approximate token/duration stats for older turns from transcript rows. */
+function recoverGroupStats(agents: ChatRow[]): { tokens: number; seconds: number } {
+  let chars = 0;
+  let minAt = Number.POSITIVE_INFINITY;
+  let maxAt = 0;
+  for (const row of agents) {
+    if (row.kind === "tool_call") {
+      chars += row.toolName.length + JSON.stringify(row.toolInput).length + (row.result?.content.length ?? 0);
+    } else if (row.kind !== "compaction") {
+      chars += row.text.length;
+    }
+    if ("at" in row && typeof row.at === "number" && row.at > 0) {
+      minAt = Math.min(minAt, row.at);
+      maxAt = Math.max(maxAt, row.at);
+    }
+  }
+  const seconds = Number.isFinite(minAt) && maxAt > minAt ? Math.round(((maxAt - minAt) / 1000) * 10) / 10 : 0;
+  return { tokens: Math.ceil(chars / 4), seconds };
+}
+
 export function ChatView() {
   const activeId = useAppStore((state) => state.activeId);
   const [chatDisplay, setChatDisplay] = useState(() => {
@@ -700,6 +720,13 @@ export function ChatView() {
               const agents = group.agents ?? [];
               const isLastGroup = group.key === turnGroups[turnGroups.length - 1]?.key;
               const runningGroup = running && isLastGroup;
+              const recovered = !isLastGroup && !runningGroup ? recoverGroupStats(agents) : null;
+              const terminalStats =
+                isLastGroup && chat.lastTurn
+                  ? chat.lastTurn
+                  : recovered && recovered.tokens > 0
+                    ? recovered
+                    : null;
               return (
                 <div
                   key={group.key}
@@ -734,10 +761,13 @@ export function ChatView() {
                       >
                         {isLastGroup && chat.lastTurnCancelled ? "\u2717" : "\u2713"}
                       </span>
-                      {isLastGroup && (chat.lastTurn?.tokens || chat.lastTurn?.seconds) ? (
-                        <span className="turn-terminal-total" title="Turn duration and total tokens generated">
-                          {chat.lastTurn?.seconds ? `${formatDuration(chat.lastTurn.seconds)} ? ` : ""}
-                          Total Turn {Math.round(chat.lastTurn?.tokens ?? 0).toLocaleString()} tok
+                      {terminalStats && (terminalStats.tokens || terminalStats.seconds) ? (
+                        <span
+                          className="turn-terminal-total"
+                          title={isLastGroup ? "Turn duration and total tokens generated" : "Estimated from the saved transcript for this older turn"}
+                        >
+                          {terminalStats.seconds ? `${formatDuration(terminalStats.seconds)} - ` : ""}
+                          Total Turn {Math.round(terminalStats.tokens ?? 0).toLocaleString()} tok
                         </span>
                       ) : null}
                     </>
@@ -747,6 +777,9 @@ export function ChatView() {
             })}
             {running && (activity || preloading?.active) && (
               <div className="turn-status relative flex items-center gap-2 pl-[30px] text-sm text-muted" role="status">
+                {!(turnGroups.length > 0 && (turnGroups[turnGroups.length - 1]?.agents?.length ?? 0) > 0) ? (
+                  <span className="turn-status-origin" aria-hidden="true" />
+                ) : null}
                 <span
                   aria-hidden="true"
                   className="pointer-events-none absolute left-[12px] top-[-16px] h-[calc(50%+16px)] w-px -translate-x-1/2"

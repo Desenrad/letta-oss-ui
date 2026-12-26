@@ -462,7 +462,7 @@ function ContextRing({
           <div className="flex items-baseline justify-between">
             <span className="text-[11px] font-medium text-ink-800">Context window</span>
             <span className="font-mono text-[11px] tabular-nums text-accent">
-              {formatTokens(value)}
+              {formatTokens(used)} / {formatTokens(windowSize)}
             </span>
           </div>
           <input

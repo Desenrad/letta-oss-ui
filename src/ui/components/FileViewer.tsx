@@ -348,7 +348,8 @@ function MediaView({
 export function FileViewer() {
   const viewer = useAppStore((state) => state.fileViewer);
   const closeFileViewer = useAppStore((state) => state.closeFileViewer);
-  const preview = useFilePreview(viewer?.path ?? null);
+  const remote = /^https?:\/\//i.test(viewer?.path ?? "");
+  const preview = useFilePreview(remote ? null : (viewer?.path ?? null));
   const [edge, setEdge] = useState<string | null>(null);
 
   useEffect(() => {
@@ -356,7 +357,7 @@ export function FileViewer() {
   }, [viewer?.path]);
 
   if (!viewer) return null;
-  const isMedia = preview?.kind === "video" || preview?.kind === "image";
+  const isMedia = remote || preview?.kind === "video" || preview?.kind === "image";
   const glow = edge
     ? `0 0 90px 18px rgba(${edge}, 0.48), 0 0 34px 8px rgba(${edge}, 0.32), 0 14px 44px rgba(0, 0, 0, 0.55)`
     : "0 14px 44px rgba(0, 0, 0, 0.55)";
@@ -382,7 +383,14 @@ export function FileViewer() {
           </button>
         </div>
         <div className={`min-h-0 flex-1 overflow-auto ${isMedia ? "flex items-center justify-center" : "p-4"}`}>
-          {!preview ? (
+          {remote ? (
+            <img
+              src={viewer.path}
+              alt={viewer.name}
+              onLoad={(event) => setEdge(sampleEdgeGlow(event.currentTarget))}
+              className="block max-h-[calc(80vh-46px)] max-w-[80vw] object-contain"
+            />
+          ) : !preview ? (
             <p className="p-6 text-center font-mono text-xs text-muted">loading?</p>
           ) : !preview.ok ? (
             <p className="p-6 text-center text-sm text-error">{preview.error ?? "could not preview this file"}</p>

@@ -491,6 +491,8 @@ export type ChatToolRow = {
   toolInput: Record<string, unknown>;
   status: "streaming" | "ready" | "complete";
   result?: { content: string; isError: boolean };
+  /** Timestamp of the message that produced this tool call. */
+  at?: number;
 };
 
 /** A context compaction: the summary that replaced earlier messages, plus its stats. */
@@ -498,6 +500,8 @@ export type ChatCompactionRow = {
   kind: "compaction";
   key: string;
   summary: string;
+  /** Timestamp of the compaction record (for ordering/token estimates). */
+  at?: number;
   stats?: {
     trigger?: string;
     contextTokensBefore?: number;

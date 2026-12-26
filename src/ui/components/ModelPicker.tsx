@@ -1459,7 +1459,7 @@ export function ModelPicker({
                         <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted">
                           Model notes
                         </div>
-                        <div className="max-h-[55vh] overflow-y-auto pr-1 text-[11px] leading-relaxed text-ink-800">
+                        <div className="model-notes max-h-[55vh] overflow-y-auto pr-1 text-[11px] leading-relaxed text-ink-800">
                           <MDContent text={detail.readme} />
                         </div>
                       </div>

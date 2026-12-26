@@ -90,6 +90,7 @@ function compactionFromRecord(message: unknown): ChatRow | null {
     kind: "compaction",
     key: `compaction:${String(record.id ?? summary.slice(0, 32))}`,
     summary,
+    at: messageStamp(record) || undefined,
     stats: {
       trigger: typeof stats?.trigger === "string" ? stats.trigger : undefined,
       contextTokensBefore: num(stats?.context_tokens_before),
@@ -148,6 +149,7 @@ export function toChatRow(row: TranscriptRow, at?: number): ChatRow {
       toolName: row.toolName,
       toolInput: row.toolInput,
       status: row.status,
+      ...(at && at > 0 ? { at } : {}),
       ...(row.result
         ? { result: { content: clip(row.result.content), isError: row.result.isError } }
         : {}),

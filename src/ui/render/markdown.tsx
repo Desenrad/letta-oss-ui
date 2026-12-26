@@ -1,8 +1,9 @@
 /* Markdown renderer (react-markdown + remark-gfm + highlight.js) used for assistant messages, memory and notes, with safe link/asset handling. */
-import { memo, useState } from "react";
+import { isValidElement, memo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
+import { useAppStore } from "../store";
 
 /**
  * A citation: a markdown link rendered as a compact chip with the domain and a
@@ -36,9 +37,17 @@ function InlineImage({ src, alt }: { src: string; alt: string }) {
   const [failed, setFailed] = useState(false);
   if (!src || failed) return null;
   const isWeb = /^https?:\/\//i.test(src);
+  const openFileViewer = useAppStore((state) => state.openFileViewer);
   return (
-    <figure className="group mt-3 w-fit max-w-full">
-      <div className="relative inline-block max-w-full overflow-hidden rounded-xl border border-border">
+    <figure className="md-inline-image group mt-3 w-fit max-w-full">
+      <div
+        className={`relative inline-block max-w-full overflow-hidden rounded-xl border border-border ${isWeb ? "cursor-zoom-in" : ""}`}
+        onClick={(event) => {
+          if (!isWeb) return;
+          event.stopPropagation();
+          openFileViewer({ path: src, name: alt || "image", kind: "image" });
+        }}
+      >
         <img
           className="block max-h-80 w-auto max-w-full object-contain"
           src={src}
@@ -50,7 +59,8 @@ function InlineImage({ src, alt }: { src: string; alt: string }) {
           <button
             type="button"
             className="absolute right-2 top-2 rounded-md bg-black/60 px-2 py-1 text-[11px] text-white opacity-0 transition-opacity hover:bg-black/80 group-hover:opacity-100"
-            onClick={async () => {
+            onClick={async (event) => {
+              event.stopPropagation();
               const result = await window.bridge.saveImage(src);
               setSaved(result.ok ? (result.path ?? "saved") : (result.error ?? "failed"));
             }}
@@ -184,7 +194,31 @@ function MDContent({ text }: { text: string }) {
         h1: (props) => <h1 className="mt-4 text-xl font-semibold text-ink-900" {...props} />,
         h2: (props) => <h2 className="mt-4 text-lg font-semibold text-ink-900" {...props} />,
         h3: (props) => <h3 className="mt-3 text-base font-semibold text-ink-800" {...props} />,
-        p: (props) => <p className="mt-2 leading-relaxed text-ink-800 first:mt-0" {...props} />,
+        p: ({ children, ...props }) => {
+          const items = Array.isArray(children) ? children : [children];
+          const meaningful = items.filter((child) => !(typeof child === "string" && child.trim() === ""));
+          const isMediaOrLink = (child: unknown) => {
+            if (!isValidElement<{ href?: unknown; src?: unknown }>(child)) return false;
+            return (
+              typeof child.props.href === "string" ||
+              typeof child.props.src === "string" ||
+              (child.type as { name?: string })?.name === "InlineImage"
+            );
+          };
+          const pillsOnly = meaningful.length > 0 && meaningful.every(isMediaOrLink);
+          return (
+            <p
+              className={
+                pillsOnly
+                  ? "mt-2 flex flex-wrap items-center justify-center gap-1.5 leading-relaxed text-ink-800 first:mt-0"
+                  : "mt-2 leading-relaxed text-ink-800 first:mt-0"
+              }
+              {...props}
+            >
+              {children}
+            </p>
+          );
+        },
         ul: (props) => <ul className="mt-2 ml-5 grid list-disc gap-1" {...props} />,
         ol: (props) => <ol className="mt-2 ml-5 grid list-decimal gap-1" {...props} />,
         li: ({ children, ...props }) => {
