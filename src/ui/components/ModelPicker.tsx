@@ -108,11 +108,31 @@ function LoadHint() {
         aria-hidden="true"
       >
         <path d="M4 0 C4 5 4 10 4 15" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1" strokeLinecap="round" />
-        <circle r="1.4" fill="currentColor">
-          <animateMotion dur="1.3s" repeatCount="indefinite" path="M4 0 C4 5 4 10 4 15" />
+        <circle r="1.4" fill="currentColor" opacity="0">
+          <animateMotion dur="1.5s" begin="0s" repeatCount="indefinite" path="M4 0 C4 5 4 10 4 15" />
+          <animate
+            attributeName="opacity"
+            dur="1.5s"
+            begin="0s"
+            repeatCount="indefinite"
+            values="0;1;1;0"
+            keyTimes="0;0.16;0.78;1"
+            calcMode="spline"
+            keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+          />
         </circle>
-        <circle r="1.1" fill="currentColor" opacity="0.7">
-          <animateMotion dur="1.3s" begin="0.55s" repeatCount="indefinite" path="M4 0 C4 5 4 10 4 15" />
+        <circle r="1.1" fill="currentColor" opacity="0">
+          <animateMotion dur="1.5s" begin="-0.75s" repeatCount="indefinite" path="M4 0 C4 5 4 10 4 15" />
+          <animate
+            attributeName="opacity"
+            dur="1.5s"
+            begin="-0.75s"
+            repeatCount="indefinite"
+            values="0;1;1;0"
+            keyTimes="0;0.16;0.78;1"
+            calcMode="spline"
+            keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+          />
         </circle>
       </svg>
     </>
