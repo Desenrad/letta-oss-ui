@@ -11,7 +11,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { droppedFilePath } from "../lib/droppedFile";
 import { contextFill } from "../lib/context";
 import { VoiceMic } from "./VoiceMic";
-import { VoiceSettingsButton } from "./VoiceSettingsButton";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { folderName, shortPath } from "../lib/format";
 import { NEW_CHAT, selectModel, useAppStore, type SearchMode } from "../store";
@@ -543,6 +542,82 @@ function fileUrlToPath(value: string): string {
   }
 }
 
+function ChatSettingsMenu() {
+  const openSettings = useAppStore((state) => state.openSettings);
+  const [open, setOpen] = useState(false);
+  const [show, setShow] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("oss-ui.chat.show") || "{}") as Record<string, boolean>;
+    } catch {
+      return {} as Record<string, boolean>;
+    }
+  });
+  const [textSize, setTextSize] = useState(() => localStorage.getItem("oss-ui.chat.textSize") || "medium");
+  const values = { reasoning: show.reasoning !== false, token_usage: show.token_usage !== false, compactions: show.compactions !== false };
+  const persist = (next: Record<string, boolean>, size = textSize) => {
+    setShow(next);
+    setTextSize(size);
+    try {
+      localStorage.setItem("oss-ui.chat.show", JSON.stringify(next));
+      localStorage.setItem("oss-ui.chat.textSize", size);
+    } catch {
+      // ignore storage failures
+    }
+    window.dispatchEvent(new CustomEvent("oss-ui-chat-display", { detail: { ...next, textSize: size } }));
+  };
+  const toggle = (key: keyof typeof values) => persist({ ...values, [key]: !values[key] });
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-label="Chat settings"
+        title="Chat settings"
+        onClick={() => setOpen((value) => !value)}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface-secondary text-muted hover:text-ink-800"
+      >
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.96 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.04A1.7 1.7 0 0 0 4.6 8.94a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3h4v.02A1.7 1.7 0 0 0 15.06 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 8.94a1.7 1.7 0 0 0 1.56 1.02H21v4h-.04A1.7 1.7 0 0 0 19.4 15Z" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open ? (
+        <>
+          <button type="button" aria-label="Close chat settings" className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
+          <div className="absolute bottom-10 right-0 z-50 w-64 rounded-xl border border-border bg-surface p-2 text-xs shadow-elevated">
+            <div className="px-2 pb-1 pt-1 text-[10px] uppercase tracking-wide text-muted">Show</div>
+            {[
+              ["reasoning", "Reasoning"],
+              ["token_usage", "Token usage"],
+              ["compactions", "Compactions"],
+            ].map(([key, label]) => (
+              <label key={key} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-surface-tertiary">
+                <input type="checkbox" className="accent-[var(--color-accent)]" checked={values[key as keyof typeof values]} onChange={() => toggle(key as keyof typeof values)} />
+                <span className="text-ink-800">{label}</span>
+              </label>
+            ))}
+            <div className="mt-2 border-t border-border px-2 pb-1 pt-2 text-[10px] uppercase tracking-wide text-muted">Text size</div>
+            <div className="flex items-center gap-1 px-1 py-1">
+              {["small", "medium", "large"].map((size) => (
+                <button key={size} type="button" onClick={() => persist(values, size)} className={`flex-1 rounded px-2 py-1 capitalize ${textSize === size ? "bg-surface-tertiary text-ink-900" : "text-muted hover:bg-surface-tertiary"}`}>
+                  {size}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 border-t border-border pt-1">
+              <button type="button" className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-ink-800 hover:bg-surface-tertiary" onClick={() => { setOpen(false); openSettings("dream"); }}>
+                Dreaming <span className="text-muted">&gt;</span>
+              </button>
+              <button type="button" className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-ink-800 hover:bg-surface-tertiary" onClick={() => { setOpen(false); openSettings("permissions"); }}>
+                Toolset <span className="text-muted">&gt;</span>
+              </button>
+            </div>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function Composer({ disabled }: { disabled: boolean }) {
   const activeId = useAppStore((state) => state.activeId);
   const key = activeId ?? NEW_CHAT;
@@ -1038,8 +1113,8 @@ export function Composer({ disabled }: { disabled: boolean }) {
               onSetWindow={setContextWindow}
             />
           ) : null}
+          <ChatSettingsMenu />
           <VoiceMic disabled={disabled} />
-          <VoiceSettingsButton />
           {running && activeId ? (
             <button
               type="button"

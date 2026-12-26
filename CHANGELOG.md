@@ -341,6 +341,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Settings ? Dream: trigger Off / On compaction / Every N steps; merge auto vs agent explicit review; review instructions; saved through reflection settings protocol.
 - Total Turn label muted and aligned to checkmark height; compaction ring uses exact stats.contextTokensAfter; Cookbook notes reorder/scroll, sort icon, Browse All, Strata-Compatible, README comment/image links.
 
+### Chat gear settings, right-click mic voice settings, mobile terminal icon-only, Cookbook fit markers/download icons/notes images, voice thinking prompt cleanup
+- Added chat gear popover (Show reasoning/tokens/compactions, Text size, Dreaming, Toolset); removed Voice pill/name; right-click mic opens Voice settings.
+- Cookbook HF rows fit badges FIT: GPU/GPU+RAM/SSD; SVG download/like icons; notes 55vh above downloads; images resolve/lazy-render; file GB vs runtime plan legend.
+- Mobile terminal text hidden leaving icon; voice presets no longer ask for thinking; Strata thinking off confirmed.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

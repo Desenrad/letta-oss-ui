@@ -49,11 +49,11 @@ const FIT_RANK: Record<CookbookRow["fit"], number> = {
 };
 
 const HUB_LABEL: Record<HubModelRepo["verdict"], string> = {
-  comfortable: "comfortable",
-  fits: "fits",
-  offload: "GPU + RAM",
-  too_big: "SSD/mmap",
-  unknown: "?",
+  comfortable: "FIT: GPU",
+  fits: "FIT: GPU",
+  offload: "FIT: GPU+RAM",
+  too_big: "FIT: SSD",
+  unknown: "checking fit",
 };
 const PLAN_LABEL: Record<string, string> = { gpu: "GPU only", ram: "GPU + RAM", ssd: "SSD/mmap (slow)", unknown: "?" };
 const PLAN_CLASS: Record<string, string> = {
@@ -1362,8 +1362,17 @@ export function ModelPicker({
                         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-800">
                           {repo.id}
                         </span>
-                        <span className="shrink-0 text-[9px] tabular-nums text-muted">
-                          ? {repo.downloads.toLocaleString()} ? ? {repo.likes.toLocaleString()}
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[9px] tabular-nums text-muted" title="Downloads">
+                          <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+                            <path d="M8 2v7m0 0 2.5-2.5M8 9 5.5 6.5M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                          {repo.downloads.toLocaleString()}
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[9px] tabular-nums text-muted" title="Likes">
+                          <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+                            <path d="M8 13.2S2.5 9.8 2.5 6.2A2.9 2.9 0 0 1 8 4.8a2.9 2.9 0 0 1 5.5 1.4C13.5 9.8 8 13.2 8 13.2Z" strokeLinejoin="round" />
+                          </svg>
+                          {repo.likes.toLocaleString()}
                         </span>
                         {repo.installed ? (
                           <span className="rounded px-1 py-[1px] text-[9px] uppercase text-success">
@@ -1450,11 +1459,15 @@ export function ModelPicker({
                         <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted">
                           Model notes
                         </div>
-                        <div className="max-h-60 overflow-y-auto pr-1 text-[11px] leading-relaxed text-ink-800">
+                        <div className="max-h-[55vh] overflow-y-auto pr-1 text-[11px] leading-relaxed text-ink-800">
                           <MDContent text={detail.readme} />
                         </div>
                       </div>
                     ) : null}
+                    <div className="rounded-md border border-border bg-surface-secondary px-2 py-1 text-[10px] leading-snug text-muted">
+                      <strong className="text-ink-700">File size GB</strong> is the download on disk.
+                      <strong className="ml-1 text-ink-700">GPU/RAM/SSD</strong> estimates runtime placement; SSD/mmap streams weights from disk (slow).
+                    </div>
                     {(detail.files ?? []).map((file) => {
                       const fileVerdict: HubModelRepo = {
                         ...detail,
@@ -1466,8 +1479,8 @@ export function ModelPicker({
                           <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-ink-800">
                             {file.name}
                           </span>
-                          <span className="text-[10px] tabular-nums text-muted">
-                            {file.sizeGb.toFixed(2)} GB
+                          <span className="text-[10px] tabular-nums text-muted" title="Download size on disk">
+                            Download {file.sizeGb.toFixed(2)} GB
                           </span>
                           <span className="hidden text-[9px] text-muted sm:inline">
                             {memoryPlanFor(file.sizeGb, detail.vramGb, detail.ramGb).plan === "ssd"

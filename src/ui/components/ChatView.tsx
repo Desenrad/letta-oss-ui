@@ -154,6 +154,35 @@ function inspectText(row: ChatRow): string {
 
 export function ChatView() {
   const activeId = useAppStore((state) => state.activeId);
+  const [chatDisplay, setChatDisplay] = useState(() => {
+    try {
+      const show = JSON.parse(localStorage.getItem("oss-ui.chat.show") || "{}") as Record<string, boolean>;
+      return {
+        reasoning: show.reasoning !== false,
+        token_usage: show.token_usage !== false,
+        compactions: show.compactions !== false,
+        textSize: localStorage.getItem("oss-ui.chat.textSize") || "medium",
+      };
+    } catch {
+      return { reasoning: true, token_usage: true, compactions: true, textSize: "medium" };
+    }
+  });
+  useEffect(() => {
+    const onDisplay = (event: Event) => {
+      const detail = (event as CustomEvent).detail as
+        | { reasoning?: boolean; token_usage?: boolean; compactions?: boolean; textSize?: string }
+        | undefined;
+      if (!detail) return;
+      setChatDisplay((current) => ({
+        reasoning: detail.reasoning ?? current.reasoning,
+        token_usage: detail.token_usage ?? current.token_usage,
+        compactions: detail.compactions ?? current.compactions,
+        textSize: detail.textSize ?? current.textSize,
+      }));
+    };
+    window.addEventListener("oss-ui-chat-display", onDisplay);
+    return () => window.removeEventListener("oss-ui-chat-display", onDisplay);
+  }, []);
   const agent = useAppStore((state) => state.agents.find((item) => item.id === state.agentId));
   const notesOpen = useAppStore((state) => (activeId ? (state.notesOpen[activeId] ?? false) : false));
   const toggleNotes = useAppStore((state) => state.toggleNotes);
@@ -218,14 +247,13 @@ export function ChatView() {
   // them, but they are not something the user typed, so never draw them.
   const visibleRows = useMemo(
     () =>
-      rows.filter(
-        (row) =>
-          !(
-            row.kind === "user" &&
-            /^\s*(?:<task-notification>|<skill_content)/i.test(row.text)
-          ),
-      ),
-    [rows],
+      rows.filter((row) => {
+        if (row.kind === "user" && /^\s*(?:<task-notification>|<skill_content)/i.test(row.text)) return false;
+        if (row.kind === "reasoning" && !chatDisplay.reasoning) return false;
+        if (row.kind === "compaction" && !chatDisplay.compactions) return false;
+        return true;
+      }),
+    [rows, chatDisplay.reasoning, chatDisplay.compactions],
   );
   // Group each agent turn (all rows after a user message until the next one)
   // so one continuous spline rail, origin diamond, and terminal stats line up.
@@ -474,7 +502,7 @@ export function ChatView() {
 
   return (
     <main
-      className="relative flex min-w-0 flex-1 flex-col bg-surface"
+      className={`relative flex min-w-0 flex-1 flex-col bg-surface chat-text-${chatDisplay.textSize} ${chatDisplay.token_usage ? "" : "hide-token-usage"}`}
       style={{ "--agent-name": JSON.stringify(agent?.name || "Dev") } as CSSProperties}
     >
       <header className="app-drag relative flex h-12 shrink-0 items-center justify-center gap-2 border-b border-border px-6">

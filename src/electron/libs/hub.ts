@@ -105,6 +105,15 @@ export async function searchHub(query: string, limit = 25): Promise<HubSearchRep
   return { query: trimmed, vramGb, ramGb, rows };
 }
 
+
+/** Resolve model-card image paths against the HF repo; return absolute URL. */
+function resolveReadmeAsset(repo: string, rawUrl: string): string {
+  const url = rawUrl.trim().replace(/^<|>$/g, "");
+  if (/^https?:\/\//i.test(url)) return url;
+  if (url.startsWith("//")) return `https:${url}`;
+  return `https://huggingface.co/${repo}/resolve/main/${url.replace(/^\.?\//, "")}`;
+}
+
 export async function hubRepoDetail(repo: string): Promise<HubModelRepo> {
   const fit = await getFitReport();
   const vramGb = fit.vramGb;
@@ -134,9 +143,10 @@ export async function hubRepoDetail(repo: string): Promise<HubModelRepo> {
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/<script[\s\S]*?<\/script>/gi, "")
       .replace(/<style[\s\S]*?<\/style>/gi, "")
-      .replace(/<img[^>]*src=["']([^"']+)["'][^>]*>/gi, "[image]($1)")
-      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_match, alt: string, url: string) =>
-        alt ? `[image: ${alt}](${url})` : `[image](${url})`)
+      .replace(/<img[^>]*src=["']([^"']+)["'][^>]*>/gi, (_match, url: string) =>
+        `![image](${resolveReadmeAsset(repo, url)})`)
+      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_match, alt: string, rawUrl: string) =>
+        `![${alt || "image"}](${resolveReadmeAsset(repo, rawUrl)})`)
       .replace(/\n{3,}/g, "\n\n")
       .trim();
     if (text.length > 14_000) text = `${text.slice(0, 14_000)}\n\n... (description truncated)`;

@@ -105,7 +105,7 @@ const AssistantMessage = ({ row, agentName = "Dev" }: { row: ChatTextRow; agentN
           <MDContent text={row.text} />
         </div>
       </div>
-      <div className="mt-1 flex w-full items-center justify-between gap-2 pl-1 text-[10px] text-muted-light">
+      <div className="say-footer mt-1 flex w-full items-center justify-between gap-2 pl-1 text-[10px] text-muted-light">
         {turnStats ? (
           <span
             className="inline-flex items-center gap-1.5 tabular-nums"

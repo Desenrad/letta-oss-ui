@@ -1003,3 +1003,7 @@ input:focus-visible {
   opacity: 0.72;
   white-space: nowrap;
 }
+
+.hide-token-usage .say-footer { display: none; }
+.chat-text-small .md-body { font-size: 12px; }
+.chat-text-large .md-body { font-size: 16px; }

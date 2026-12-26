@@ -10,7 +10,7 @@ const MAX_RECORD_MS = 60_000;
 const RMS_THRESHOLD = 0.012;
 
 const VOICE_PRESET =
-  "[VOICE MODE: This conversation is spoken aloud. Keep internal thinking very brief (at most one short paragraph). Never repeat a sentence you already said. " +
+  "[VOICE MODE: This conversation is spoken aloud. Do not think step by step; answer directly. Never repeat a sentence you already said. " +
   "Prefer concise spoken answers when natural, but finish your complete thought ? give a longer answer when asked for an idea, explanation, or opinion. " +
   "For simple replies or direct questions, answer immediately with no preamble and no 'working on it' line. When a request needs tools or is a longer task, begin with one short natural spoken sentence telling the user what you are about to do before any tool call. " +
   "Use web search/fetch or other tools ONLY when the request actually needs current facts, a lookup, or an action. " +
@@ -433,8 +433,12 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
       data-tour="voice"
       aria-label="Voice mode"
       aria-pressed={uiMode !== "off"}
-      title={title}
+      title={`${title} (right-click for voice settings)`}
       onClick={toggle}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        useAppStore.getState().openSettings("voice");
+      }}
       disabled={disabled}
       className={`${stateClass} flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-40`}
     >
