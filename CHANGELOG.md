@@ -472,6 +472,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Strata auto-load notifications/sound + missing Qwen4 preflight guidance
 - Switching to Strata from Cookbook/engine toggle now shows progress toast, completion/error toast, and load/error chime; missing Strata or Qwen4 files explain how to install/prepare.
 
+### Permission modes tour gets color-coded graphical cards
+- Three modes shown green/yellow/red with badge, glowing dot, power bars, and safety footer under concise intro.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

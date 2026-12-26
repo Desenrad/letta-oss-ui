@@ -79,7 +79,7 @@ const STEPS: TourStep[] = [
     id: "permissions",
     target: '[data-tour="permissions"]',
     title: "Permission modes: you stay in control",
-    body: "Letta agents are designed to be careful and ask before risky actions - but no agent is a guarantee. Ask first (the default) pauses shell commands and file edits for your approval. Accept edits allows file edits and still asks before commands. Full access skips prompts, so use it only when you trust the task. File tools always stay inside your working folder; shell commands can reach other paths your Windows account can. On normal projects this catches mistakes early - be extra careful with code that could harm your computer.",
+    body: "Letta agents are designed to be careful and ask before risky actions - but no agent is a guarantee, especially with code that could harm your computer. You choose how much the agent may do without asking:",
   },
   {
     id: "presets",
@@ -588,7 +588,7 @@ export function Onboarding() {
 
   const current = STEPS[step]!;
   const pad = 6;
-  const tipWidth = 380;
+  const tipWidth = current.id === "permissions" ? 430 : 380;
   const anchorRight = rect ? rect.left + rect.width + pad : 0;
   const roomRight = window.innerWidth - anchorRight;
   const SAFE_BOTTOM = 72; // clear the Windows taskbar even when the app window is borderless
@@ -690,6 +690,71 @@ export function Onboarding() {
             You can connect a provider now or later. Click a provider in the settings panel to open it and press
             Connect - blank optional fields use defaults.
           </p>
+        ) : null}
+        {current.id === "permissions" ? (
+          <div className="mt-2.5 grid gap-1.5">
+            {[
+              {
+                label: "Ask first",
+                badge: "DEFAULT / SAFEST",
+                detail: "Pauses shell commands and file edits for your OK.",
+                power: 1,
+                box: "border-success/45 bg-success/10",
+                labelClass: "text-success",
+                badgeClass: "border-success/50 bg-success/10 text-success",
+                dotClass: "bg-success shadow-[0_0_8px_var(--color-success)]",
+                barClass: "bg-success",
+              },
+              {
+                label: "Accept edits",
+                badge: "CAREFUL",
+                detail: "Edits files freely; still asks before commands.",
+                power: 2,
+                box: "border-warning/45 bg-warning/10",
+                labelClass: "text-warning",
+                badgeClass: "border-warning/50 bg-warning/10 text-warning",
+                dotClass: "bg-warning shadow-[0_0_8px_var(--color-warning)]",
+                barClass: "bg-warning",
+              },
+              {
+                label: "Full access",
+                badge: "MOST POWERFUL / USE WITH CARE",
+                detail: "Skips prompts - only for tasks you trust.",
+                power: 3,
+                box: "border-error/45 bg-error/10",
+                labelClass: "text-error",
+                badgeClass: "border-error/50 bg-error/10 text-error",
+                dotClass: "bg-error shadow-[0_0_8px_var(--color-error)]",
+                barClass: "bg-error",
+              },
+            ].map((mode) => (
+              <div key={mode.label} className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 ${mode.box}`}>
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${mode.dotClass}`} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`text-xs font-semibold ${mode.labelClass}`}>{mode.label}</span>
+                    <span className={`rounded-full border px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-wide ${mode.badgeClass}`}>
+                      {mode.badge}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[10px] leading-snug text-ink-700">{mode.detail}</div>
+                </div>
+                <span className="flex shrink-0 items-end gap-0.5" title={`Permission level ${mode.power} of 3`}>
+                  {[1, 2, 3].map((level) => (
+                    <span
+                      key={level}
+                      className={`w-1 rounded-sm ${level <= mode.power ? mode.barClass : "bg-border"}`}
+                      style={{ height: `${4 + level * 3}px` }}
+                    />
+                  ))}
+                </span>
+              </div>
+            ))}
+            <p className="text-[10px] leading-relaxed text-muted">
+              Green = safest, yellow = more convenient, red = most powerful. File tools always stay inside your working
+              folder; shell commands can reach other paths your Windows account can access.
+            </p>
+          </div>
         ) : null}
         {current.more ? (
           <div className="mt-2">
