@@ -346,6 +346,15 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Cookbook HF rows fit badges FIT: GPU/GPU+RAM/SSD; SVG download/like icons; notes 55vh above downloads; images resolve/lazy-render; file GB vs runtime plan legend.
 - Mobile terminal text hidden leaving icon; voice presets no longer ask for thinking; Strata thinking off confirmed.
 
+### Gear/theme outside-click, agent name in bubble, selectable agent icon + dominant glow, Dream UI, minimal voice chatter, terminal total time, README HTML cleanup
+- Gear and theme menus close outside/Escape; SVG chevrons; glyph guard test added.
+- Agent name moved inside output box before timestamp; robot icon and bubble aligned.
+- Agent status icon click selects image; resized PNG icon + dominant-color glow applied to icon/spline.
+- Dream cards selected state + step input only for step-count trigger.
+- Voice callouts minimized; mobile stall speech reduced to 75s/4min.
+- Turn duration moved to terminal checkmark before Total Turn tok.
+- README raw HTML stripped/converted; images hug content.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -37,10 +37,10 @@ function InlineImage({ src, alt }: { src: string; alt: string }) {
   if (!src || failed) return null;
   const isWeb = /^https?:\/\//i.test(src);
   return (
-    <figure className="group mt-3 max-w-full">
-      <div className="relative overflow-hidden rounded-xl border border-border">
+    <figure className="group mt-3 w-fit max-w-full">
+      <div className="relative inline-block max-w-full overflow-hidden rounded-xl border border-border">
         <img
-          className="max-h-80 w-auto max-w-full object-contain"
+          className="block max-h-80 w-auto max-w-full object-contain"
           src={src}
           alt={alt}
           loading="lazy"

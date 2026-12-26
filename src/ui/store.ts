@@ -133,6 +133,9 @@ type AppState = {
   rightPane: { path: string; text: string; line?: number; lineTick?: number; source?: "dev" | "user" } | null;
   /** Session-only Developer mode. Never persisted; always starts off. */
   developerMode: boolean;
+  /** Custom agent icon + dominant glow color (persisted in localStorage). */
+  agentIcon: { src: string; glow: string } | null;
+  setAgentIcon: (icon: { src: string; glow: string } | null) => void;
   setDeveloperMode: (on: boolean) => void;
   toggleDeveloperMode: () => void;
   /** Width of the right pane, as a fraction of the window, dragged by the user. */
@@ -605,6 +608,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   audioToastPlaying: false,
   rightPane: null,
   developerMode: false,
+  agentIcon: (() => {
+    try {
+      const raw = localStorage.getItem("oss-ui.agent.icon");
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { src?: string; glow?: string };
+      return parsed.src && parsed.glow ? { src: parsed.src, glow: parsed.glow } : null;
+    } catch {
+      return null;
+    }
+  })(),
   paneWidth: readPaneWidth(),
   notesOpen: {},
   notes: {},
@@ -1570,6 +1583,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     const pane = get().rightPane;
     if (!pane || pane.line === undefined) return;
     set({ rightPane: { path: pane.path, text: pane.text, source: pane.source } });
+  },
+  setAgentIcon: (icon) => {
+    try {
+      if (icon) localStorage.setItem("oss-ui.agent.icon", JSON.stringify(icon));
+      else localStorage.removeItem("oss-ui.agent.icon");
+    } catch {
+      // storage unavailable; still apply this session
+    }
+    set({ agentIcon: icon });
   },
   setDeveloperMode: (on) => {
     set((state) => ({

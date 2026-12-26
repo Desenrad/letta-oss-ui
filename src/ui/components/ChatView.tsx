@@ -734,9 +734,10 @@ export function ChatView() {
                       >
                         {isLastGroup && chat.lastTurnCancelled ? "\u2717" : "\u2713"}
                       </span>
-                      {isLastGroup && chat.lastTurn?.tokens ? (
-                        <span className="turn-terminal-total" title="Total tokens generated in this turn">
-                          Total Turn {Math.round(chat.lastTurn.tokens).toLocaleString()} tok
+                      {isLastGroup && (chat.lastTurn?.tokens || chat.lastTurn?.seconds) ? (
+                        <span className="turn-terminal-total" title="Turn duration and total tokens generated">
+                          {chat.lastTurn?.seconds ? `${formatDuration(chat.lastTurn.seconds)} ? ` : ""}
+                          Total Turn {Math.round(chat.lastTurn?.tokens ?? 0).toLocaleString()} tok
                         </span>
                       ) : null}
                     </>

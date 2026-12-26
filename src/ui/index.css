@@ -615,8 +615,8 @@ input:focus-visible {
   filter: grayscale(1) brightness(0.65);
 }
 @keyframes agent-glow {
-  0%, 100% { filter: drop-shadow(0 0 4px rgba(0, 255, 255, 0.6)) drop-shadow(0 0 10px rgba(0, 255, 255, 0.3)); }
-  50%      { filter: drop-shadow(0 0 8px rgba(0, 255, 255, 0.95)) drop-shadow(0 0 20px rgba(0, 255, 255, 0.55)); }
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(var(--agent-glow, 0, 255, 255), 0.6)) drop-shadow(0 0 10px rgba(var(--agent-glow, 0, 255, 255), 0.3)); }
+  50%      { filter: drop-shadow(0 0 8px rgba(var(--agent-glow, 0, 255, 255), 0.95)) drop-shadow(0 0 20px rgba(var(--agent-glow, 0, 255, 255), 0.55)); }
 }
 
 /* A toast rises into place instead of appearing, so it reads as arriving. */
@@ -957,7 +957,7 @@ input:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .ui-view-fade, .ui-list-fade { animation: none; }
   /* Static glow instead of a pulse: the state still reads, without motion. */
-  .agent-status-icon.is-running { filter: drop-shadow(0 0 8px rgba(0, 255, 255, 0.9)) drop-shadow(0 0 18px rgba(0, 255, 255, 0.5)); }
+  .agent-status-icon.is-running { filter: drop-shadow(0 0 8px rgba(var(--agent-glow, 0, 255, 255), 0.9)) drop-shadow(0 0 18px rgba(var(--agent-glow, 0, 255, 255), 0.5)); }
 }
 
 /* Code viewer line-number gutter: pseudo content stays out of selection offsets. */
@@ -1007,3 +1007,10 @@ input:focus-visible {
 .hide-token-usage .say-footer { display: none; }
 .chat-text-small .md-body { font-size: 12px; }
 .chat-text-large .md-body { font-size: 16px; }
+
+.turn-spline .spline-row--say .say-agent-name {
+  color: var(--mint, #9af5dc);
+  font: 700 10px var(--mono, monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}

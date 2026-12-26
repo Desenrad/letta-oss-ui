@@ -143,10 +143,20 @@ export async function hubRepoDetail(repo: string): Promise<HubModelRepo> {
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/<script[\s\S]*?<\/script>/gi, "")
       .replace(/<style[\s\S]*?<\/style>/gi, "")
+      .replace(/<br\s*\/?>/gi, "\n")
       .replace(/<img[^>]*src=["']([^"']+)["'][^>]*>/gi, (_match, url: string) =>
         `![image](${resolveReadmeAsset(repo, url)})`)
       .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_match, alt: string, rawUrl: string) =>
         `![${alt || "image"}](${resolveReadmeAsset(repo, rawUrl)})`)
+      .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => {
+        const clean = label.replace(/<[^>]+>/g, "").trim();
+        return `[${clean || href}](${href})`;
+      })
+      .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**")
+      .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*")
+      .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, "`$1`")
+      .replace(/<\/(div|p|section|details|summary)>/gi, "\n\n")
+      .replace(/<[^>]+>/g, "")
       .replace(/\n{3,}/g, "\n\n")
       .trim();
     if (text.length > 14_000) text = `${text.slice(0, 14_000)}\n\n... (description truncated)`;

@@ -249,7 +249,7 @@ const handlers: Handlers = {
     const result = await dialog.showOpenDialog(window, {
       properties: ["openFile", "multiSelections"],
       filters: [
-        { name: "Text and code", extensions: ["md", "txt", "json", "csv", "log", "jsonl", "yml", "yaml", "ps1", "ts", "tsx", "js", "py", "html", "css"] },
+        { name: "Text and code", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "md", "txt", "json", "csv", "log", "jsonl", "yml", "yaml", "ps1", "ts", "tsx", "js", "py", "html", "css"] },
         { name: "All files", extensions: ["*"] },
       ],
     });

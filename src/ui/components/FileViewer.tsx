@@ -128,7 +128,7 @@ function PdfView({ dataUrl }: { dataUrl: string }) {
           {pageNum} / {doc.numPages}
         </span>
         <button type="button" className="chip" disabled={pageNum >= doc.numPages} onClick={() => setPageNum((value) => value + 1)}>
-          next ›
+          next &gt;
         </button>
       </div>
       <div className="flex justify-center">

@@ -545,6 +545,23 @@ function fileUrlToPath(value: string): string {
 function ChatSettingsMenu() {
   const openSettings = useAppStore((state) => state.openSettings);
   const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
   const [show, setShow] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem("oss-ui.chat.show") || "{}") as Record<string, boolean>;
@@ -567,7 +584,7 @@ function ChatSettingsMenu() {
   };
   const toggle = (key: keyof typeof values) => persist({ ...values, [key]: !values[key] });
   return (
-    <div className="relative">
+    <div className="relative" ref={menuRef}>
       <button
         type="button"
         aria-label="Chat settings"
@@ -605,10 +622,10 @@ function ChatSettingsMenu() {
             </div>
             <div className="mt-2 border-t border-border pt-1">
               <button type="button" className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-ink-800 hover:bg-surface-tertiary" onClick={() => { setOpen(false); openSettings("dream"); }}>
-                Dreaming <span className="text-muted">&gt;</span>
+                Dreaming <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-muted" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m6 3 5 5-5 5" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
               <button type="button" className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-ink-800 hover:bg-surface-tertiary" onClick={() => { setOpen(false); openSettings("permissions"); }}>
-                Toolset <span className="text-muted">&gt;</span>
+                Toolset <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-muted" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m6 3 5 5-5 5" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
             </div>
           </div>

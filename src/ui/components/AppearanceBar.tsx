@@ -3,7 +3,7 @@
  * picker. Zoom is delegated to the Electron menu event path/main process and
  * remembered in localStorage; theme is applied as data-theme on the root.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HardwarePanel } from "./HardwarePanel";
 
 const THEMES = ["default", "cyberpunk", "terminal", "amber", "breve", "fui"] as const;
@@ -39,6 +39,7 @@ export function AppearanceBar() {
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [zoom, setZoom] = useState<number>(readZoom);
   const [open, setOpen] = useState(false);
+  const themeRef = useRef<HTMLDivElement>(null);
 
   // Electron's Ctrl+Plus accelerator only fires for the real plus key (Shift+=),
   // so the renderer owns zoom-in and the menu keeps the other two.
@@ -53,6 +54,23 @@ export function AppearanceBar() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && themeRef.current?.contains(event.target)) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (theme === "default") delete document.documentElement.dataset.theme;
@@ -79,7 +97,7 @@ export function AppearanceBar() {
   return (
     <div className="flex items-center gap-1">
       <HardwarePanel />
-      <div className="relative flex items-center gap-0.5 rounded-full border border-border bg-surface-secondary/90 px-1.5 py-1 text-[11px] text-ink-600 shadow-soft backdrop-blur">
+      <div ref={themeRef} className="relative flex items-center gap-0.5 rounded-full border border-border bg-surface-secondary/90 px-1.5 py-1 text-[11px] text-ink-600 shadow-soft backdrop-blur">
       <button
         type="button"
         aria-label="Zoom out"

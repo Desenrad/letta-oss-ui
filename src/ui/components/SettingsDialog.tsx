@@ -1495,7 +1495,14 @@ function DreamPanel() {
             { value: "compaction-event" as const, label: "On compaction", detail: "Run Dream after the context is compacted." },
             { value: "step-count" as const, label: "Every N steps", detail: "Run periodically after a number of steps." },
           ].map((option) => (
-            <label key={option.value} className="flex cursor-pointer items-start gap-2">
+            <label
+              key={option.value}
+              className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 transition-colors ${
+                current.trigger === option.value
+                  ? "border-accent/60 bg-accent/5"
+                  : "border-transparent hover:bg-surface-tertiary"
+              }`}
+            >
               <input
                 type="radio"
                 name="dream-trigger"
@@ -1511,11 +1518,12 @@ function DreamPanel() {
                 <input
                   type="number"
                   min={1}
+                  disabled={current.trigger !== "step-count"}
                   value={current.step_count}
                   onChange={(event) =>
                     setCurrent({ ...current, step_count: Math.max(1, Number(event.target.value) || 1) })
                   }
-                  className="field h-7 w-20 py-0 text-right font-mono text-xs"
+                  className="field h-7 w-20 py-0 text-right font-mono text-xs disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label="Steps between Dream runs"
                 />
               ) : null}
@@ -1530,7 +1538,14 @@ function DreamPanel() {
             { value: "auto" as const, label: "Apply automatically", detail: "Dream writes its memory updates directly." },
             { value: "explicit" as const, label: "Agent reviews before applying", detail: "Dream returns proposals for the agent to review." },
           ].map((option) => (
-            <label key={option.value} className="flex cursor-pointer items-start gap-2">
+            <label
+              key={option.value}
+              className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 transition-colors ${
+                current.merge === option.value
+                  ? "border-accent/60 bg-accent/5"
+                  : "border-transparent hover:bg-surface-tertiary"
+              }`}
+            >
               <input
                 type="radio"
                 name="dream-merge"

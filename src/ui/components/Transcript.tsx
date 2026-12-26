@@ -85,41 +85,24 @@ const AssistantMessage = ({ row, agentName = "Dev" }: { row: ChatTextRow; agentN
   const contentRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
   const leaked = parseLeakedCall(row.text);
-  const activeId = useAppStore((state) => state.activeId);
-  const turnStats = useAppStore((state) => {
-    if (!activeId) return undefined;
-    const stable = row.messageId ? `m:${row.messageId}` : `k:${row.key}`;
-    return state.messageStats[`${activeId}:${stable}`] ?? state.messageStats[`${activeId}:${row.key}`];
-  });
+  const agentIcon = useAppStore((state) => state.agentIcon);
   if (leaked) return <LeakedToolCall call={leaked} />;
   const stamp = formatStamp(row.at);
   return (
     <div className="spline-row spline-row--say relative w-full max-w-[74%]">
-      <img className="spline-agent-icon" src="/agent-icon.png" alt="" aria-hidden="true" />
-      <div className="say-agent-head" title={agentName}>{agentName}</div>
+      <img className="spline-agent-icon" src={agentIcon?.src ?? "/agent-icon.png"} alt="" aria-hidden="true" />
       <div className="min-w-0 break-words rounded-2xl border border-border bg-surface-secondary px-4 py-2.5">
-        {stamp ? (
-          <div className="mb-1 text-left font-mono text-[9px] tracking-wide text-muted-light">{stamp}</div>
-        ) : null}
+        <div className="mb-1 flex items-baseline gap-2">
+          <span className="say-agent-name" title={agentName}>{agentName}</span>
+          {stamp ? (
+            <span className="text-left font-mono text-[9px] tracking-wide text-muted-light">{stamp}</span>
+          ) : null}
+        </div>
         <div ref={contentRef}>
           <MDContent text={row.text} />
         </div>
       </div>
-      <div className="say-footer mt-1 flex w-full items-center justify-between gap-2 pl-1 text-[10px] text-muted-light">
-        {turnStats ? (
-          <span
-            className="inline-flex items-center gap-1.5 tabular-nums"
-            title="How long the turn took"
-          >
-            <span>
-              {turnStats.seconds < 60
-                ? `${turnStats.seconds.toFixed(1)}s`
-                : `${Math.floor(turnStats.seconds / 60)}m ${Math.round(turnStats.seconds % 60)}s`}
-            </span>
-          </span>
-        ) : (
-          <span />
-        )}
+      <div className="say-footer mt-1 flex w-full items-center justify-end gap-2 pl-1 text-[10px] text-muted-light">
         <div className="flex items-center gap-2">
           <SpeakButton text={row.text} />
           <button
@@ -180,7 +163,7 @@ function Compaction({ row }: { row: ChatCompactionRow }) {
       : null;
   return (
     <div className="spline-row spline-row--compaction relative w-full max-w-[74%] overflow-hidden rounded-xl border border-border bg-surface-secondary text-sm">
-      <img className="spline-agent-icon" src="/agent-icon.png" alt="" aria-hidden="true" />
+      <img className="spline-agent-icon" src={useAppStore.getState().agentIcon?.src ?? "/agent-icon.png"} alt="" aria-hidden="true" />
       <button
         type="button"
         onClick={() => setOpen(!open)}
