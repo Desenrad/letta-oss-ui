@@ -384,6 +384,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Hub search uses HF full=true tags/pipeline/library for capability filtering; empty filter states list active filters.
 - Installed table header sticky; hardware pills single non-wrapping row; removed verbose Scan/Memory-plan copy; README HTML indentation/images capped.
 
+### Cookbook pull row removed, web capability filtering fixed, load more + two-row results, image caps
+- Removed bottom pull-by-name row/PULL; hub results load 25 at a time with Load more.
+- HF result rows now two-line: name + download/like icons + fit pill; second line capability pills + params/size/license/updated.
+- Capability filter memo dependencies fixed (applies to web results); model notes images forced to 96px/240px.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

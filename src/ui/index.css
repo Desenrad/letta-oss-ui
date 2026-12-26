@@ -1027,8 +1027,8 @@ input:focus-visible {
   z-index: 2;
 }
 .model-notes .md-body img {
-  max-height: 140px;
-  max-width: 280px;
+  max-height: 96px !important;
+  max-width: 240px !important;
 }
 .model-notes .md-body .md-inline-image {
   margin-top: 0;

@@ -142,7 +142,6 @@ export function ModelPicker({
     vision: false,
     thinking: false,
   });
-  const [pullName, setPullName] = useState("");
   const [pulling, setPulling] = useState(false);
   // Load and unload outcomes go through the app-wide toast stack, so they are
   // still visible after the picker closes (a load takes minutes).
@@ -197,6 +196,7 @@ export function ModelPicker({
   const [capOpen, setCapOpen] = useState(false);
   const [modelNativeCap, setModelNativeCap] = useState<number | null>(null);
   const [hubBusy, setHubBusy] = useState(false);
+  const [hubLimit, setHubLimit] = useState(25);
   const [hubError, setHubError] = useState("");
   // Which hub request is the newest, so a stale response cannot overwrite it.
   const hubRequest = useRef(0);
@@ -257,14 +257,14 @@ export function ModelPicker({
     };
   }, [refreshLoaded]);
 
-  const searchHub = useCallback(async (term: string) => {
+  const searchHub = useCallback(async (term: string, limit = 25) => {
     // Only the newest search may write state: a slow earlier request must not
     // overwrite the results for what is now in the box.
     const request = ++hubRequest.current;
     setHubBusy(true);
     setHubError("");
     try {
-      const result = await window.bridge.searchHub(term);
+      const result = await window.bridge.searchHub(term, limit);
       if (request === hubRequest.current) setHub(result);
     } catch (error) {
       if (request === hubRequest.current) {
@@ -282,7 +282,8 @@ export function ModelPicker({
     const term = query.trim();
     const timer = setTimeout(() => {
       if (showInstalled) return;
-      void searchHub(term);
+      setHubLimit(25);
+      void searchHub(term, 25);
     }, 350);
     return () => clearTimeout(timer);
   }, [query, showInstalled, searchHub]);
@@ -329,11 +330,20 @@ export function ModelPicker({
     })?.nativeContext ??
     report?.rows.find((row) => row.loaded && row.nativeContext)?.nativeContext ??
     modelNativeCap;
+  const repoCapabilities = (repo: HubModelRepo): string[] => {
+    const haystack = `${repo.id} ${repo.pipelineTag ?? ""} ${repo.library ?? ""} ${(repo.tags ?? []).join(" ")}`.toLowerCase();
+    const caps: string[] = [];
+    if (/tool|function.?call|agent/.test(haystack)) caps.push("Tools");
+    if (/vision|image-text|multimodal|\bvl\b|image|video/.test(haystack)) caps.push("Vision");
+    if (/thinking|reasoning|\bthink\b|qwq|\br1\b|reason/.test(haystack)) caps.push("Thinking");
+    if (!caps.length) caps.push(repo.pipelineTag ? repo.pipelineTag.replace(/-/g, " ") : "Text");
+    return caps;
+  };
   const repoMatchesFilters = (repo: HubModelRepo) => {
     const haystack = `${repo.id} ${repo.pipelineTag ?? ""} ${repo.library ?? ""} ${(repo.tags ?? []).join(" ")}`.toLowerCase();
-    if (need.tools && !/tool|function.?call|agent|chat|instruct/.test(haystack)) return false;
+    if (need.tools && !/tool|function.?call|agent/.test(haystack)) return false;
     if (need.vision && !/vision|image-text|multimodal|\bvl\b|image|video/.test(haystack)) return false;
-    if (need.thinking && !/thinking|reasoning|\bthink\b|qwq|r1|reason/.test(haystack)) return false;
+    if (need.thinking && !/thinking|reasoning|\bthink\b|qwq|\br1\b|reason/.test(haystack)) return false;
     if (strataOnly && !/qwen4|qwen-4/.test(repo.id.toLowerCase())) return false;
     return true;
   };
@@ -360,7 +370,7 @@ export function ModelPicker({
       default: list.sort((a, b) => b.downloads + b.likes * 8 - (a.downloads + a.likes * 8)); break;
     }
     return list;
-  }, [hub, hubSort]);
+  }, [hub, hubSort, need, strataOnly]);
 
   const openDetail = (repo: string) => {
     setDetailBusy(true);
@@ -390,7 +400,7 @@ export function ModelPicker({
   // so there is no state write during render.
   const openWindow = () => {
     setOpen(true);
-    if (!hub) void searchHub("");
+    if (!hub) void searchHub("", 25);
     if (!report) void scan();
   };
 
@@ -1061,7 +1071,10 @@ export function ModelPicker({
                   onKeyDown={(event) => {
                     if (event.key !== "Enter") return;
                     if (showInstalled) void scan();
-                    else void searchHub(query.trim());
+                    else {
+                      setHubLimit(25);
+                      void searchHub(query.trim(), 25);
+                    }
                   }}
                   placeholder="Search Hugging Face GGUF models..."
                   className="field min-w-[220px] flex-1"
@@ -1072,7 +1085,8 @@ export function ModelPicker({
                   onClick={() => {
                     if (showInstalled) {
                       setShowInstalled(false);
-                      void searchHub(query.trim());
+                      setHubLimit(25);
+                      void searchHub(query.trim(), 25);
                     } else {
                       setShowInstalled(true);
                     }
@@ -1167,44 +1181,7 @@ export function ModelPicker({
                 </div>
               </div>
 
-              <div className="mt-2 flex items-center gap-2">
-                <input
-                  value={pullName}
-                  onChange={(event) => setPullName(event.target.value)}
-                  placeholder="Pull any model by name, e.g. qwen3.5:9b"
-                  className="field min-w-[240px] flex-1 font-mono text-[11px]"
-                />
-                <button
-                  type="button"
-                  className="chip"
-                  disabled={pulling || pullName.trim().length === 0}
-                  onClick={() => {
-                    const name = pullName.trim();
-                    setPulling(true);
-                    const notice = startNotice(`Pulling ${name}...`, "From the Ollama registry");
-                    void window.bridge
-                      .pullModel(name)
-                      .then((result) => {
-                        notice.finish(
-                          result.ok ? `${name} downloaded` : `Could not pull ${name}`,
-                          result.ok ? "done" : "error",
-                          result.error,
-                        );
-                        return result.ok ? scan() : undefined;
-                      })
-                      .catch((error: unknown) => {
-                        notice.finish(
-                          `Could not pull ${name}`,
-                          "error",
-                          error instanceof Error ? error.message : String(error),
-                        );
-                      })
-                      .finally(() => setPulling(false));
-                  }}
-                >
-                  {pulling ? "pulling..." : "PULL"}
-                </button>
-              </div>
+
 
               {report ? (
                 <div className="mt-2 flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap text-[10px] [scrollbar-width:none]">
@@ -1447,31 +1424,42 @@ export function ModelPicker({
                         key={repo.id}
                         type="button"
                         onClick={() => openDetail(repo.id)}
-                        className={`flex w-full items-center gap-2 rounded border border-border/50 px-3 py-1.5 text-left hover:bg-surface-tertiary ${
+                        className={`flex w-full flex-col gap-1 rounded border border-border/50 px-3 py-2 text-left hover:bg-surface-tertiary ${
                           detail?.id === repo.id ? "bg-accent/10" : ""
                         }`}
                       >
-                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-800">
-                          {repo.id}
-                        </span>
-                        <span className="inline-flex shrink-0 items-center gap-1 text-[9px] tabular-nums text-muted" title="Downloads">
-                          <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
-                            <path d="M8 2v7m0 0 2.5-2.5M8 9 5.5 6.5M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                          {repo.downloads.toLocaleString()}
-                        </span>
-                        <span className="inline-flex shrink-0 items-center gap-1 text-[9px] tabular-nums text-muted" title="Likes">
-                          <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
-                            <path d="M8 13.2S2.5 9.8 2.5 6.2A2.9 2.9 0 0 1 8 4.8a2.9 2.9 0 0 1 5.5 1.4C13.5 9.8 8 13.2 8 13.2Z" strokeLinejoin="round" />
-                          </svg>
-                          {repo.likes.toLocaleString()}
-                        </span>
-                        {repo.installed ? (
-                          <span className="rounded px-1 py-[1px] text-[9px] uppercase text-success">
-                            installed
+                        <span className="flex w-full items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-800">
+                            {repo.id}
                           </span>
-                        ) : null}
-                        <HubBadge repo={repo} />
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[9px] tabular-nums text-muted" title="Downloads">
+                            <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+                              <path d="M8 2v7m0 0 2.5-2.5M8 9 5.5 6.5M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                            {repo.downloads.toLocaleString()}
+                          </span>
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[9px] tabular-nums text-muted" title="Likes">
+                            <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+                              <path d="M8 13.2S2.5 9.8 2.5 6.2A2.9 2.9 0 0 1 8 4.8a2.9 2.9 0 0 1 5.5 1.4C13.5 9.8 8 13.2 8 13.2Z" strokeLinejoin="round" />
+                            </svg>
+                            {repo.likes.toLocaleString()}
+                          </span>
+                          {repo.installed ? (
+                            <span className="rounded px-1 py-[1px] text-[9px] uppercase text-success">installed</span>
+                          ) : null}
+                          <HubBadge repo={repo} />
+                        </span>
+                        <span className="flex w-full flex-wrap items-center gap-1.5 pl-1 text-[9px] text-muted">
+                          {repoCapabilities(repo).map((cap) => (
+                            <span key={cap} className="rounded-full border border-border bg-surface-secondary px-1.5 py-0.5 uppercase tracking-wide text-ink-700">
+                              {cap}
+                            </span>
+                          ))}
+                          {repo.paramsB ? <span>{repo.paramsB}B params</span> : null}
+                          {repo.bestSizeGb ? <span>{repo.bestSizeGb.toFixed(2)} GB</span> : null}
+                          {repo.license ? <span>{repo.license}</span> : null}
+                          {repo.lastModified ? <span>updated {repo.lastModified.slice(0, 10)}</span> : null}
+                        </span>
                       </button>
                     ))}
                     {hub && sortedHubRows.length === 0 && !hubBusy ? (
@@ -1494,6 +1482,22 @@ export function ModelPicker({
                         Type in the search box to search Hugging Face GGUF models, or use INSTALLED
                         to switch to models already on this machine.
                       </p>
+                    ) : null}
+                    {hub && hub.rows.length > 0 && hub.rows.length >= hubLimit ? (
+                      <div className="flex justify-center py-2">
+                        <button
+                          type="button"
+                          className="chip uppercase"
+                          disabled={hubBusy}
+                          onClick={() => {
+                            const next = hubLimit + 25;
+                            setHubLimit(next);
+                            void searchHub(query.trim(), next);
+                          }}
+                        >
+                          {hubBusy ? "loading..." : `Load more (${hubLimit + 25})`}
+                        </button>
+                      </div>
                     ) : null}
                   </div>
                 )}
