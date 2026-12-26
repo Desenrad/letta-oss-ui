@@ -1,3 +1,10 @@
+/*
+ * Memory map shell and toolbar: Style/Look/Colors/Edit/Reset/Fullscreen/
+ * Unreferenced controls, persisted map settings (localStorage + shared
+ * map-settings.json for the phone portal), bucket offset editing/undo, and
+ * the right-side appearance panel. Renders MemoryMap3D with the chosen
+ * appearance, layout style and saved offsets.
+ */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { DEFAULT_MAP_APPEARANCE, MemoryMap3D, type BucketOffsets, type MapAppearance } from "./MemoryMap3D";

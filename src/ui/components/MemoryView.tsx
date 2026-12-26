@@ -1,3 +1,9 @@
+/*
+ * Memory tab layout: left memory file tree, center markdown file viewer/editor
+ * (with History/Delete), and right Memory Map (MemoryMap3D) in a resizable
+ * pane or fullscreen view. Loads memory files from the store and owns the
+ * map/file split widths.
+ */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as Dialog from "@radix-ui/react-dialog";

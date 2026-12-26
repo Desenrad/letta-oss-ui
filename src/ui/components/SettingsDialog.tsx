@@ -1,3 +1,9 @@
+/*
+ * Settings dialog (Connection, Providers, Presets, Permissions, Voice, Wire,
+ * Usage, Developer). Each tab is a panel component; settings writes go through
+ * saveSettings({...}) which calls the bridge. The Developer tab toggles
+ * developerMode, exposing Inspect/Search code and the Dev Mode overlay.
+ */
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { isCriticalTool, useAppStore, type SettingsTab } from "../store";

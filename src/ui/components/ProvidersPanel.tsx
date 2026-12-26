@@ -1,3 +1,9 @@
+/*
+ * Providers settings tab: connect/disconnect API providers (OpenAI,
+ * Anthropic, OpenRouter, etc.) and local OpenAI-compatible servers (Ollama,
+ * LM Studio, Strata). Lists provider connections and stores keys through
+ * provider bridge calls; the composer's provider warning links here.
+ */
 import { useMemo, useState } from "react";
 import { useAppStore } from "../store";
 import type { ProviderSummary } from "../types";

@@ -1,3 +1,9 @@
+/*
+ * Left sidebar: agent switcher, new chat, Memory/Chat view toggle, chat
+ * search, pinned/recent/archived conversations, chat media strip, connection
+ * badge and settings button. Owns its own dropdown menus; all data comes from
+ * the store and actions call store methods.
+ */
 import { useEffect, useState, useRef,
 } from "react";
 import * as Dialog from "@radix-ui/react-dialog";

@@ -301,6 +301,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - FilePane displays line numbers, opens source at target line with scroll+flash, Find is a magnifier icon top-right. Developer Inspect/Search results pass line numbers.
 - Ctrl+Shift+J toggles Developer mode; red inner-glow border + large faint "Dev Mode" watermark; manual module comment pass continues on 8 more files.
 
+### Line gutter far left, glow-only dev overlay, watermark behind panes, Inspect exact JSX/CSS lines, comment pass 3
+- FilePane line numbers now sit at the far left; read content padded inside rows. Dev overlay keeps red inner glow without solid border; Dev Mode watermark limited to chat column and behind code/notes panes.
+- Inspect now searches distinctive class names to show exact JSX/CSS lines (say-agent-head -> Transcript.tsx/index.css) alongside component declarations; manual comments batch 3 on 8 more files.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

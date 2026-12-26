@@ -1,3 +1,9 @@
+/*
+ * Per-chat notes notepad (right side of the chat row, below the locked
+ * header): preview/edit toggle, autosave after typing pauses, polls for agent
+ * rewrites via setNotes, optional markdown/obsidian rendering. Height is 100%
+ * of the chat row (no header offset).
+ */
 // The per-chat notepad. Both sides write here: the user types, and the agent
 // reads it (it is sent with every turn) and can rewrite it with setNotes.
 // One panel per conversation: switching chats switches notes.
@@ -49,7 +55,7 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
 
   return (
     <div
-      className="flex min-h-0 shrink-0"
+      className="relative z-40 flex min-h-0 shrink-0"
       style={{ width: `${Math.round(width * 100)}%`, height: "100%" }}
     >
       <SplitHandle value={width} onChange={setWidth} />

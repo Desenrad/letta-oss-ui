@@ -1,3 +1,8 @@
+/*
+ * Top-right "hardware" chip: opens the live GPU/CPU/RAM readout and local
+ * model/engine controls. Reads hardware/fit data from the bridge; presentation
+ * only, no persistent state.
+ */
 import { useCallback, useState } from "react";
 import type { BenchmarkResult, FitReport, ModelInfo, RebuildResult } from "../../electron/types";
 import { useAppStore } from "../store";

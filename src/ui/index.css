@@ -949,10 +949,13 @@ input:focus-visible {
 }
 
 /* Code viewer line-number gutter: pseudo content stays out of selection offsets. */
+.file-pane-line {
+  padding-left: 3.5rem;
+}
 .file-pane-line::before {
   content: attr(data-line);
   position: absolute;
-  left: 0;
+  left: 0.25rem;
   top: 0;
   width: 2.5rem;
   padding-right: 0.6rem;

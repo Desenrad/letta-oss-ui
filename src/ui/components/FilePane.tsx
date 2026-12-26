@@ -203,7 +203,7 @@ export function FilePane() {
           the floating AppearanceBar with the hardware and zoom controls sits
           above that line, and must never be covered by an opened file. */}
       <aside
-        className="flex min-w-0 shrink-0 flex-col border-l border-border bg-surface-secondary"
+        className="relative z-40 flex min-w-0 shrink-0 flex-col border-l border-border bg-surface-secondary"
         style={{ width: `${Math.round(paneWidth * 100)}%` }}
       >
         {/* Same h-12 as the chat header so the top borders line up. */}
@@ -325,7 +325,7 @@ export function FilePane() {
               event.preventDefault();
               setSelection({ start: target.selectionStart, end: target.selectionEnd });
             }}
-            className="absolute inset-0 resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words bg-transparent py-3 pl-14 pr-3 font-mono text-[12px] leading-5 text-ink-900 focus:outline-none"
+            className="absolute inset-0 resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words bg-transparent py-3 pl-3 pr-3 font-mono text-[12px] leading-5 text-ink-900 focus:outline-none"
           />
         ) : (
           <div
@@ -341,7 +341,7 @@ export function FilePane() {
               if (event.key === "Enter") setEditing(true);
             }}
             onMouseUp={referenceSelection}
-            className="absolute inset-0 cursor-text overflow-y-auto overflow-x-hidden py-3 pl-14 pr-3 font-mono text-[12px] leading-5 text-ink-900"
+            className="absolute inset-0 cursor-text overflow-y-auto overflow-x-hidden py-3 pr-3 font-mono text-[12px] leading-5 text-ink-900"
           >
             {lines.map((line, index) => (
               <div

@@ -1,3 +1,9 @@
+/*
+ * First-run feature tour overlay: steps highlight controls via data-tour
+ * attributes and explain chat, memory, models, voice and phone portal.
+ * Completion/skip state is persisted; developer builds currently force-show
+ * it for iteration.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store";
 

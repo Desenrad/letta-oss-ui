@@ -8,7 +8,7 @@
  *    file:line + snippet matches; click to open in the right pane.
  * File mapping is dev-server only; production falls back to component names.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { CloseIcon } from "./icons";
 
@@ -60,6 +60,19 @@ function describe(element: Element): Omit<Selection, "sources"> {
   };
 }
 
+const UTILITY_CLASS = /^(flex|grid|block|inline|hidden|relative|absolute|fixed|sticky|items-|justify-|content-|self-|gap-|space-|p[xytrbl]?-|m[xytrbl]?-|w-|h-|min-|max-|text-|font-|leading-|tracking-|rounded|border|bg-|shadow|opacity-|overflow|shrink|grow|basis|truncate|whitespace|break-|select-|cursor-|pointer-|transition|duration-|ease-|animate-|hover:|focus:|disabled:|group|sr-only|uppercase|lowercase|capitalize|tabular|z-|top-|left-|right-|bottom-|inset-|col-|row-|order-|translate-|scale-|rotate-|origin-|will-change|uppercase|lowercase)/;
+
+function distinctiveClasses(className: string): string[] {
+  return className
+    .split(/\s+/)
+    .filter((name) => name.length >= 5 && !UTILITY_CLASS.test(name))
+    .sort((a, b) => {
+      const score = (value: string) => (value.includes("__") ? 4 : value.includes("--") ? 3 : value.includes("-") ? 2 : 1) * 10 + value.length;
+      return score(b) - score(a);
+    })
+    .slice(0, 4);
+}
+
 /** Appears only when Developer mode is enabled in Settings. */
 export function DeveloperInspector() {
   const enabled = useAppStore((state) => state.settings?.developerMode ?? false);
@@ -72,6 +85,7 @@ export function DeveloperInspector() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Array<{ file: string; line: number; text: string }>>([]);
   const [searching, setSearching] = useState(false);
+  const selectionSeq = useRef(0);
 
   useEffect(() => {
     if (!enabled) {
@@ -148,6 +162,38 @@ export function DeveloperInspector() {
       setSelection({ ...info, sources });
       setActive(false);
       setRect(null);
+      // Component source info only points at the component declaration. Search
+      // the element's distinctive class names to also surface the exact JSX
+      // line (e.g. say-agent-head) and its CSS rule.
+      const seq = ++selectionSeq.current;
+      const classes = distinctiveClasses(info.classes);
+      if (classes.length > 0) {
+        void Promise.all(
+          classes.map((name) =>
+            fetch(`/__source-search?q=${encodeURIComponent(name)}`, { cache: "no-store" })
+              .then((response) => (response.ok ? response.json() : { matches: [] }))
+              .then((data: { matches?: Array<{ file: string; line: number; text: string }> }) =>
+                (data.matches ?? [])
+                  .filter((match) => match.text.toLowerCase().includes(name.toLowerCase()))
+                  .slice(0, 2)
+                  .map((match) => ({ name: `class ${name}`, file: match.file, line: match.line })),
+              )
+              .catch(() => []),
+          ),
+        ).then((groups) => {
+          const seen = new Set<string>();
+          const extra = groups.flat().filter((entry) => {
+            const key = `${entry.file}:${entry.line}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+          if (extra.length === 0 || seq !== selectionSeq.current) return;
+          setSelection((current) =>
+            current ? { ...current, sources: [...extra, ...current.sources].slice(0, 8) } : current,
+          );
+        });
+      }
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
