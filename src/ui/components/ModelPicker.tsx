@@ -11,6 +11,7 @@ import type {
 import { judgeHubSize, readModelSpeeds } from "../lib/format";
 import { playChime } from "../lib/chime";
 import { useAppStore } from "../store";
+import { AgentStatusIcon } from "./AgentStatusIcon";
 
 /**
  * The model window, modelled on Odysseus's cookbook: hardware chips from a scan,
@@ -87,12 +88,14 @@ export function ModelPicker({
   value,
   onChange,
   className,
+  running = false,
 }: {
   value: string | null;
   models: ModelOption[];
   onChange: (handle: string) => void;
   className?: string;
   placement?: string;
+  running?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [report, setReport] = useState<CookbookReport | null>(null);
@@ -119,6 +122,7 @@ export function ModelPicker({
   const [hoveredRow, setHoveredRow] = useState<string | null>(null);
   const [strataOnly, setStrataOnly] = useState(false);
   const [strataStatus, setStrataStatus] = useState<{ running: boolean; models: string[] } | null>(null);
+  const [strataUnloading, setStrataUnloading] = useState(false);
   const [strataMessage, setStrataMessage] = useState("");
   const [strataBusy, setStrataBusy] = useState(false);
   useEffect(() => {
@@ -392,7 +396,7 @@ export function ModelPicker({
   const strataSelected = Boolean(value?.startsWith("openai-compatible/"));
   const strataChecked = strataStatus !== null;
   const strataLoaded = strataSelected && strataStatus?.running === true;
-  const strataDown = strataSelected && strataStatus?.running === false;
+  const loadedNow = strataSelected ? Boolean(strataStatus?.running) : Boolean(selectedLoaded);
   // A model being pulled into memory: loading is not instant (11s warm on this
   // machine), and without this the chip just sat on "cold" while nothing happened.
   const [loadingModel, setLoadingModel] = useState<string | null>(null);
@@ -451,84 +455,9 @@ export function ModelPicker({
 
   const loading = loadingModel !== null;
 
-  /**
-   * Bring a model into memory without changing the selection. A served GGUF is
-   * started as a llama-server; an Ollama model is warmed through its registry.
-   * A served model needs its full path, which the picker handle carries.
-   */
-  const load = useCallback(
-    async (handle: string) => {
-      if (loadingModel !== null) return;
-      setLoadingModel(handle);
-      if (handle.startsWith("openai-compatible/")) {
-        const notice = startNotice("Starting Strata...", "Stopping llama.cpp and loading the Strata preset");
-        try {
-          const result = await window.bridge.switchLocalEngine({ engine: "strata" });
-          if (result.ok && result.handle) {
-            void useAppStore.getState().refreshModels(true);
-            onChange(result.handle);
-            const status = await window.bridge.getStrataStatus();
-            setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
-            notice.finish("Strata ready", "done", result.model ?? result.handle);
-          } else {
-            notice.finish("Could not start Strata", "error", result.error);
-          }
-        } finally {
-          setLoadingModel(null);
-        }
-        return;
-      }
-      const name = handle.replace(/^ollama\//, "").split(/[\\/]/).pop() ?? handle;
-      const notice = startNotice(`Loading ${name}...`, "Pulling the weights into memory");
-      // Ollama reports no percentage, and llama-server only answers once it is
-      // ready, so the bar stays indeterminate: honest motion, not fake data.
-      // A served model can be 14 GB off disk, which is minutes, so the elapsed
-      // seconds are the only truthful progress there is.
-      const started = Date.now();
-      const tick = window.setInterval(() => {
-        notice.update(0, `Loading ${name}... ${Math.round((Date.now() - started) / 1000)}s`);
-      }, 1_000);
-      try {
-        const result = handle.startsWith("ollama/")
-          ? await window.bridge.warmModel(handle).then((entry) => ({
-              ok: entry.ok,
-              model: entry.model,
-              detail: undefined as string | undefined,
-            }))
-          : await window.bridge.loadModel(handle, windowLimit);
-        const seconds = Math.round((Date.now() - started) / 1000);
-        if (result.ok) {
-          notice.finish(`${result.model} loaded`, "done", `Ready in ${seconds}s`);
-          void playChime("load");
-        } else {
-          notice.finish(`Could not load ${result.model}`, "error", result.detail);
-        }
-        // Select the id the server actually serves (a bare file name), not the
-        // path that was used to start it: the harness can only address the model
-        // by that id, and a path handle fails the next send with "Unknown model
-        // ... for provider llama-cpp".
-        if (result.ok) onChange(result.model);
-      } catch (error) {
-        notice.finish(
-          "Could not load model",
-          "error",
-          error instanceof Error ? error.message : String(error),
-        );
-      } finally {
-        window.clearInterval(tick);
-        await refreshLoaded();
-        // A model that just came up (or went away) changes what the harness can
-        // address: it only learns served models by rediscovery. Refreshing here
-        // keeps the picker and the next send in step without a failed turn.
-        void useAppStore.getState().refreshModels(true);
-        setLoadingModel(null);
-      }
-    },
-    [loadingModel, onChange, refreshLoaded, startNotice, windowLimit],
-  );
-
   return (
     <>
+      <AgentStatusIcon running={Boolean(running)} loaded={loadedNow} />
       <span
         data-tour="model-picker"
         className={`chip group min-w-0 max-w-[22rem] ${className ?? ""}`}
@@ -540,7 +469,7 @@ export function ModelPicker({
                 ? "Checking the Strata engine on :8091..."
                 : strataLoaded
                   ? `Loaded by Strata on :8091 (${strataStatus?.models[0] ?? "model"}).`
-                  : "Strata engine is not answering on :8091. Click to start it."
+                  : "Strata engine is not answering on :8091. Open Cookbook to start it."
               : selectedLoaded
                 ? `Loaded: ${selectedLoaded.sizeGb.toFixed(1)} GB, ${selectedLoaded.vramGb.toFixed(1)} GB on GPU.`
                 : value
@@ -559,75 +488,53 @@ export function ModelPicker({
               <span className="block h-full w-1/3 animate-[loadingbar_1.1s_ease-in-out_infinite] rounded bg-accent" />
             </span>
           ) : null}
-          {/* The status dot doubles as the memory control: hovering a loaded
-              model turns the dot into an X (unload), a cold one into a check
-              (load), so neither needs an extra chip. */}
-          {strataSelected ? (
-            strataLoaded ? (
-              <button
-                type="button"
-                aria-label="Unload Strata model"
-                title="Stop Strata and unload the model on :8091"
-                disabled={loading}
-                className="relative inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  const notice = startNotice("Stopping Strata and unloading the model...");
-                  void window.bridge
-                    .unloadStrata()
-                    .then(async (result) => {
-                      notice.finish(
-                        result.ok ? "Strata stopped - model unloaded" : "Could not stop Strata",
-                        result.ok ? "done" : "error",
-                        result.error,
-                      );
-                      if (result.ok) void playChime("unload");
-                      const status = await window.bridge.getStrataStatus().catch(() => null);
-                      if (status) setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
-                      void useAppStore.getState().refreshModels(true);
-                      void refreshLoaded();
-                    })
-                    .catch((error: unknown) => {
-                      notice.finish(
-                        "Could not stop Strata",
-                        "error",
-                        error instanceof Error ? error.message : String(error),
-                      );
-                    });
-                }}
-              >
-                <span className="absolute inline-block h-1.5 w-1.5 rounded-full bg-success group-hover:opacity-0" />
-                <span className="absolute hidden text-[10px] font-bold leading-none text-error group-hover:inline">
-                  {"\u2715"}
-                </span>
-              </button>
-            ) : !strataChecked ? (
-              <span className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent" title="Checking Strata on :8091" />
-            ) : (
-              <button
-                type="button"
-                aria-label="Start Strata"
-                title="Strata is not running. Click to start it on :8091"
-                disabled={loading}
-                className="relative inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void load(value ?? "");
-                }}
-              >
-                <span className={`inline-block h-1.5 w-1.5 rounded-full ${strataDown ? "bg-error" : "bg-muted"}`} />
-              </button>
-            )
-          ) : selectedLoaded ? (
+          {/* No status dot: an unloaded model shows nothing; a loaded model
+              shows a clean unload X (Strata stops the engine first). */}
+          {strataSelected && strataLoaded ? (
+            <button
+              type="button"
+              aria-label="Unload Strata model"
+              title="Stop Strata and unload the model on :8091"
+              disabled={loading || strataUnloading}
+              className="relative inline-flex h-3 w-3 shrink-0 items-center justify-center text-[10px] font-bold leading-none text-muted hover:text-error disabled:opacity-40"
+              onClick={(event) => {
+                event.stopPropagation();
+                setStrataUnloading(true);
+                const notice = startNotice("Stopping Strata and unloading the model...");
+                void window.bridge
+                  .unloadStrata()
+                  .then(async (result) => {
+                    notice.finish(
+                      result.ok ? "Strata stopped - model unloaded" : "Could not stop Strata",
+                      result.ok ? "done" : "error",
+                      result.error,
+                    );
+                    if (result.ok) void playChime("unload");
+                    const status = await window.bridge.getStrataStatus().catch(() => null);
+                    if (status) setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
+                    void useAppStore.getState().refreshModels(true);
+                    await refreshLoaded();
+                  })
+                  .catch((error: unknown) => {
+                    notice.finish(
+                      "Could not stop Strata",
+                      "error",
+                      error instanceof Error ? error.message : String(error),
+                    );
+                  })
+                  .finally(() => setStrataUnloading(false));
+              }}
+            >
+              {strataUnloading ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted" /> : "\u2715"}
+            </button>
+          ) : !strataSelected && selectedLoaded ? (
             <button
               type="button"
               aria-label="Unload model"
               title="Unload from memory now instead of waiting out the keep-alive"
-              className="relative inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center"
+              className="relative inline-flex h-3 w-3 shrink-0 items-center justify-center text-[10px] font-bold leading-none text-muted hover:text-error"
               onClick={(event) => {
-                // The chip opens the picker; this only evicts.
                 event.stopPropagation();
-                // Report the outcome: a silent failure read as "nothing happened".
                 const name = value ?? "";
                 const notice = startNotice(`Unloading ${name.split(/[\\/]/).pop() ?? name}...`);
                 void window.bridge
@@ -638,8 +545,6 @@ export function ModelPicker({
                       result.ok ? "done" : "error",
                     );
                     if (result.ok) void playChime("unload");
-                    // The harness keeps listing a model the server no longer
-                    // serves until it rediscovers, so drop it right away.
                     void useAppStore.getState().refreshModels(true);
                     return refreshLoaded();
                   })
@@ -652,37 +557,9 @@ export function ModelPicker({
                   });
               }}
             >
-              <span className="absolute inline-block h-1.5 w-1.5 rounded-full bg-success group-hover:opacity-0" />
-              <span className="absolute hidden text-[10px] font-bold leading-none text-error group-hover:inline">
-                ✕
-              </span>
+              {"\u2715"}
             </button>
-          ) : value ? (
-            <button
-              type="button"
-              aria-label="Load model"
-              title="Load into memory"
-              disabled={loading}
-              className="relative inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center"
-              onClick={(event) => {
-                event.stopPropagation();
-                void load(value);
-              }}
-            >
-              <span
-                className={`absolute inline-block h-1.5 w-1.5 rounded-full ${
-                  loading ? "animate-pulse bg-accent" : "bg-muted group-hover:opacity-0"
-                }`}
-              />
-              {loading ? null : (
-                <span className="absolute hidden text-[10px] font-bold leading-none text-success group-hover:inline">
-                  ✓
-                </span>
-              )}
-            </button>
-          ) : (
-            <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-error" />
-          )}
+          ) : null}
           {/* The loaded name is exact (tag included); the cold one is just the handle. */}
           <span className="truncate" title={selectedLoaded?.name ?? value ?? undefined}>
             {shortName(selectedLoaded?.name ?? (value ?? "no model").replace(/^ollama\//, ""))}

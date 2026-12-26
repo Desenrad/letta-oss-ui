@@ -113,11 +113,13 @@ export async function ensureStrata(
 }
 
 /** Ask Strata to stop and wait until :8091 goes quiet, so the GPU is free. */
-export async function stopStrata(pollMs = 500, maxPolls = 40): Promise<void> {
-  if (!existsSync(strataLauncherPath())) return;
+export async function stopStrata(pollMs = 500, maxPolls = 120): Promise<boolean> {
+  if ((await probeStrataModels()).length === 0) return true;
+  if (!existsSync(strataLauncherPath())) return false;
   runStrataHidden(["launch", "--stop"]);
   for (let i = 0; i < maxPolls; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, pollMs));
-    if ((await probeStrataModels()).length === 0) return;
+    if ((await probeStrataModels()).length === 0) return true;
   }
+  return false;
 }

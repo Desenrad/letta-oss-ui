@@ -33,7 +33,7 @@ import {
 } from "./libs/memory.js";
 import { connectProvider, disconnectProvider, listModels, listProviders } from "./libs/providers.js";
 import { getAppearance, setZoomFactor } from "./libs/appearance.js";
-import { ensureStrata, stopStrata, STRATA_BASE_URL, STRATA_PORT } from "./libs/strata.js";
+import { ensureStrata, probeStrataModels, stopStrata, STRATA_BASE_URL, STRATA_PORT } from "./libs/strata.js";
 import { getUsageSummary } from "./libs/usage.js";
 import {
   benchmarkModel,
@@ -243,7 +243,11 @@ const handlers: Handlers = {
   // in a temp folder would leave a dead entry in the list once it moved.
   unloadStrata: async (): Promise<{ ok: boolean; error?: string }> => {
     try {
-      await stopStrata();
+      const stopped = await stopStrata();
+      const stillServing = await probeStrataModels();
+      if (!stopped || stillServing.length > 0) {
+        return { ok: false, error: `Strata is still serving on :${STRATA_PORT}. Wait a moment and try again.` };
+      }
       return { ok: true };
     } catch (error) {
       return { ok: false, error: describeError(error) };

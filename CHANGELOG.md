@@ -268,6 +268,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Unload Strata from model picker chip
 - Strata-selected model chip now uses the same green-dot ? hover X unload control as llama.cpp; clicking stops Strata via new `unloadStrata` IPC (`stopStrata`), shows progress/result notice, plays unload chime, and refreshes status.
 
+### Strata unload verification, dotless model chip, agent icon states, menu/search copy cleanup
+- Strata unload waits up to 60s for :8091 to stop and verifies probe before reporting success; X disables while stopping, error if still serving; model chip has no status dot (only unload X when loaded). AgentStatusIcon: light blue when model loaded, grey/dim unloaded, cyan glow only while agent running.
+- Removed stray one-shot text from folder menu; Templates and Presets headers explain draft insertion vs one-shot instructions; Search toggle reduced to Off/Auto/Always with temporary notice explaining selection (Deep Research lives in Presets).
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

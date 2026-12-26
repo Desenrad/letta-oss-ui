@@ -10,7 +10,6 @@ import { Composer, FolderMenu } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
 import { NotesPane } from "./NotesPane";
 import { TranscriptRow } from "./Transcript";
-import { TriangleLogo } from "./TriangleLogo";
 import { ArrowDownIcon, CloseIcon, Spinner } from "./icons";
 
 const FOLLOW_THRESHOLD = 80;
@@ -460,7 +459,6 @@ export function ChatView() {
         <div className="absolute right-3 top-0 flex h-12 items-center">
           <AppearanceBar />
         </div>
-        <TriangleLogo running={running} />
         <span className="truncate text-sm font-medium text-ink-700">
           {activeId ? title || "New chat" : "New chat"}
         </span>
@@ -783,7 +781,7 @@ export function ChatView() {
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <ModelPicker value={model} models={models} onChange={setModel} className="shrink-0" />
+          <ModelPicker value={model} models={models} onChange={setModel} running={running} className="shrink-0" />
           {memoryDisabled ? (
             <span
               className="inline-flex items-center gap-1 rounded-full border border-error/40 bg-surface-secondary px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-white shadow-[0_0_8px_rgba(239,68,68,0.45)]"

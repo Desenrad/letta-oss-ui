@@ -5,7 +5,7 @@ import { VoiceMic } from "./VoiceMic";
 import { VoiceSettingsButton } from "./VoiceSettingsButton";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { folderName, shortPath } from "../lib/format";
-import { NEW_CHAT, selectModel, useAppStore } from "../store";
+import { NEW_CHAT, selectModel, useAppStore, type SearchMode } from "../store";
 import type { ModelOption, PermissionMode, Preset } from "../types";
 import { ArrowUpIcon, CheckIcon, ChevronDownIcon, FolderIcon, ShieldIcon, StopIcon } from "./icons";
 
@@ -68,7 +68,6 @@ export function FolderMenu({ cwd }: { cwd: string }) {
             <FolderIcon className="h-4 w-4 shrink-0 text-muted" />
             Choose folder...
           </DropdownMenu.Item>
-          <div className="mt-1 border-t border-border px-3 py-1.5 text-[10px] text-muted">One-shot: clears after you send this message.</div>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -266,6 +265,9 @@ function TemplateMenu({ onPick }: { onPick: (text: string) => void }) {
           align="start"
           sideOffset={6}
         >
+          <div className="border-b border-border px-3 py-2 text-[10px] leading-snug text-muted">
+            Templates insert a starting prompt into your draft. You can edit it before sending.
+          </div>
           {TEMPLATES.map((template) => (
             <DropdownMenu.Item
               key={template.label}
@@ -330,6 +332,9 @@ function PresetPicker({
           align="start"
           sideOffset={6}
         >
+          <div className="border-b border-border px-3 py-2 text-[10px] leading-snug text-muted">
+            Presets add one-shot instructions to your next message only, then clear after send.
+          </div>
           {presets.length === 0 ? (
             <div className="px-3 py-4 text-center text-xs text-muted">No presets yet.</div>
           ) : null}
@@ -756,12 +761,6 @@ export function Composer({ disabled }: { disabled: boolean }) {
     if (searchMode === "always") {
       return "Search the web using your own web search tools before answering. Cite the sources you used.";
     }
-    if (searchMode === "deep") {
-      return "Use your own web research tools to search several sources and read the most useful pages before answering. Be thorough and cite your sources.";
-    }
-    if (searchMode === "research") {
-      return "Do deep research using your own search, fetch and file tools: gather multiple sources, verify claims, and produce a detailed report with sources.";
-    }
     return "";
   };
   const submit = async () => {
@@ -921,20 +920,19 @@ export function Composer({ disabled }: { disabled: boolean }) {
             />
             <button
               type="button"
-              onClick={() =>
-                setSearchMode(
-                  searchMode === "auto"
-                    ? "always"
-                    : searchMode === "always"
-                      ? "deep"
-                      : searchMode === "deep"
-                        ? "research"
-                        : searchMode === "research"
-                          ? "off"
-                          : "auto",
-                )
-              }
-              title="Searching is done by the agent with its own tools: auto lets it decide, always asks it to search, deep asks for multi-source research, research asks for a deep research report, off never mentions searching"
+              onClick={() => {
+                const next: SearchMode =
+                  searchMode === "auto" ? "always" : searchMode === "always" ? "off" : "auto";
+                setSearchMode(next);
+                const explanation =
+                  next === "off"
+                    ? "Search: off - the agent will not search the web for this message."
+                    : next === "always"
+                      ? "Search: always - the agent will search the web before answering."
+                      : "Search: auto - the agent decides when a web search is needed.";
+                useAppStore.getState().setNotice(explanation, "info");
+              }}
+              title="Search mode: Off (never search), Auto (agent decides), Always (search before answering). Deep research lives in Presets."
               className={`chip ${
                 searchMode === "off"
                   ? "text-muted-light"

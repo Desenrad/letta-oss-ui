@@ -585,6 +585,28 @@ input:focus-visible {
   100% { transform: translateX(400%); }
 }
 
+/*
+ * The agent status icon in the chat header: it glows cyan while the agent is
+ * working and dims when idle or offline, so brightness reads as "alive".
+ * The glow colour matches the icon's own cyan, not the theme accent, so it
+ * stays recognisable across all four themes.
+ */
+.agent-status-icon {
+  transition: opacity 300ms ease, filter 300ms ease;
+}
+.agent-status-icon.is-loaded {
+  opacity: 1;
+  filter: none;
+}
+.agent-status-icon.is-unloaded {
+  opacity: 0.35;
+  filter: grayscale(1) brightness(0.65);
+}
+@keyframes agent-glow {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(0, 255, 255, 0.6)) drop-shadow(0 0 10px rgba(0, 255, 255, 0.3)); }
+  50%      { filter: drop-shadow(0 0 8px rgba(0, 255, 255, 0.95)) drop-shadow(0 0 20px rgba(0, 255, 255, 0.55)); }
+}
+
 /* A toast rises into place instead of appearing, so it reads as arriving. */
 @keyframes toast {
   from { opacity: 0; transform: translateY(8px); }
@@ -596,6 +618,7 @@ input:focus-visible {
   /* Offset so a cluster of preset chips does not pulse in lockstep. */
   .preset-chip { animation: oss-ui-breathe 5s ease-in-out infinite; }
   .preset-chip:nth-child(even) { animation-delay: -2.5s; }
+  .agent-status-icon.is-running { animation: agent-glow 2.4s ease-in-out infinite; }
 }
 /*
  * Chat content must never run off the edge. Long URLs, hashes, code and tables
@@ -912,4 +935,6 @@ input:focus-visible {
 .ui-list-fade { animation: uiListFade 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) {
   .ui-view-fade, .ui-list-fade { animation: none; }
+  /* Static glow instead of a pulse: the state still reads, without motion. */
+  .agent-status-icon.is-running { filter: drop-shadow(0 0 8px rgba(0, 255, 255, 0.9)) drop-shadow(0 0 18px rgba(0, 255, 255, 0.5)); }
 }
