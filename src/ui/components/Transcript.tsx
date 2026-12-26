@@ -9,7 +9,7 @@
  * Tool history and developer jump-to-line behaviors.
  */
 import { memo, useRef, useState } from "react";
-import { describeToolCallParts, firstSentence } from "../lib/format";
+import { describeToolCallParts, extractToolFileChange, firstSentence } from "../lib/format";
 import { parseAttachments } from "../lib/attachments";
 import { copyText } from "../lib/clipboard";
 import MDContent from "../render/markdown";
@@ -338,15 +338,12 @@ function ToolCall({ row, running }: { row: ChatToolRow; running: boolean }) {
   const failed = row.result?.isError === true;
   const parts = describeToolCallParts(row.toolName, row.toolInput);
 
-  // Only writes and edits have text worth opening; everything else stays one line.
-  const removedText = typeof row.toolInput.old_string === "string" ? row.toolInput.old_string : "";
-  const addedText =
-    typeof row.toolInput.new_string === "string"
-      ? row.toolInput.new_string
-      : typeof row.toolInput.content === "string"
-        ? row.toolInput.content
-        : "";
-  const isEdit = (parts.label === "Edit" || parts.label === "Write") && Boolean(removedText || addedText);
+  // Writes and edits (including PowerShell here-string/heredoc writes routed
+  // through Bash) show a real diff instead of the raw command JSON.
+  const fileChange = extractToolFileChange(row.toolName, row.toolInput);
+  const removedText = fileChange?.removedText ?? "";
+  const addedText = fileChange?.addedText ?? "";
+  const isEdit = Boolean(fileChange && (removedText || addedText));
   const split = (text: string) => (text ? text.replace(/\n$/, "").split("\n") : []);
 
   // What the call actually asked for, so a row can always be checked: this is how
@@ -370,11 +367,11 @@ function ToolCall({ row, running }: { row: ChatToolRow; running: boolean }) {
       )}
       <span className="shrink-0 text-ink-800">{parts.label}</span>
       <span className="min-w-0 truncate text-muted">{parts.target}</span>
-      {parts.added > 0 ? (
-        <span className="shrink-0 tabular-nums text-success">+{parts.added}</span>
-      ) : null}
       {parts.removed > 0 ? (
         <span className="shrink-0 tabular-nums text-error">-{parts.removed}</span>
+      ) : null}
+      {parts.added > 0 ? (
+        <span className="shrink-0 tabular-nums text-success">+{parts.added}</span>
       ) : null}
       <ChevronRightIcon
         className={`ml-auto h-3 w-3 shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`}

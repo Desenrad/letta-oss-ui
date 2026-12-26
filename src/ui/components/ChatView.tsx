@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { EMPTY_CHAT, NEW_CHAT, selectCwd, selectModel, useAppStore } from "../store";
-import { formatDuration } from "../lib/format";
+import { describeToolCallParts, formatDuration } from "../lib/format";
 import { copyText } from "../lib/clipboard";
 import type { ChatRow, ChatToolRow } from "../types";
 import { AppearanceBar } from "./AppearanceBar";
@@ -287,6 +287,18 @@ function parseSubagentReplies(rows: ChatRow[]): SubagentReplyNotice[] {
     notices.push({ key: `${row.key}:${taskId}`, taskId, status, summary, agentId });
   }
   return notices;
+}
+
+function groupChangeTotals(rows: ChatRow[]): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const row of rows) {
+    if (row.kind !== "tool_call") continue;
+    const parts = describeToolCallParts(row.toolName, row.toolInput);
+    added += parts.added;
+    removed += parts.removed;
+  }
+  return { added, removed };
 }
 
 export function ChatView() {
@@ -683,7 +695,6 @@ export function ChatView() {
   const saveSettings = useAppStore((state) => state.saveSettings);
   const setNotice = useAppStore((state) => state.setNotice);
   const [copiedId, setCopiedId] = useState(false);
-  const [copiedAgentId, setCopiedAgentId] = useState(false);
   useEffect(() => {
     if (!turnProgress?.done) return;
     const timer = setTimeout(() => useAppStore.setState({ turnProgress: null }), 1800);
@@ -764,29 +775,6 @@ export function ChatView() {
             className="inline-flex h-5 shrink-0 items-center rounded border border-border bg-surface-secondary px-1.5 font-mono text-[10px] leading-none text-muted hover:text-ink-800"
           >
             {copiedId ? "copied" : activeId.length <= 18 ? activeId : `${activeId.slice(0, 8)}...${activeId.slice(-4)}`}
-          </button>
-        ) : null}
-        {agent?.id ? (
-          <button
-            type="button"
-            title={`Copy agent id: ${agent.id}`}
-            onClick={() => {
-              void (async () => {
-                let ok = false;
-                try {
-                  ok = await window.bridge.copyText(agent.id);
-                } catch {
-                  ok = false;
-                }
-                if (!ok) ok = await copyText(agent.id);
-                if (!ok) return;
-                setCopiedAgentId(true);
-                window.setTimeout(() => setCopiedAgentId(false), 1_200);
-              })();
-            }}
-            className="inline-flex h-5 shrink-0 items-center rounded border border-border bg-surface-secondary px-1.5 font-mono text-[10px] leading-none text-muted hover:text-ink-800"
-          >
-            {copiedAgentId ? "agent copied" : `agent ${agent.id.slice(0, 10)}...${agent.id.slice(-4)}`}
           </button>
         ) : null}
         {activeId ? (
@@ -990,6 +978,7 @@ export function ChatView() {
                   : recovered && recovered.tokens > 0
                     ? recovered
                     : null;
+              const changes = groupChangeTotals(agents);
               return (
                 <div
                   key={group.key}
@@ -1024,13 +1013,34 @@ export function ChatView() {
                       >
                         {isLastGroup && chat.lastTurnCancelled ? "\u2717" : "\u2713"}
                       </span>
-                      {terminalStats && (terminalStats.tokens || terminalStats.seconds) ? (
+                      {(terminalStats && (terminalStats.tokens || terminalStats.seconds)) ||
+                      changes.added > 0 ||
+                      changes.removed > 0 ? (
                         <span
-                          className="turn-terminal-total"
-                          title={isLastGroup ? "Turn duration and total tokens generated" : "Estimated from the saved transcript for this older turn"}
+                          className="turn-terminal-total inline-flex items-center gap-1"
+                          title={
+                            isLastGroup
+                              ? "Turn changed lines, duration and total tokens generated"
+                              : "Estimated from the saved transcript for this older turn"
+                          }
                         >
-                          {terminalStats.seconds ? `${formatDuration(terminalStats.seconds)} - ` : ""}
-                          Turn tok - {Math.round(terminalStats.tokens ?? 0).toLocaleString()}
+                          {changes.removed > 0 ? (
+                            <span className="tabular-nums text-error">-{changes.removed}</span>
+                          ) : null}
+                          {changes.added > 0 ? (
+                            <span className="tabular-nums text-success">+{changes.added}</span>
+                          ) : null}
+                          {(changes.added > 0 || changes.removed > 0) &&
+                          terminalStats &&
+                          (terminalStats.tokens || terminalStats.seconds)
+                            ? " - "
+                            : ""}
+                          {terminalStats && (terminalStats.tokens || terminalStats.seconds) ? (
+                            <>
+                              {terminalStats.seconds ? `${formatDuration(terminalStats.seconds)} - ` : ""}
+                              Turn tok - {Math.round(terminalStats.tokens ?? 0).toLocaleString()}
+                            </>
+                          ) : null}
                         </span>
                       ) : null}
                     </>

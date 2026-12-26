@@ -505,6 +505,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Tutor recommended on agent setup; migration skill Windows file-writing note
 - Agent setup clearly recommends Tutor for new users; migration skill warns against PowerShell heredoc/BOM so future agents organize memory cleanly.
 
+### Copyable agent ID in chat header; migration skill trim/encoding rules
+- Agent ID chip copies full id; migration guidance warns PowerShell ANSI encoding and asks to trim duplicated core files after organizing.
+
+### Diff counts/diff view for shell-written files, turn change totals, Copy ID in agent selector
+- Bash/PowerShell file writes now render as Write with red -removed / green +added counts and highlighted diff expansion; turn check line sums changes; Copy ID moved onto agent selector trigger.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

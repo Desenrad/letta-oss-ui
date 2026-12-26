@@ -9,6 +9,7 @@ import { useEffect, useState, useRef,
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { relativeTime } from "../lib/format";
+import { copyText } from "../lib/clipboard";
 import { useAppStore } from "../store";
 import type { ConnectionState, ConversationSummary } from "../types";
 import { ChatMedia } from "./ChatMedia";
@@ -39,6 +40,7 @@ function AgentSwitcher() {
   const setNewAgentOpen = useAppStore((state) => state.setNewAgentOpen);
   const setAgentSettingsOpen = useAppStore((state) => state.setAgentSettingsOpen);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
   const current = agents.find((agent) => agent.id === agentId) ?? subagents.find((agent) => agent.id === agentId);
   const mainAgents = agents.filter((agent) => !agent.subagent);
   const parentAgentId = current?.subagent ? (current.parentAgentId ?? null) : agentId;
@@ -53,9 +55,24 @@ function AgentSwitcher() {
     return () => window.clearInterval(timer);
   }, [menuOpen, parentAgentId, refreshSubagents]);
 
+  const copyAgentId = async () => {
+    if (!current?.id) return;
+    let ok = false;
+    try {
+      ok = await window.bridge.copyText(current.id);
+    } catch {
+      ok = false;
+    }
+    if (!ok) ok = await copyText(current.id);
+    if (!ok) return;
+    setCopiedId(true);
+    window.setTimeout(() => setCopiedId(false), 1_200);
+  };
+
   return (
     <DropdownMenu.Root onOpenChange={setMenuOpen}>
-      <DropdownMenu.Trigger data-tour="agent-menu" className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-ink-900/5 transition-colors outline-none">
+      <div className="relative">
+      <DropdownMenu.Trigger data-tour="agent-menu" className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 pr-16 text-left hover:bg-ink-900/5 transition-colors outline-none">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-ink-900">
             {current?.name ?? "No agent"}
@@ -68,6 +85,21 @@ function AgentSwitcher() {
         </span>
         <ChevronDownIcon className="h-4 w-4 shrink-0 text-muted" />
       </DropdownMenu.Trigger>
+      {current?.id ? (
+        <button
+          type="button"
+          title={`Copy agent ID: ${current.id}`}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            void copyAgentId();
+          }}
+          className="absolute right-7 top-1/2 -translate-y-1/2 rounded border border-border bg-surface-secondary px-1.5 py-0.5 text-[9px] font-medium text-muted hover:text-ink-800"
+        >
+          {copiedId ? "Copied" : "Copy ID"}
+        </button>
+      ) : null}
+      </div>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={`${menuContent} w-[276px]`} align="start" sideOffset={6}>
           <div className="max-h-80 overflow-y-auto">

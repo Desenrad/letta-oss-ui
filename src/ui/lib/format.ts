@@ -117,6 +117,100 @@ export function changeSize(input: Record<string, unknown>): { added: number; rem
   return seen ? { added, removed } : null;
 }
 
+function textLineCount(text: string): number {
+  return text.length > 0 ? text.split("\n").length : 0;
+}
+
+/** File content written by a Bash/PowerShell command (here-string, heredoc, redirect). */
+function shellFileWrite(command: string): { path: string; addedText: string; removedText: string } | null {
+  const here = /@'\s*\r?\n([\s\S]*?)\r?\n'@/.exec(command);
+  if (here) {
+    let path = targetPath(command) ?? "";
+    if (!path) {
+      const setContent =
+        /(?:Set-Content|Out-File|Add-Content)\s+(?:-(?:Literal)?Path\s+)?(?:"([^"]+)"|'([^']+)'|([^\s\r\n|;]+))/i.exec(
+          command,
+        );
+      path = (setContent?.[1] || setContent?.[2] || setContent?.[3] || "").trim();
+    }
+    if (!path || path.startsWith("-")) {
+      const writeAll = /\[(?:System\.)?IO\.File\]::WriteAll(?:Text|Bytes)\(\s*(?:"([^"]+)"|'([^']+)')/i.exec(command);
+      path = (writeAll?.[1] || writeAll?.[2] || "").trim();
+    }
+    if (!path) {
+      const py = /(?:write_text|writeFileSync|writeFile)\(\s*(?:"([^"]+)"|'([^']+)')/i.exec(command);
+      path = (py?.[1] || py?.[2] || "").trim();
+    }
+    if (path) return { path, addedText: here[1] ?? "", removedText: "" };
+  }
+  const heredoc =
+    /(?:cat|tee)\s+(?:>\s*)?(?:"([^"]+)"|'([^']+)'|([^\s<]+))?\s*<<-?\s*['"]?([A-Za-z0-9_]+)['"]?\s*\r?\n([\s\S]*?)\r?\n\4\b/.exec(
+      command,
+    );
+  if (heredoc) {
+    const path = (heredoc[1] || heredoc[2] || heredoc[3] || "").trim();
+    if (path) return { path, addedText: heredoc[5] ?? "", removedText: "" };
+  }
+  const echo = /(?:printf|echo)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*>\s*(?:"([^"]+)"|'([^']+)'|([^\s;]+))/i.exec(
+    command,
+  );
+  if (echo) {
+    const path = (echo[3] || echo[4] || echo[5] || "").trim();
+    if (path) return { path, addedText: echo[1] ?? echo[2] ?? "", removedText: "" };
+  }
+  return null;
+}
+
+/** Text shown in the diff viewer and counted in the tool row for file-writing calls. */
+export function extractToolFileChange(
+  name: string,
+  input: Record<string, unknown>,
+): { label: "Write" | "Edit"; target: string; addedText: string; removedText: string } | null {
+  const short = name.toLowerCase();
+  const path = inputPath(input);
+  if (
+    path &&
+    (short.includes("write") || short.includes("edit") || short.includes("patch") || short.includes("apply"))
+  ) {
+    const removedParts: string[] = [];
+    const addedParts: string[] = [];
+    if (typeof input.old_string === "string") removedParts.push(input.old_string);
+    if (typeof input.new_string === "string") addedParts.push(input.new_string);
+    if (typeof input.content === "string") addedParts.push(input.content);
+    if (Array.isArray(input.edits)) {
+      for (const edit of input.edits as Array<Record<string, unknown>>) {
+        if (typeof edit.old_string === "string") removedParts.push(edit.old_string);
+        if (typeof edit.new_string === "string") addedParts.push(edit.new_string);
+      }
+    }
+    if (removedParts.length === 0 && addedParts.length === 0) return null;
+    return {
+      label: short.includes("edit") || removedParts.length > 0 ? "Edit" : "Write",
+      target: baseName(path),
+      addedText: addedParts.join("\n"),
+      removedText: removedParts.join("\n"),
+    };
+  }
+  if (short.includes("exec") || short.includes("bash") || short.includes("shell") || short.includes("command")) {
+    const raw =
+      (typeof input.command === "string" && input.command) ||
+      (typeof input.cmd === "string" && input.cmd) ||
+      (typeof input.script === "string" && input.script) ||
+      "";
+    if (!raw) return null;
+    const write = shellFileWrite(unwrapShell(raw));
+    if (write) {
+      return {
+        label: "Write",
+        target: baseName(write.path),
+        addedText: write.addedText,
+        removedText: write.removedText,
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * The first sentence of a reasoning block, which reads as a plan. Later sentences
  * are deliberation, and showing them makes the turn look like it is thinking out
@@ -290,6 +384,15 @@ export function describeToolCallParts(
   input: Record<string, unknown>,
 ): ToolCallParts {
   const path = inputPath(input);
+  const fileChange = extractToolFileChange(name, input);
+  if (fileChange) {
+    return {
+      label: fileChange.label,
+      target: fileChange.target,
+      added: textLineCount(fileChange.addedText),
+      removed: textLineCount(fileChange.removedText),
+    };
+  }
   const size = changeSize(input);
   const counts = { added: size?.added ?? 0, removed: size?.removed ?? 0 };
   const short = name.toLowerCase();
