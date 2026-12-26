@@ -61,6 +61,9 @@ export type ChatState = {
   loading: boolean;
   hasMore: boolean;
   limit: number;
+  /** Backend conversation window and reserved output tokens (authoritative). */
+  contextWindowLimit?: number;
+  maxTokens?: number;
   running: boolean;
   /** When the current turn started, for the job ledger's elapsed time. */
   startedAt?: number;
@@ -1287,6 +1290,8 @@ export const useAppStore = create<AppState>((set, get) => ({
           loaded: true,
           loading: false,
           hasMore: history.hasMore,
+          contextWindowLimit: history.contextWindowLimit,
+          maxTokens: history.maxTokens,
           running: history.running,
           activity: history.running ? (chat.activity ?? history.activity) : null,
           approvals: history.approvals,

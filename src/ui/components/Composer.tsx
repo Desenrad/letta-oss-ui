@@ -385,9 +385,13 @@ function ContextRing({
   ceiling,
   autoWindow,
   onSetWindow,
+  fullWindow,
+  reserve,
 }: {
   used: number;
   window: number;
+  fullWindow?: number | null;
+  reserve?: number;
   /** The largest context that makes sense here: what the GPU can serve. */
   ceiling: number;
   /** What the automatic fit would serve, shown when nothing is pinned. */
@@ -465,6 +469,11 @@ function ContextRing({
               {formatTokens(used)} / {formatTokens(windowSize)}
             </span>
           </div>
+          {reserve && fullWindow ? (
+            <p className="mt-1 text-[10px] text-muted-light">
+              Prompt budget {formatTokens(windowSize)} = {formatTokens(fullWindow)} context ? {formatTokens(reserve)} reserved for output.
+            </p>
+          ) : null}
           <input
             type="range"
             min={min}
@@ -920,6 +929,13 @@ export function Composer({ disabled }: { disabled: boolean }) {
     setAttached([]);
   };
   const windowLimit = settings?.contextWindowLimit ?? modelWindow ?? null;
+  const activeChatLimits = useAppStore((state) => (state.activeId ? state.chats[state.activeId] : undefined));
+  const backendWindow = activeChatLimits?.contextWindowLimit ?? null;
+  const backendOutputReserve = activeChatLimits?.maxTokens ?? 0;
+  const effectivePromptBudget =
+    backendWindow !== null
+      ? Math.max(1024, backendWindow - backendOutputReserve)
+      : null;
   // Keep the last known window around: while a model is loading (or the model
   // list is being refreshed) capabilities can briefly come back empty, and the
   // ring should not vanish from the composer in the meantime.
@@ -940,7 +956,7 @@ export function Composer({ disabled }: { disabled: boolean }) {
       // Storage unavailable: the in-memory sticky value still covers this run.
     }
   }, [windowLimit]);
-  const shownWindowLimit = windowLimit ?? stickyWindow;
+  const shownWindowLimit = effectivePromptBudget ?? windowLimit ?? stickyWindow;
   // Approximate how full the context is: rows since the last compaction plus
   // the draft (see contextFill). The model's own count comes back in usage,
   // which the stream does not expose here, so the ring is an estimate.
@@ -1127,6 +1143,8 @@ export function Composer({ disabled }: { disabled: boolean }) {
               window={shownWindowLimit}
               ceiling={windowCeiling ?? shownWindowLimit}
               autoWindow={shownAutoWindow}
+              fullWindow={backendWindow}
+              reserve={backendOutputReserve}
               onSetWindow={setContextWindow}
             />
           ) : null}

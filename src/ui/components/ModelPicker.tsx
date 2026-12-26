@@ -209,6 +209,11 @@ export function ModelPicker({
   const [depBusy, setDepBusy] = useState(false);
   const openSettings = useAppStore((state) => state.openSettings);
   const windowLimit = useAppStore((state) => state.settings?.contextWindowLimit ?? null);
+  const activeChatLimits = useAppStore((state) => (state.activeId ? state.chats[state.activeId] : undefined));
+  const backendWindow = activeChatLimits?.contextWindowLimit ?? null;
+  const backendReserve = activeChatLimits?.maxTokens ?? 0;
+  const effectiveContextLimit =
+    backendWindow && backendReserve > 0 ? Math.max(1024, backendWindow - backendReserve) : (backendWindow ?? windowLimit);
   const saveSettings = useAppStore((state) => state.saveSettings);
   // The served window is the biggest lever on how often a local conversation
   // compacts. Blank means auto: the hardware-aware computation in fit.ts.
@@ -756,7 +761,7 @@ export function ModelPicker({
                   min={2048}
                   step={1024}
                   placeholder={autoWindow ? String(autoWindow) : "auto"}
-                  defaultValue={windowLimit ? String(windowLimit) : ""}
+                  defaultValue={effectiveContextLimit ? String(effectiveContextLimit) : ""}
                   onBlur={(event) => {
                     const parsed = Number.parseInt(event.target.value, 10);
                     const next = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
@@ -764,7 +769,16 @@ export function ModelPicker({
                   }}
                   className="w-20 rounded border border-border bg-surface-secondary px-1.5 py-0.5 text-right font-mono text-[11px] text-ink-800 outline-none focus:border-accent"
                 />
-                <span className="text-[10px] text-muted-light">tok, applies on next load</span>
+                <span
+                  className="text-[10px] text-muted-light"
+                  title={
+                    backendWindow
+                      ? `Backend conversation window ${backendWindow.toLocaleString()} tokens${backendReserve ? ` minus ${backendReserve.toLocaleString()} reserved for output` : ""}.`
+                      : "Applies the next time the model is loaded."
+                  }
+                >
+                  tok prompt budget{backendWindow ? ` (${Math.round(backendWindow / 1024)}k window${backendReserve ? ` - ${Math.round(backendReserve / 1024)}k output` : ""})` : ", applies on next load"}
+                </span>
               </label>
               <button
                 type="button"
@@ -1129,24 +1143,7 @@ export function ModelPicker({
                 </div>
               ) : null}
 
-              {report?.searchBrief ? (
-                <div className="mt-2 rounded border border-accent/40 bg-accent/5 px-3 py-2 text-[11px]">
-                  <div className="mb-1 text-[10px] uppercase text-accent">
-                    Not installed here, from the web
-                  </div>
-                  <div className="whitespace-pre-wrap text-ink-800">{report.searchBrief}</div>
-                  <button
-                    type="button"
-                    className="chip mt-1.5"
-                    onClick={() => {
-                      setShowInstalled(false);
-                      void searchHub(query.trim());
-                    }}
-                  >
-                    FIND ON HUGGING FACE
-                  </button>
-                </div>
-              ) : null}
+
 
               </div>
               <div className="min-h-0 flex-1 overflow-auto px-4 pb-4 pt-2">

@@ -367,6 +367,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Turn terminal stats format `<time> - Turn tok - <N>`; older turns estimated from transcript.
 - ContextFill uses timestamps (fixes 190k jump), ring top-right used/total, newest compaction divider retained after restart, new-turn origin diamond on status.
 
+### Cookbook raw web dump removed, effective context budget shown
+- Removed getCookbook searchBrief web fallback (raw page dump) and its UI panel; HF hub search drives uninstalled model lookup.
+- Backend conversation context_window_limit/max_tokens exposed to renderer; context ring + Cookbook header show effective prompt budget (128k window - 32k output reserve) with used/total.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

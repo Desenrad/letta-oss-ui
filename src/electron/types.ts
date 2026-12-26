@@ -531,6 +531,9 @@ export type HistoryResult = {
   running: boolean;
   activity: string | null;
   approvals: ApprovalRequest[];
+  /** Backend conversation context window and output reserve. */
+  contextWindowLimit?: number;
+  maxTokens?: number;
 };
 
 export type SendMessageInput = {

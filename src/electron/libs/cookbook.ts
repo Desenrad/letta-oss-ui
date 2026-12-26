@@ -4,7 +4,6 @@ import { cpus, homedir, totalmem } from "node:os";
 import { basename, join } from "node:path";
 import { getFitReport, getModelCapabilities } from "./fit.js";
 import { getSettings } from "./settings.js";
-import { searchBrief } from "./search.js";
 import type { CookbookReport, CookbookRow } from "../types.js";
 
 function normalizeUsageKey(value: string): string {
@@ -84,7 +83,7 @@ function fitLevel(requiredGb: number, vramGb: number): CookbookRow["fit"] {
   return "no_fit";
 }
 
-export async function getCookbook(search = ""): Promise<CookbookReport> {
+export async function getCookbook(_search = ""): Promise<CookbookReport> {
   const [fits, caps] = await Promise.all([getFitReport(), getModelCapabilities()]);
   const loaded = new Map(fits.models.filter((m) => m.loadedGb !== undefined).map((m) => [m.name, m]));
   const sources = new Map(fits.models.map((m) => [m.name, m.source ?? "ollama"]));
@@ -148,19 +147,8 @@ export async function getCookbook(search = ""): Promise<CookbookReport> {
 
   rows.sort((a, b) => (b.paramsB ?? 0) - (a.paramsB ?? 0));
 
-  // The scan lists what this machine has. When the search names something it
-  // does not have, the web answer is what the person actually wanted.
-  const term = search.trim();
-  const installedMatch =
-    term.length > 0 && rows.some((row) => row.name.toLowerCase().includes(term.toLowerCase()));
-  let brief: string | null = null;
-  if (term.length > 0 && !installedMatch) {
-    try {
-      brief = await searchBrief(term, 1);
-    } catch {
-      brief = null;
-    }
-  }
+  // Installed-model filtering happens in the renderer; uninstalled names are
+  // searched on Hugging Face by the hub search box, never via a raw web dump.
 
   return {
     gpu: fits.gpuName,
@@ -172,6 +160,6 @@ export async function getCookbook(search = ""): Promise<CookbookReport> {
     cores: cpus().length,
     ollamaRunning: fits.ollamaRunning,
     rows,
-    searchBrief: brief,
+    searchBrief: null,
   };
 }

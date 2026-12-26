@@ -48,7 +48,7 @@ import {
   updateSettings,
 } from "./settings.js";
 import { describeError, mergeHistory, projectHistory, toChatRow } from "./transcript.js";
-import { loadLocalConversationRows } from "./localHistory.js";
+import { loadLocalConversationLimits, loadLocalConversationRows } from "./localHistory.js";
 import { recordUsage } from "./usage.js";
 import { fetchPageText, webSearch, configureSearch } from "./search.js";
 import { getNotes, notesTool } from "./notes.js";
@@ -721,7 +721,9 @@ export async function loadHistory(conversationId: string, limit: number): Promis
       newest && newest.kind === "compaction" && !windowRows.some((row) => row.key === newest.key)
         ? [newest, ...windowRows]
         : windowRows;
+    const limits = loadLocalConversationLimits(conversationId);
     return {
+      ...limits,
       rows: turn
         ? mergeHistory(
             pagedRows,

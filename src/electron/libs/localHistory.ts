@@ -194,3 +194,24 @@ export function loadLocalConversationRows(conversationId: string): ChatRow[] | n
     return null;
   }
 }
+
+/** Read the backend conversation's effective context window + output reserve. */
+export function loadLocalConversationLimits(
+  conversationId: string,
+): { contextWindowLimit?: number; maxTokens?: number } {
+  try {
+    const raw = readFileSync(join(conversationDir(conversationId), "conversation.json"), "utf8");
+    const data = JSON.parse(raw) as {
+      context_window_limit?: number;
+      model_settings?: { context_window_limit?: number; max_tokens?: number };
+    };
+    const contextWindowLimit = Number(data.model_settings?.context_window_limit ?? data.context_window_limit);
+    const maxTokens = Number(data.model_settings?.max_tokens);
+    return {
+      ...(Number.isFinite(contextWindowLimit) && contextWindowLimit > 0 ? { contextWindowLimit } : {}),
+      ...(Number.isFinite(maxTokens) && maxTokens > 0 ? { maxTokens } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
