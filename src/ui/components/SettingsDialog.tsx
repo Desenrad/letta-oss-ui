@@ -1616,6 +1616,14 @@ export function SettingsDialog() {
             }
             setSettingsOpen(false);
           }}
+          onInteractOutside={(event) => {
+            // During the guided tour, focus moving to the tour's Next button must
+            // not dismiss Settings before the click advances the step.
+            if (document.documentElement.dataset.tourActive === "1") event.preventDefault();
+          }}
+          onFocusOutside={(event) => {
+            if (document.documentElement.dataset.tourActive === "1") event.preventDefault();
+          }}
           onEscapeKeyDown={(event) => {
             if (document.documentElement.dataset.tourActive === "1") event.preventDefault();
           }}

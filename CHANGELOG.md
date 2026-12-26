@@ -451,6 +451,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Tour Step 3 Next always advances
 - Raised tour overlay above Settings portals and explicitly close Settings on Next/Back before advancing; verified real mouse clicks Step 3 -> Step 4.
 
+### Step 3 Next: guard Radix focus/interact outside dismissal during tour
+- SettingsDialog prevents focus/interact outside dismissal while tourActive, so clicking Next cannot close Settings before advancing; verified fresh flow create Tutor + Step 3 Next with real pointer events.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
