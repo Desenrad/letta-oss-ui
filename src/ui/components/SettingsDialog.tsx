@@ -1535,6 +1535,10 @@ function DreamPanel() {
   const agentId = useAppStore((state) => state.agentId);
   const activeId = useAppStore((state) => state.activeId);
   const conversations = useAppStore((state) => state.conversations);
+  const subagents = useAppStore((state) => state.subagents);
+  const refreshSubagents = useAppStore((state) => state.refreshSubagents);
+  const selectAgent = useAppStore((state) => state.selectAgent);
+  const setSettingsOpen = useAppStore((state) => state.setSettingsOpen);
   const conversationId = activeId ?? conversations[0]?.id ?? "default";
   const [current, setCurrent] = useState<{
     trigger: "off" | "step-count" | "compaction-event";
@@ -1554,20 +1558,22 @@ function DreamPanel() {
   useEffect(() => {
     if (!agentId) return;
     let live = true;
-    const poll = () =>
+    const poll = () => {
+      void refreshSubagents(agentId);
       window.bridge
         .getDreamStatus(agentId, conversationId)
         .then((status) => {
           if (live) setDreamStatus(status);
         })
         .catch(() => undefined);
+    };
     poll();
     const timer = window.setInterval(poll, 2500);
     return () => {
       live = false;
       window.clearInterval(timer);
     };
-  }, [agentId, conversationId]);
+  }, [agentId, conversationId, refreshSubagents]);
 
   useEffect(() => {
     if (!agentId) {
@@ -1613,6 +1619,14 @@ function DreamPanel() {
       const result = await window.bridge.runDream(agentId, conversationId);
       if (result.ok) {
         setRunMessage(result.output ?? "Started a reflection pass for this conversation.");
+        useAppStore
+          .getState()
+          .setNotice(
+            "Dream started",
+            "info",
+            "Watch Dream status here, or open its transcript in the Sub-Agents list below.",
+          );
+        void refreshSubagents(agentId);
       } else {
         setError(result.error ?? "Could not start Dream.");
       }
@@ -1659,6 +1673,14 @@ function DreamPanel() {
   if (!agentId || !current) {
     return <p className="text-xs text-muted">Select an agent to configure Dream.</p>;
   }
+  const reflectionAgents = subagents
+    .filter((agent) => agent.subagentType === "reflection")
+    .sort((a, b) => (b.subagentUpdatedAt ?? 0) - (a.subagentUpdatedAt ?? 0));
+  const activeReflection = reflectionAgents.find((agent) => agent.subagentStatus === "running");
+  // The transcript state's started/succeeded timestamps are authoritative; the
+  // sub-agent dot stays "running" for 90s after the last write, which made a
+  // finished Dream look active again.
+  const dreamingNow = dreamStatus ? dreamStatus.running : Boolean(activeReflection);
   return (
     <div className="grid max-w-xl gap-4 text-sm">
       <div>
@@ -1671,13 +1693,13 @@ function DreamPanel() {
       <div className="rounded-xl border border-border bg-surface-secondary p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Dream status</span>
-          {dreamStatus?.running ? (
+          {dreamingNow ? (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-accent">
               <span
                 aria-hidden="true"
                 className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-accent/25 border-t-accent"
               />
-              Dreaming now...
+              Dreaming now{activeReflection ? ` (${activeReflection.name})` : ""}...
             </span>
           ) : (
             <span className="text-[11px] text-muted">Idle</span>
@@ -1717,17 +1739,59 @@ function DreamPanel() {
           <button
             type="button"
             className="button-secondary h-7 px-2.5 text-xs"
-            disabled={runningDream || Boolean(dreamStatus?.running) || !agentId}
+            disabled={runningDream || dreamingNow || !agentId}
             onClick={() => void runDreamNow()}
           >
-            {runningDream || dreamStatus?.running ? <Spinner className="h-3 w-3" /> : null}
-            {dreamStatus?.running ? "Dreaming..." : runningDream ? "Starting..." : "Run Dream now"}
+            {runningDream || dreamingNow ? <Spinner className="h-3 w-3" /> : null}
+            {dreamingNow ? "Dreaming..." : runningDream ? "Starting..." : "Run Dream now"}
           </button>
           <span className="text-[10px] leading-snug text-muted">
             Runs in the background on the current model; it queues behind active chat turns.
           </span>
         </div>
         {runMessage ? <p className="mt-2 text-xs text-success">{runMessage}</p> : null}
+        <div className="mt-3 border-t border-border pt-2">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+            Dream transcripts
+          </div>
+          {reflectionAgents.length === 0 ? (
+            <p className="mt-1 text-[10px] text-muted">
+              No reflection run recorded yet. Run Dream now or /dream in chat, then open its transcript here or under
+              Sub-Agents.
+            </p>
+          ) : (
+            <div className="mt-1 grid gap-0.5">
+              {reflectionAgents.slice(0, 4).map((agent) => (
+                <button
+                  key={agent.id}
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    void selectAgent(agent.id, { persist: false });
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11px] text-ink-800 hover:bg-surface-tertiary"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        agent.subagentStatus === "running"
+                          ? "animate-pulse bg-success"
+                          : agent.subagentStatus === "error"
+                            ? "bg-error"
+                            : "bg-muted-light"
+                      }`}
+                    />
+                    <span className="truncate">{agent.name}</span>
+                    <span className="text-muted">
+                      {agent.subagentStatus === "running" ? "running" : "finished"}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-accent">Open transcript</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
       <div className="grid gap-2">
         <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Run Dream</div>

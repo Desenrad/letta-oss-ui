@@ -667,7 +667,7 @@ export type AppRequests = {
   getAgentToolset(agentId: string): AgentToolsetStatus;
   setAgentToolset(agentId: string, preference: string): AgentToolsetStatus;
   getDreamStatus(agentId: string, conversationId: string): DreamStatus;
-  runDream(agentId: string, conversationId: string): Promise<{ ok: boolean; output?: string; error?: string }>;
+  runDream(agentId: string, conversationId: string, args?: string): Promise<{ ok: boolean; output?: string; error?: string }>;
   createAgent(input: { name?: string; model?: string; personality?: string; description?: string }): AgentSummary;
   /** Create a local agent from an exported Letta Agent File (.af/.json) or memory folder. */
   importAgent(input: {

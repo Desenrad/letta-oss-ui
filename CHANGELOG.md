@@ -526,6 +526,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Dream status card + Run Dream now
 - Gear -> Dreaming now shows reflection step counters, running spinner, last Dream time, and a manual Run Dream now button backed by the local backend reflect command.
 
+### Dream transcripts list + /dream slash command
+- Dream settings shows reflection transcripts with Open transcript and tracks status by timestamps; `/dream` starts a reflection pass like `/compact` starts compaction.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

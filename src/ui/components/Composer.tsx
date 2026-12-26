@@ -929,6 +929,7 @@ export function Composer({
   };
   const SLASH_COMMANDS = [
     { name: "/compact", description: "Summarize earlier messages and shrink the conversation context" },
+    { name: "/dream", description: "Start a Dream reflection pass on this chat's memory" },
     { name: "/help", description: "Show available slash commands" },
   ];
   const slashQuery = draft.startsWith("/") && !draft.includes("\n") ? draft.trim().toLowerCase() : "";
@@ -951,11 +952,35 @@ export function Composer({
       await runCompact();
       return;
     }
+    if (name === "/dream") {
+      if (!activeId) {
+        useAppStore.getState().setNotice("Open a chat before running /dream", "info");
+        return;
+      }
+      const agentId = useAppStore.getState().agentId;
+      if (!agentId) {
+        useAppStore.getState().setNotice("No agent selected for /dream", "error");
+        return;
+      }
+      const rest = raw.trim().slice(name.length).trim();
+      setDraft("");
+      setAttached([]);
+      const result = await window.bridge.runDream(agentId, activeId, rest);
+      if (result.ok) {
+        useAppStore
+          .getState()
+          .setNotice("Dream started", "info", result.output ?? "Reflection is running in the background. Open gear > Dreaming to watch status.");
+        void useAppStore.getState().refreshSubagents(agentId);
+      } else {
+        useAppStore.getState().setNotice("Could not start Dream", "error", result.error);
+      }
+      return;
+    }
     if (name === "/help") {
       setDraft("");
       useAppStore
         .getState()
-        .setNotice("Available commands: /compact (summarize and shrink context), /help", "info");
+        .setNotice("Available commands: /compact (summarize and shrink context), /dream (start a reflection pass), /help", "info");
       return;
     }
   };
@@ -963,7 +988,7 @@ export function Composer({
     const trimmedDraft = draft.trim();
     if (trimmedDraft.startsWith("/")) {
       const name = trimmedDraft.split(/\s+/)[0]?.toLowerCase() ?? "";
-      if (name === "/compact" || name === "/help") {
+      if (name === "/compact" || name === "/dream" || name === "/help") {
         await runSlashCommand(trimmedDraft);
         return;
       }

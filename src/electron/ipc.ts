@@ -261,7 +261,7 @@ const handlers: Handlers = {
   },
   compactConversation: async (conversationId: string): Promise<{ ok: boolean; error?: string }> =>
     compactConversationRequest(conversationId),
-  runDream: async (agentId: string, conversationId: string) => runDreamRequest(agentId, conversationId),
+  runDream: async (agentId: string, conversationId: string, args?: string) => runDreamRequest(agentId, conversationId, args),
   updateConversationContext: async (
     conversationId: string,
     contextWindowLimit: number,

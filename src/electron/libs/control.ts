@@ -113,12 +113,13 @@ export async function serverBackend(): Promise<string | null> {
 export async function runDream(
   agentId: string,
   conversationId: string,
+  args = "",
 ): Promise<{ ok: boolean; output?: string; error?: string }> {
   try {
     const reply = await request<Reply & { output?: string }>("execute_command", {
       runtime: { agent_id: agentId, conversation_id: conversationId || "default" },
       command_id: "reflect",
-      args: "",
+      args,
     });
     return { ok: true, output: reply.output ?? "Started a reflection pass." };
   } catch (error) {
