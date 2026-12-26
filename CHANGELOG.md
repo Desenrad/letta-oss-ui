@@ -484,6 +484,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Sub-Agent chats under agent selector with status dots
 - Sub-Agents section in agent selector lists hidden Task subagents with running/idle status dot and type; clicking shows their transcript view-only with shared-model note.
 
+### Sub-agent transcripts: nerd stats + live background wake sync
+- Ended subagent chats show duration/token stats; idle chat polling displays harness wake-up replies from background task notifications without sending a new message.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

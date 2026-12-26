@@ -308,6 +308,7 @@ export function ChatView() {
   );
   const cwd = useAppStore((state) => selectCwd(state, activeId ?? NEW_CHAT));
   const loadHistory = useAppStore((state) => state.loadHistory);
+  const syncHistory = useAppStore((state) => state.syncHistory);
   const respondApproval = useAppStore((state) => state.respondApproval);
   const model = useAppStore((state) => selectModel(state, activeId ?? NEW_CHAT));
   const models = useAppStore((state) => state.models);
@@ -542,6 +543,17 @@ export function ChatView() {
     return candidates.some((row) => row.kind !== "user" && row.kind !== "compaction");
   }, [chat.rows]);
   const warmupHint = running && !turnHasOutput && elapsed >= 10;
+
+  // Background Task subagents wake the harness conversation on their own; poll
+  // an idle local transcript so their result (and any assistant follow-up)
+  // appears without the user sending another message.
+  useEffect(() => {
+    if (!activeId || !chat.loaded || chat.running) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void syncHistory(activeId);
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [activeId, chat.loaded, chat.running, syncHistory]);
   const liveTps = useAppStore((state) => (state.activeId ? state.chats[state.activeId]?.liveTps : undefined));
   const turnProgress = useAppStore((state) => state.turnProgress);
   const preloading = useAppStore((state) => state.preloading);
@@ -826,7 +838,7 @@ export function ChatView() {
               const agents = group.agents ?? [];
               const isLastGroup = group.key === turnGroups[turnGroups.length - 1]?.key;
               const runningGroup = running && isLastGroup;
-              const recovered = !isLastGroup && !runningGroup ? recoverGroupStats(agents) : null;
+              const recovered = !runningGroup ? recoverGroupStats(agents) : null;
               const terminalStats =
                 isLastGroup && chat.lastTurn
                   ? chat.lastTurn

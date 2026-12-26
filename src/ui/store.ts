@@ -239,6 +239,8 @@ type AppState = {
   setAudioToastPlaying: (playing: boolean) => void;
   togglePin: (conversationId: string) => void;
   loadHistory: (conversationId: string, limit?: number) => Promise<void>;
+  /** Re-read an idle local conversation so background subagent wakes appear live. */
+  syncHistory: (conversationId: string) => Promise<void>;
   /** URLs the app handed the model for the most recent search, so the sources are visible. */
   lastSources: string[];
   setLastSources: (urls: string[]) => void;
@@ -1281,6 +1283,39 @@ export const useAppStore = create<AppState>((set, get) => ({
     void get().loadMedia(conversationId);
     const chat = get().chats[conversationId];
     if (!chat?.loaded && !chat?.loading) void get().loadHistory(conversationId);
+  },
+
+  syncHistory: async (conversationId) => {
+    const chat = get().chats[conversationId];
+    if (!chat || chat.running || chat.loading) return;
+    try {
+      const limit = Math.max(HISTORY_PAGE, chat.rows.length);
+      const history = await api.loadHistory(conversationId, limit);
+      const merged = mergeHistory(history.rows as ChatRow[], chat.rows);
+      const signature = (rows: ChatRow[]) =>
+        rows
+          .map((row) => {
+            if (row.kind === "assistant" || row.kind === "user") return `${row.key}:${row.text.length}`;
+            if (row.kind === "tool_call") {
+              const resultLength = row.result?.content?.length ?? -1;
+              return `${row.key}:${row.status}:${resultLength}`;
+            }
+            return row.key;
+          })
+          .join("|");
+      if (signature(merged) !== signature(chat.rows)) {
+        set((state) =>
+          patchChat(state, conversationId, (current) => ({
+            rows: merged,
+            loaded: true,
+            hasMore: history.hasMore,
+            error: current.error,
+          })),
+        );
+      }
+    } catch {
+      // Background sync is best effort; normal loading reports errors.
+    }
   },
 
   loadHistory: async (conversationId, limit) => {
