@@ -166,9 +166,12 @@ export function ModelPicker({
     const onCloseRequest = () => setOpen(false);
     window.addEventListener("keydown", onKey);
     window.addEventListener("oss-ui-close-model-picker", onCloseRequest);
+    const onOpenRequest = () => openWindow();
+    window.addEventListener("oss-ui-open-model-picker", onOpenRequest);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("oss-ui-close-model-picker", onCloseRequest);
+      window.removeEventListener("oss-ui-open-model-picker", onOpenRequest);
     };
   }, [open]);
   useEffect(() => {
@@ -371,6 +374,19 @@ export function ModelPicker({
     }
     return list;
   }, [hub, hubSort, need, strataOnly]);
+
+  // Keep enough filtered results visible: if <=10 match, fetch the next page
+  // automatically (up to 300) instead of making the user click Load more.
+  useEffect(() => {
+    if (!hub || hubBusy || hubLimit >= 300 || hub.rows.length < hubLimit) return;
+    if (sortedHubRows.length > 10) return;
+    const timer = window.setTimeout(() => {
+      const next = Math.min(300, hubLimit + 25);
+      setHubLimit(next);
+      void searchHub(query.trim(), next);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [hub, hubBusy, hubLimit, sortedHubRows.length, query, searchHub]);
 
   const openDetail = (repo: string) => {
     setDetailBusy(true);

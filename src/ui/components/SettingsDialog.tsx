@@ -1646,7 +1646,19 @@ export function SettingsDialog() {
           <div key={tab} className="ui-list-fade min-h-0 flex-1 overflow-y-auto px-5 pb-5">
           {/* Mounted per open so the form always starts from the saved settings. */}
           {open && tab === "connection" && settings && (
-            <SettingsForm settings={settings} onClose={() => setSettingsOpen(false)} />
+            <div className="grid gap-3">
+              <SettingsForm settings={settings} onClose={() => setSettingsOpen(false)} />
+              <button
+                type="button"
+                className="button-secondary justify-self-start"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  window.dispatchEvent(new Event("oss-ui-onboarding"));
+                }}
+              >
+                Replay feature tour
+              </button>
+            </div>
           )}
           {open && tab === "providers" && <ProvidersPanel />}
           {open && tab === "presets" && settings && (

@@ -389,6 +389,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - HF result rows now two-line: name + download/like icons + fit pill; second line capability pills + params/size/license/updated.
 - Capability filter memo dependencies fixed (applies to web results); model notes images forced to 96px/240px.
 
+### Cookbook auto-load filtered pages; first-run onboarding finalized + model guard
+- HF results auto-fetch next page when filtered results <=10 (cap 300); Load more still available.
+- Onboarding first-run only (no dev force-show); completion/skip metrics saved; Replay feature tour in Settings Connection; new Choose a model setup card with Open Cookbook/Providers.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

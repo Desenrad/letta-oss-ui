@@ -53,6 +53,8 @@ function Placeholder() {
   const reconnect = useAppStore((state) => state.reconnect);
   const openSettings = useAppStore((state) => state.openSettings);
   const setNewAgentOpen = useAppStore((state) => state.setNewAgentOpen);
+  const activeIdForModel = useAppStore((state) => state.activeId);
+  const model = useAppStore((state) => selectModel(state, activeIdForModel ?? NEW_CHAT));
   // Known to have no provider connected (not merely still loading).
   const needsProvider = useAppStore(
     (state) =>
@@ -116,6 +118,30 @@ function Placeholder() {
         <button type="button" className="button-primary mt-5" onClick={() => setNewAgentOpen(true)}>
           Create agent
         </button>
+      </Centered>
+    );
+  }
+
+  if (!model) {
+    return (
+      <Centered>
+        <h2 className="text-lg font-semibold text-ink-900">Choose a model</h2>
+        <p className="mt-2 max-w-sm text-sm text-muted">
+          Pick a local model in the Cookbook, or connect an API model in Providers. You can switch
+          models at any time from the chip below the composer.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            className="button-primary"
+            onClick={() => window.dispatchEvent(new Event("oss-ui-open-model-picker"))}
+          >
+            Open Cookbook
+          </button>
+          <button type="button" className="button-secondary" onClick={() => openSettings("providers")}>
+            Providers
+          </button>
+        </div>
       </Centered>
     );
   }

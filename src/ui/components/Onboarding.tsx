@@ -9,8 +9,9 @@ import { useAppStore } from "../store";
 
 const SEEN_KEY = "oss-ui.onboarded.v1";
 const STEP_KEY = "oss-ui.tour.step.v1";
-// Development: show the tour every launch until the real walkthrough is finalized.
-const ALWAYS_SHOW_IN_DEV = true;
+// First-run only by default; the tour can be replayed from Settings > Connection.
+const ALWAYS_SHOW_IN_DEV = false;
+const METRICS_KEY = "oss-ui.onboarding.metrics";
 const VOICE_PHOTO = new URL("../assets/tour-voice-feature.jpg", import.meta.url).href;
 const TAILSCALE_DOWNLOAD = "https://tailscale.com/download";
 
@@ -138,9 +139,11 @@ export function Onboarding() {
   const [showMore, setShowMore] = useState(false);
   const [photoPreview, setPhotoPreview] = useState(false);
   const tipRef = useRef<HTMLDivElement>(null);
+  const startedAtRef = useRef(Date.now());
 
   useEffect(() => {
     const reopen = () => {
+      startedAtRef.current = Date.now();
       setPhase("steps");
       setStep(0);
       setOpen(true);
@@ -248,10 +251,22 @@ export function Onboarding() {
     if (open) tipRef.current?.focus();
   }, [open, step, phase]);
 
-  const close = () => {
+  const close = (outcome: "completed" | "skipped" = "skipped") => {
     try {
       localStorage.setItem(SEEN_KEY, "1");
       localStorage.removeItem(STEP_KEY);
+      localStorage.setItem(
+        METRICS_KEY,
+        JSON.stringify({
+          outcome,
+          lastStepId: STEPS[step]?.id ?? null,
+          lastStep: step,
+          stepsTotal: STEPS.length,
+          startedAt: startedAtRef.current,
+          completedAt: Date.now(),
+          durationMs: Date.now() - startedAtRef.current,
+        }),
+      );
     } catch {
       // storage unavailable
     }
@@ -348,7 +363,7 @@ export function Onboarding() {
               <h1 className="mt-1 text-xl font-bold text-ink-900">What else is available</h1>
               <p className="mt-1 text-sm text-muted">A map of the features; open any of them when you need them.</p>
             </div>
-            <button type="button" className="button-secondary" onClick={close}>Close</button>
+            <button type="button" className="button-secondary" onClick={() => close("completed")}>Close</button>
           </div>
           <div className="mt-4 grid min-h-0 flex-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURE_MAP.map(([name, text]) => (
@@ -360,7 +375,7 @@ export function Onboarding() {
           </div>
           <div className="mt-5 flex items-center justify-between gap-3">
             <span className="text-[11px] text-muted">Reopen this tour any time from Settings &gt; Connection.</span>
-            <button type="button" className="button-primary" onClick={close}>Done</button>
+            <button type="button" className="button-primary" onClick={() => close("completed")}>Done</button>
           </div>
         </div>
       </div>
@@ -426,7 +441,7 @@ export function Onboarding() {
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-accent">Step {step + 1} of {STEPS.length}</span>
-          <button type="button" className="text-xs text-muted hover:text-ink-800" onClick={close}>Skip</button>
+          <button type="button" className="text-xs text-muted hover:text-ink-800" onClick={() => close("skipped")}>Skip</button>
         </div>
         <h2 className="mt-2 text-base font-semibold text-ink-900">{current.title}</h2>
         <p className="mt-1.5 text-xs leading-relaxed text-muted">{current.body}</p>
