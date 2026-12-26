@@ -47,7 +47,7 @@ function stampOf(row: RawRow, message: RawRow): unknown {
 }
 
 /** Convert one raw local message row into the SDK's history message shape. */
-function convertMessage(row: RawRow, message: RawRow, out: RawRow[]): void {
+function convertMessage(row: RawRow, message: RawRow, out: RawRow[], toolStamps: Map<string, number>): void {
   const role = typeof message.role === "string" ? message.role : "";
   const id = typeof message.id === "string" ? message.id : `${String(row.id ?? "msg")}`;
   const date = stampOf(row, message);
@@ -67,17 +67,21 @@ function convertMessage(row: RawRow, message: RawRow, out: RawRow[]): void {
   if (role === "assistant") {
     const parts = Array.isArray(content) ? content : [{ type: "text", text: textParts(content) }];
     let textBuffer = "";
+    let textIndex = 0;
     const flushText = () => {
       if (!textBuffer.trim()) {
         textBuffer = "";
         return;
       }
+      // Keep the original assistant message id for the first text block so live
+      // rows and restored history reconcile instead of duplicating the answer.
       out.push({
-        id: `${id}:text:${out.length}`,
+        id: textIndex === 0 ? id : `${id}:text:${textIndex}`,
         message_type: "assistant_message",
         content: [{ type: "text", text: textBuffer }],
         date,
       });
+      textIndex += 1;
       textBuffer = "";
     };
     parts.forEach((rawPart, index) => {
@@ -96,6 +100,8 @@ function convertMessage(row: RawRow, message: RawRow, out: RawRow[]): void {
         textBuffer += part.text;
       } else if (part.type === "toolCall" && typeof part.id === "string") {
         flushText();
+        const parsedDate = typeof date === "number" ? date : typeof date === "string" ? Date.parse(date) : NaN;
+        if (Number.isFinite(parsedDate) && parsedDate > 0) toolStamps.set(part.id, parsedDate);
         out.push({
           id: `${id}:tool:${part.id}`,
           message_type: "tool_call_message",
@@ -140,6 +146,7 @@ export function loadLocalConversationRows(conversationId: string): ChatRow[] | n
   try {
     const lines = readFileSync(path, "utf8").split(/\r?\n/);
     const converted: RawRow[] = [];
+    const toolStamps = new Map<string, number>();
     for (const line of lines) {
       const trimmed = line.trim();
       if (!trimmed) continue;
@@ -150,18 +157,37 @@ export function loadLocalConversationRows(conversationId: string): ChatRow[] | n
         continue;
       }
       if (row.type === "message" && row.message && typeof row.message === "object") {
-        convertMessage(row, row.message as RawRow, converted);
+        convertMessage(row, row.message as RawRow, converted, toolStamps);
       } else if (row.type === "compaction") {
         // Include the embedded summarization alert (so projectHistory emits the
         // compaction divider) plus the record itself (for full summary/stats).
         if (row.message && typeof row.message === "object") {
-          convertMessage(row, row.message as RawRow, converted);
+          convertMessage(row, row.message as RawRow, converted, toolStamps);
         }
         converted.push(row);
       }
     }
     // projectHistory expects newest-first input when called with order "desc".
-    const rows = projectHistory([...converted].reverse() as never);
+    const projected = projectHistory([...converted].reverse() as never);
+    // Fill tool-call timestamps and enforce chronological order (older rows can
+    // otherwise get reordered after a compaction alert by key reconciliation).
+    let lastAt = 0;
+    const stamped = projected.map((row) => {
+      let at = row.kind === "compaction" ? row.at : "at" in row ? row.at : undefined;
+      if (!at && row.kind === "tool_call") at = toolStamps.get(row.toolCallId);
+      if (!at) at = lastAt;
+      if (at && at > lastAt) lastAt = at;
+      if (at && row.kind === "tool_call" && !row.at) return { ...row, at };
+      return row;
+    });
+    const rows = stamped
+      .map((row, index) => ({
+        row,
+        index,
+        at: row.kind === "compaction" ? (row.at ?? 0) : ("at" in row ? (row.at ?? 0) : 0),
+      }))
+      .sort((a, b) => (a.at || Number.MAX_SAFE_INTEGER) - (b.at || Number.MAX_SAFE_INTEGER) || a.index - b.index)
+      .map((entry) => entry.row);
     cache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, rows });
     return rows;
   } catch {

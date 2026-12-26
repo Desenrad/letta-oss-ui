@@ -361,6 +361,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Model notes image/media polish, context ring accuracy, compaction persistence, recovered old turn stats, minimal voice chatter
 - Model notes images capped/centered badges; click remote images/GIFs opens built-in FileViewer; README HTML cleaned. Context ring shows used/total and counts only post-compaction rows; latest compaction divider retained after restart; old turn stats estimated from transcript. New turn origin marker shown before rows. Voice callouts/stall speech minimized.
 
+### Chronological local history, duplicate fix, media viewer/links, turn token format, context ring/compaction retention
+- localHistory sorts rows chronologically and keeps assistant message ids; fixes duplicate/interleaved desktop output vs portal.
+- Model notes images capped/center pills; clicking linked images opens FileViewer (remote GIF/photo) without navigating.
+- Turn terminal stats format `<time> - Turn tok - <N>`; older turns estimated from transcript.
+- ContextFill uses timestamps (fixes 190k jump), ring top-right used/total, newest compaction divider retained after restart, new-turn origin diamond on status.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

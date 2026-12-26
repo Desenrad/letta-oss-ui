@@ -44,6 +44,7 @@ function InlineImage({ src, alt }: { src: string; alt: string }) {
         className={`relative inline-block max-w-full overflow-hidden rounded-xl border border-border ${isWeb ? "cursor-zoom-in" : ""}`}
         onClick={(event) => {
           if (!isWeb) return;
+          event.preventDefault();
           event.stopPropagation();
           openFileViewer({ path: src, name: alt || "image", kind: "image" });
         }}

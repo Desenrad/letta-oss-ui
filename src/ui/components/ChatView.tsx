@@ -767,7 +767,7 @@ export function ChatView() {
                           title={isLastGroup ? "Turn duration and total tokens generated" : "Estimated from the saved transcript for this older turn"}
                         >
                           {terminalStats.seconds ? `${formatDuration(terminalStats.seconds)} - ` : ""}
-                          Total Turn {Math.round(terminalStats.tokens ?? 0).toLocaleString()} tok
+                          Turn tok - {Math.round(terminalStats.tokens ?? 0).toLocaleString()}
                         </span>
                       ) : null}
                     </>
