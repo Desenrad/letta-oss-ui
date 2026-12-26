@@ -380,6 +380,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Model notes HTML indentation fix stops raw badge code blocks; images capped 140px/280px.
 - Strata context metadata exposed to capabilities; ring + Cookbook header dynamically explain native max vs window and warn above native.
 
+### Cookbook capability filters on HF results, sticky headers, compact hardware row, README image/indent polish
+- Hub search uses HF full=true tags/pipeline/library for capability filtering; empty filter states list active filters.
+- Installed table header sticky; hardware pills single non-wrapping row; removed verbose Scan/Memory-plan copy; README HTML indentation/images capped.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

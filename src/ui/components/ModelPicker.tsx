@@ -65,7 +65,7 @@ const PLAN_CLASS: Record<string, string> = {
 function PlanCell({ sizeGb, vramGb, ramGb }: { sizeGb: number; vramGb: number; ramGb: number }) {
   const plan = memoryPlanFor(sizeGb, vramGb, ramGb);
   return (
-    <span className="inline-flex flex-col leading-tight" title={`Usable GPU ${plan.usableVramGb.toFixed(1)} GB (VRAM minus 1.5 GB desktop reserve), usable RAM ${plan.usableRamGb.toFixed(0)} GB (70% of system RAM). SSD/mmap streams weights from disk and will be very slow.`}>
+    <span className="inline-flex flex-col whitespace-nowrap leading-tight" title={`Usable GPU ${plan.usableVramGb.toFixed(1)} GB (VRAM minus 1.5 GB desktop reserve), usable RAM ${plan.usableRamGb.toFixed(0)} GB (70% of system RAM). SSD/mmap streams weights from disk and will be very slow.`}>
       <span className={PLAN_CLASS[plan.plan]}>{PLAN_LABEL[plan.plan]}</span>
       <span className="font-mono text-[9px] text-muted">
         {plan.plan === "gpu"
@@ -330,10 +330,10 @@ export function ModelPicker({
     report?.rows.find((row) => row.loaded && row.nativeContext)?.nativeContext ??
     modelNativeCap;
   const repoMatchesFilters = (repo: HubModelRepo) => {
-    const haystack = `${repo.id} ${(repo.tags ?? []).join(" ")}`.toLowerCase();
-    if (need.tools && !/tool|function.?call|agent/.test(haystack)) return false;
-    if (need.vision && !/vision|image-text|multimodal|\bvl\b|image/.test(haystack)) return false;
-    if (need.thinking && !/thinking|reasoning/.test(haystack)) return false;
+    const haystack = `${repo.id} ${repo.pipelineTag ?? ""} ${repo.library ?? ""} ${(repo.tags ?? []).join(" ")}`.toLowerCase();
+    if (need.tools && !/tool|function.?call|agent|chat|instruct/.test(haystack)) return false;
+    if (need.vision && !/vision|image-text|multimodal|\bvl\b|image|video/.test(haystack)) return false;
+    if (need.thinking && !/thinking|reasoning|\bthink\b|qwq|r1|reason/.test(haystack)) return false;
     if (strataOnly && !/qwen4|qwen-4/.test(repo.id.toLowerCase())) return false;
     return true;
   };
@@ -981,14 +981,6 @@ export function ModelPicker({
               <div className="flex min-h-0 w-1/2 flex-col border-r border-border">
               <div className="shrink-0 p-4 pb-2">
               <h2 className="text-sm font-semibold text-ink-900">Scan / Download</h2>
-              <p className="mt-1 text-[11px] text-muted">
-                Scans this machine for what your models actually need. Fit and speed are estimates;
-                rescan after changing GPUs.
-              </p>
-              <p className="mt-1 text-[10px] leading-snug text-muted-light">
-                Memory plan: GPU budget = VRAM minus 1.5 GB desktop reserve; RAM budget = 70% of system RAM;
-                SSD/mmap means weights must stream from the drive (possible, but very slow).
-              </p>
               <div className="mt-3 rounded-lg border border-border bg-surface-secondary px-3 py-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Engine</span>
@@ -1215,16 +1207,16 @@ export function ModelPicker({
               </div>
 
               {report ? (
-                <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
+                <div className="mt-2 flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap text-[10px] [scrollbar-width:none]">
                   {[
                     report.gpu ?? "no GPU",
-                    `${report.vramUsedGb.toFixed(1)} / ${report.vramGb.toFixed(1)} GB VRAM (${report.usableVramGb.toFixed(1)} usable)`,
+                    `${report.vramUsedGb.toFixed(1)}/${report.vramGb.toFixed(1)} GB VRAM ? ${report.usableVramGb.toFixed(1)} usable`,
                     `${report.cores} cores`,
-                    `${report.ramGb} GB RAM (${report.usableRamGb} usable)`,
+                    `${report.ramGb} GB RAM ? ${report.usableRamGb} usable`,
                   ].map((chip) => (
                     <span
                       key={chip}
-                      className="rounded-full border border-border bg-surface-tertiary px-2 py-0.5 text-muted"
+                      className="shrink-0 whitespace-nowrap rounded-full border border-border bg-surface-tertiary px-2 py-0.5 text-muted"
                     >
                       {chip}
                     </span>
@@ -1238,7 +1230,7 @@ export function ModelPicker({
               <div className="min-h-0 flex-1 overflow-auto px-4 pb-4 pt-2">
                 {showInstalled ? (
                 <table className="w-full border-collapse text-[11px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-surface">
                     <tr className="border-b border-border">
                       <th className="py-1.5 pr-3 text-left">{head("fit", "Fit", "Estimated from VRAM vs requirement")}</th>
                       <th className="py-1.5 pr-3 text-left">{head("name", "Model")}</th>

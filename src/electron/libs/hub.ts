@@ -46,10 +46,25 @@ function weightFiles(files: HubModelFile[]): HubModelFile[] {
 
 export async function searchHub(query: string, limit = 25): Promise<HubSearchReport> {
   const trimmed = query.trim();
-  const params = new URLSearchParams({ filter: "gguf", limit: String(limit), sort: "downloads", direction: "-1" });
+  const params = new URLSearchParams({
+    filter: "gguf",
+    limit: String(limit),
+    sort: "downloads",
+    direction: "-1",
+    full: "true",
+  });
   if (trimmed) params.set("search", trimmed);
   const repos = await hfJson<
-    Array<{ id: string; downloads?: number; likes?: number; tags?: string[]; createdAt?: string; lastModified?: string }>
+    Array<{
+      id: string;
+      downloads?: number;
+      likes?: number;
+      tags?: string[];
+      pipeline_tag?: string;
+      library_name?: string;
+      createdAt?: string;
+      lastModified?: string;
+    }>
   >(`/api/models?${params.toString()}`);
 
   const fit = await getFitReport();
@@ -71,6 +86,8 @@ export async function searchHub(query: string, limit = 25): Promise<HubSearchRep
     createdAt: repo.createdAt,
     lastModified: repo.lastModified,
     tags: repo.tags ?? [],
+    pipelineTag: repo.pipeline_tag ?? null,
+    library: repo.library_name ?? null,
     paramsB: null,
     bestFile: null,
     bestSizeGb: 0,
