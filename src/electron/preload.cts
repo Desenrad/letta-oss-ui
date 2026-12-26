@@ -74,6 +74,7 @@ const METHODS = [
   "getUsageSummary",
   "getStrataStatus",
   "connectStrata",
+  "unloadStrata",
   "switchLocalEngine",
   "getWireSettings",
   "saveWireSettings",

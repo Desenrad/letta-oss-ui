@@ -703,6 +703,7 @@ export type AppRequests = {
   getUsageSummary(budgetUsd?: number): import("./libs/usage.js").UsageSummary;
   getStrataStatus(): { ok: boolean; running: boolean; url: string; models: string[]; error?: string };
   connectStrata(): { ok: boolean; handle?: string; model?: string; error?: string };
+  unloadStrata(): { ok: boolean; error?: string };
   switchLocalEngine(input: { engine: "llama" | "strata" }): {
     ok: boolean;
     engine: "llama" | "strata";

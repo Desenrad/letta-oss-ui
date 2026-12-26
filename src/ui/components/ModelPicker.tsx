@@ -531,7 +531,7 @@ export function ModelPicker({
     <>
       <span
         data-tour="model-picker"
-        className={`chip min-w-0 max-w-[22rem] ${className ?? ""}`}
+        className={`chip group min-w-0 max-w-[22rem] ${className ?? ""}`}
         title={
           loading
             ? "Loading into memory. Ollama reports no percentage, so the bar cannot show one."
@@ -564,7 +564,43 @@ export function ModelPicker({
               (load), so neither needs an extra chip. */}
           {strataSelected ? (
             strataLoaded ? (
-              <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-success" title="Running on Strata :8091" />
+              <button
+                type="button"
+                aria-label="Unload Strata model"
+                title="Stop Strata and unload the model on :8091"
+                disabled={loading}
+                className="relative inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  const notice = startNotice("Stopping Strata and unloading the model...");
+                  void window.bridge
+                    .unloadStrata()
+                    .then(async (result) => {
+                      notice.finish(
+                        result.ok ? "Strata stopped - model unloaded" : "Could not stop Strata",
+                        result.ok ? "done" : "error",
+                        result.error,
+                      );
+                      if (result.ok) void playChime("unload");
+                      const status = await window.bridge.getStrataStatus().catch(() => null);
+                      if (status) setStrataStatus({ running: Boolean(status.running), models: status.models ?? [] });
+                      void useAppStore.getState().refreshModels(true);
+                      void refreshLoaded();
+                    })
+                    .catch((error: unknown) => {
+                      notice.finish(
+                        "Could not stop Strata",
+                        "error",
+                        error instanceof Error ? error.message : String(error),
+                      );
+                    });
+                }}
+              >
+                <span className="absolute inline-block h-1.5 w-1.5 rounded-full bg-success group-hover:opacity-0" />
+                <span className="absolute hidden text-[10px] font-bold leading-none text-error group-hover:inline">
+                  {"\u2715"}
+                </span>
+              </button>
             ) : !strataChecked ? (
               <span className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent" title="Checking Strata on :8091" />
             ) : (

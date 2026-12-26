@@ -265,6 +265,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Fix animated ring hard cutoff
 - Bowl geometry local-centered with mesh positioned at map center so ring rotation spins in place; disabled frustum culling; initial camera and double-click reset now fit/center on map bounds and map radius (desktop + mobile).
 
+### Unload Strata from model picker chip
+- Strata-selected model chip now uses the same green-dot ? hover X unload control as llama.cpp; clicking stops Strata via new `unloadStrata` IPC (`stopStrata`), shows progress/result notice, plays unload chime, and refreshes status.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

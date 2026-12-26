@@ -241,6 +241,14 @@ const handlers: Handlers = {
   },
   // Media is copied into the app's data directory: a file on a network share or
   // in a temp folder would leave a dead entry in the list once it moved.
+  unloadStrata: async (): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await stopStrata();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: describeError(error) };
+    }
+  },
   getStrataStatus: async (): Promise<{ ok: boolean; running: boolean; url: string; models: string[]; error?: string }> => {
     const url = "http://127.0.0.1:8091";
     try {
