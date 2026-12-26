@@ -448,6 +448,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Cookbook searched-model parameter stats fix
 - Fixed params formula that divided by 100 (35B shown as ~0.4B); now reads total params from name (ignoring A3B active counts) with corrected size fallback; verified Qwen4 results show 35B.
 
+### Tour Step 3 Next always advances
+- Raised tour overlay above Settings portals and explicitly close Settings on Next/Back before advancing; verified real mouse clicks Step 3 -> Step 4.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -601,7 +601,7 @@ export function Onboarding() {
       : { width: imageWidth, left: 16, bottom: SAFE_BOTTOM };
 
   return (
-    <div className="fixed inset-0 z-[95] pointer-events-auto" style={{ pointerEvents: "auto" }} role="dialog" aria-modal="false" aria-label="Welcome tour" onPointerDown={(event) => event.stopPropagation()}>
+    <div className="fixed inset-0 z-[120] pointer-events-auto" style={{ pointerEvents: "auto" }} role="dialog" aria-modal="false" aria-label="Welcome tour" onPointerDown={(event) => event.stopPropagation()}>
       <div className="pointer-events-none absolute inset-0">
         {rect ? (
           <div
@@ -729,13 +729,26 @@ export function Onboarding() {
           </div>
         ) : null}
         <div className="mt-4 flex items-center justify-between gap-2">
-          <button type="button" className="button-secondary" disabled={step === 0} onClick={() => go(step - 1)}>Back</button>
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={step === 0}
+            onClick={() => {
+              if (current.id === "settings") useAppStore.getState().setSettingsOpen(false);
+              go(step - 1);
+            }}
+          >
+            Back
+          </button>
           <button
             type="button"
             className="button-primary"
             disabled={current.id === "agent" && agentCount === 0}
             title={current.id === "agent" && agentCount === 0 ? "Create an agent to continue the tour (or Skip)" : undefined}
-            onClick={() => go(step + 1)}
+            onClick={() => {
+              if (current.id === "settings") useAppStore.getState().setSettingsOpen(false);
+              go(step + 1);
+            }}
           >
             {step === STEPS.length - 1 ? "Next: phone setup?" : "Next"}
           </button>
