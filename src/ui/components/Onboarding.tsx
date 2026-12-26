@@ -698,34 +698,28 @@ export function Onboarding() {
                 label: "Ask first",
                 badge: "DEFAULT / SAFEST",
                 detail: "Pauses shell commands and file edits for your OK.",
-                power: 1,
                 box: "border-success/45 bg-success/10",
                 labelClass: "text-success",
                 badgeClass: "border-success/50 bg-success/10 text-success",
                 dotClass: "bg-success shadow-[0_0_8px_var(--color-success)]",
-                barClass: "bg-success",
               },
               {
                 label: "Accept edits",
                 badge: "CAREFUL",
                 detail: "Edits files freely; still asks before commands.",
-                power: 2,
                 box: "border-warning/45 bg-warning/10",
                 labelClass: "text-warning",
                 badgeClass: "border-warning/50 bg-warning/10 text-warning",
                 dotClass: "bg-warning shadow-[0_0_8px_var(--color-warning)]",
-                barClass: "bg-warning",
               },
               {
                 label: "Full access",
                 badge: "MOST POWERFUL / USE WITH CARE",
                 detail: "Skips prompts - only for tasks you trust.",
-                power: 3,
                 box: "border-error/45 bg-error/10",
                 labelClass: "text-error",
                 badgeClass: "border-error/50 bg-error/10 text-error",
                 dotClass: "bg-error shadow-[0_0_8px_var(--color-error)]",
-                barClass: "bg-error",
               },
             ].map((mode) => (
               <div key={mode.label} className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 ${mode.box}`}>
@@ -739,15 +733,6 @@ export function Onboarding() {
                   </div>
                   <div className="mt-0.5 text-[10px] leading-snug text-ink-700">{mode.detail}</div>
                 </div>
-                <span className="flex shrink-0 items-end gap-0.5" title={`Permission level ${mode.power} of 3`}>
-                  {[1, 2, 3].map((level) => (
-                    <span
-                      key={level}
-                      className={`w-1 rounded-sm ${level <= mode.power ? mode.barClass : "bg-border"}`}
-                      style={{ height: `${4 + level * 3}px` }}
-                    />
-                  ))}
-                </span>
               </div>
             ))}
             <p className="text-[10px] leading-relaxed text-muted">
