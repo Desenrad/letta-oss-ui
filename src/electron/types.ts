@@ -636,6 +636,11 @@ export type AppRequests = {
     files: string[];
     prompt: string;
   }>;
+  getMemoryMigrationStatus(agentId: string): {
+    pending: boolean;
+    prompt?: string;
+    source?: string;
+  };
   createAgent(input: { name?: string; model?: string; personality?: string; description?: string }): AgentSummary;
   /** Create a local agent from an exported Letta Agent File (.af/.json) or memory folder. */
   importAgent(input: {

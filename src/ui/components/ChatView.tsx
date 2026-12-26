@@ -649,6 +649,32 @@ export function ChatView() {
   const selectAgent = useAppStore((state) => state.selectAgent);
   const refreshSubagents = useAppStore((state) => state.refreshSubagents);
   const deleteSubagent = useAppStore((state) => state.deleteSubagent);
+  const send = useAppStore((state) => state.send);
+  const [migrationPending, setMigrationPending] = useState<{
+    pending: boolean;
+    prompt?: string;
+    source?: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!agent?.id || isSubagent) {
+      setMigrationPending(null);
+      return;
+    }
+    let live = true;
+    const load = () =>
+      window.bridge
+        .getMemoryMigrationStatus(agent.id)
+        .then((status) => {
+          if (live) setMigrationPending(status);
+        })
+        .catch(() => undefined);
+    load();
+    const timer = window.setInterval(load, 3000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [agent?.id, isSubagent, running]);
   const [confirmDeleteSubagent, setConfirmDeleteSubagent] = useState(false);
   useEffect(() => {
     setConfirmDeleteSubagent(false);
@@ -1087,6 +1113,30 @@ export function ChatView() {
                   onClick={() => openSettings("providers")}
                 >
                   Click here to open Providers and connect llama.cpp
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {migrationPending?.pending && !isSubagent ? (
+            <div className="pointer-events-auto mx-auto mb-2 w-full max-w-[1400px] px-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-ink-800">
+                <span className="min-w-0 flex-1">
+                  <strong>Imported memory is ready to organize.</strong> Run this first so your agent turns the raw{" "}
+                  {migrationPending.source ?? "AI"} memory into proper Letta memory files instead of leaving it in
+                  core/system memory.
+                </span>
+                <button
+                  type="button"
+                  className="button-primary h-7 shrink-0 px-2.5 text-xs"
+                  disabled={running || !migrationPending.prompt}
+                  onClick={() =>
+                    void send(
+                      "Organize my imported memory into proper Letta memory files.",
+                      migrationPending.prompt,
+                    )
+                  }
+                >
+                  Organize imported memory
                 </button>
               </div>
             </div>

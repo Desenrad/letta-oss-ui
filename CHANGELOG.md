@@ -499,6 +499,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Strata startup load notification + suppress Click here to load while loading
 - Detect Strata loading process at launch, show progress/done/error toast + load chime, and hide/disable load hint while background model load is active.
 
+### Imported-memory organization: one-time harness instruction + chat shortcut
+- Migrated agents get a pending marker; first turn includes hidden organization instructions; chat shows Organize imported memory shortcut until a successful turn clears it.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

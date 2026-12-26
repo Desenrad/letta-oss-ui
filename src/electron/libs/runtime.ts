@@ -236,6 +236,11 @@ type Turn = {
   responded: boolean;
   /** Effective model handle for usage accounting. */
   model?: string;
+  /** Owning agent for the turn (used by one-time migration instructions). */
+  agentId?: string;
+  /** This turn carried the first harness migration instruction. */
+  memoryMigration?: boolean;
+  migrationAgentId?: string;
   /** Provider-reported cost for this turn (API models). */
   costUsd?: number;
 };
@@ -532,6 +537,57 @@ type LocalSubagentRecord = {
 
 function localBackendRoot(): string {
   return process.env.LETTA_LOCAL_BACKEND_DIR || join(homedir(), ".letta", "lc-local-backend");
+}
+
+type MemoryMigrationMarker = {
+  pending: boolean;
+  injected: boolean;
+  source: string;
+  files: string[];
+  prompt: string;
+  createdAt: number;
+};
+
+function migrationMarkerPath(agentId: string): string {
+  return join(localBackendRoot(), "migrations", `${agentId}.json`);
+}
+
+function readMemoryMigrationMarker(agentId: string | null | undefined): MemoryMigrationMarker | null {
+  if (!agentId) return null;
+  try {
+    const raw = JSON.parse(readFileSync(migrationMarkerPath(agentId), "utf8")) as Partial<MemoryMigrationMarker>;
+    return {
+      pending: raw.pending === true,
+      injected: raw.injected === true,
+      source: raw.source ?? "another AI",
+      files: Array.isArray(raw.files) ? raw.files : [],
+      prompt: raw.prompt ?? "",
+      createdAt: typeof raw.createdAt === "number" ? raw.createdAt : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function writeMemoryMigrationMarker(agentId: string, marker: MemoryMigrationMarker): Promise<void> {
+  const target = migrationMarkerPath(agentId);
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, JSON.stringify(marker, null, 2), "utf8");
+}
+
+function clearMemoryMigrationPending(agentId: string): void {
+  const marker = readMemoryMigrationMarker(agentId);
+  if (marker?.pending) void writeMemoryMigrationMarker(agentId, { ...marker, pending: false }).catch(() => undefined);
+}
+
+export function getMemoryMigrationStatus(agentId: string): {
+  pending: boolean;
+  prompt?: string;
+  source?: string;
+} {
+  const marker = readMemoryMigrationMarker(agentId);
+  if (!marker?.pending) return { pending: false };
+  return { pending: true, prompt: marker.prompt, source: marker.source };
 }
 
 function readLocalAgentRecords(): LocalSubagentRecord[] {
@@ -997,6 +1053,14 @@ export async function createMemoryMigrationAgent(input: {
   }
 
   const prompt = `I migrated my memory from ${source} into your memory. The raw export is in ${files.join(", ")} (indexed in reference/MEMORY.md). No web search is needed - this is a local memory-organization task.\n\nBefore editing memory, load the \`initializing-memory\` skill if it is available (Letta's memory organization guide) and read \`skills/memory-migration/SKILL.md\`, which I added to your memory. Organize the import into proper Letta memory files following progressive disclosure:\n- Do NOT copy the whole import into root/core/system memory files; root files are always in context and must stay short (identity, communication preferences, and indexes only).\n- Put the imported detail into deferred topic files under reference/ (or notes/ for open work), each directory with its own frontmatter-free MEMORY.md index and every file with exactly name/description frontmatter.\n- Link the topic files from reference/MEMORY.md and link that from root MEMORY.md.\n- Deduplicate, preserve specific facts, keep the raw export archived, verify the structure, commit your memory, and summarize what you changed.`;
+  await writeMemoryMigrationMarker(agent.id, {
+    pending: true,
+    injected: false,
+    source,
+    files,
+    prompt,
+    createdAt: Date.now(),
+  });
   return { agent, files, prompt };
 }
 
@@ -1321,6 +1385,9 @@ function noteCompactionForMemory(conversationId: string): void {
 function finishTurn(turn: Turn, error?: string, costUsd?: number): void {
   if (turn.finished) return;
   turn.finished = true;
+  if (!error && turn.memoryMigration && turn.migrationAgentId) {
+    clearMemoryMigrationPending(turn.migrationAgentId);
+  }
   const usageCost = costUsd ?? turn.costUsd;
   if (usageCost !== undefined && usageCost > 0) {
     turn.costUsd = usageCost;
@@ -1496,7 +1563,16 @@ async function runTurn(turn: Turn, text: string, otid: string, searchMode: "auto
         : searchMode === "always"
           ? "\n\n<harness-preset>\n[Search the web using your available web tools before answering. Cite the sources you used.]\n</harness-preset>"
           : "";
-    const outboundText = `${baseOutbound}${searchNote}`;
+    const migrationAgentId = turn.agentId ?? getSettings().agentId ?? undefined;
+    const migrationMarker = readMemoryMigrationMarker(migrationAgentId);
+    let migrationNote = "";
+    if (migrationAgentId && migrationMarker?.pending && !migrationMarker.injected) {
+      await writeMemoryMigrationMarker(migrationAgentId, { ...migrationMarker, injected: true }).catch(() => undefined);
+      turn.memoryMigration = true;
+      turn.migrationAgentId = migrationAgentId;
+      migrationNote = `\n\n<memory-migration-pending>\nHidden harness instruction: this agent was just created by importing memory from ${migrationMarker.source}. Before answering the user's message, organize that imported memory properly using skills/memory-migration/SKILL.md and the initializing-memory skill if available. Do not copy bulk imported facts into root/core/system memory files.\n${migrationMarker.prompt}\n</memory-migration-pending>`;
+    }
+    const outboundText = `${baseOutbound}${searchNote}${migrationNote}`;
     await turn.session.send(outboundText, { otid });
 
     for await (const message of turn.session.stream()) {
@@ -1738,6 +1814,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   await ensureLlamaCppProviderFor(effectiveModel);
   const turn: Turn = {
     conversationId: conversation.id,
+    agentId: input.agentId ?? conversation.agentId ?? getSettings().agentId ?? undefined,
     accumulator: createTranscriptAccumulator(),
     sent: new Map(),
     rowTimes: new Map(),

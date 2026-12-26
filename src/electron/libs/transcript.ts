@@ -45,6 +45,8 @@ const CHAT_NOTES = /\n*<chat-notes>[\s\S]*?<\/chat-notes>/g;
 
 /** The chat's attached media paths, re-sent with every turn (see runtime.ts withMedia). */
 const CHAT_MEDIA = /\n*<chat-media>[\s\S]*?<\/chat-media>/g;
+/** Hidden harness instruction appended to the first turn after a memory migration. */
+const MEMORY_MIGRATION = /\n*<memory-migration-pending>[\s\S]*?<\/memory-migration-pending>/g;
 
 /**
  * A compaction's summary text, as it is inserted into the conversation. The
@@ -113,6 +115,7 @@ function userText(text: string): string {
     .replace(VOICE_MODE_PREFIX, "")
     .replace(CHAT_NOTES, "")
     .replace(CHAT_MEDIA, "")
+    .replace(MEMORY_MIGRATION, "")
     .replace(REPLY_STYLE_SUFFIX, "")
     .trim();
   return cleaned;
