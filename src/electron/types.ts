@@ -188,6 +188,8 @@ export type DependencyItem = {
   ok: boolean;
   required: boolean;
   detail: string;
+  installUrl?: string;
+  installHint?: string;
 };
 
 export type DepReport = { items: DependencyItem[] };

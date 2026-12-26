@@ -1069,6 +1069,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         // A llama-server finished loading (or went away) after the harness had
         // already discovered models, so its catalog is stale until rediscovered.
         void get().refreshModels(true);
+        void get().loadProviders();
         break;
       case "notice": {
         // Main-process jobs (the startup model load) reuse the same toast. The
@@ -1526,10 +1527,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         set((current) => ({ media: { ...current.media, [conversation.id]: list } }));
       }
     } catch (error) {
+      const rawError = errorMessage(error);
+      const friendlyError = /Unknown model .*for provider ["']llama-cpp["']/i.test(rawError)
+        ? `${rawError}\nThe llama.cpp provider is not connected. Open Settings > Providers and connect llama.cpp to http://127.0.0.1:8099/v1.`
+        : rawError;
       // Nothing was sent: put the message back in the composer.
       set((current) => ({
         drafts: { ...current.drafts, [key]: current.drafts[key] || text },
-        notices: pushNotice(current.notices, errorMessage(error), "error"),
+        notices: pushNotice(current.notices, friendlyError, "error"),
         ...(activeId
           ? patchChat(current, activeId, (chat) => ({
               rows: chat.rows.filter((row) => rowIdentity(row) !== rowIdentity(userRow)),

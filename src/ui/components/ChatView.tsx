@@ -552,6 +552,11 @@ export function ChatView() {
   const memoryDisabled = useAppStore((state) => state.settings?.memoryDisabled ?? false);
   const providers = useAppStore((state) => state.providers);
   const noProvider = providers !== null && !providers.some((provider) => provider.connections.length > 0);
+  const llamaCppConnection = providers?.find((provider) => provider.id === "llama-cpp");
+  const llamaModelNeedsProvider =
+    Boolean(model && /^llama[.-]cpp\//i.test(model)) &&
+    Boolean(llamaCppConnection) &&
+    llamaCppConnection!.connections.length === 0;
   const openSettings = useAppStore((state) => state.openSettings);
   const saveSettings = useAppStore((state) => state.saveSettings);
   const setNotice = useAppStore((state) => state.setNotice);
@@ -931,6 +936,22 @@ export function ChatView() {
       <div ref={composerRef} className="composer-dock pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col">
         <div className="composer-blur" aria-hidden="true" />
         <div className="relative z-10 flex flex-col">
+          {llamaModelNeedsProvider ? (
+            <div className="pointer-events-auto mx-auto mb-2 w-full max-w-[1400px] px-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-ink-800">
+                <span>
+                  This model is served by <strong>llama.cpp</strong>, but the llama.cpp provider is not connected.
+                </span>
+                <button
+                  type="button"
+                  className="button-primary h-7 shrink-0 px-2.5 text-xs"
+                  onClick={() => openSettings("providers")}
+                >
+                  Click here to open Providers and connect llama.cpp
+                </button>
+              </div>
+            </div>
+          ) : null}
           {approval && (
             <div className="pointer-events-auto">
               <ApprovalPanel

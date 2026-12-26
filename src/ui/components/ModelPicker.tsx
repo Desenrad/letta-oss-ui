@@ -252,6 +252,14 @@ export function ModelPicker({
   const [serverProbe, setServerProbe] = useState<Array<{ port: number; models: string[] }>>([]);
   const [depReport, setDepReport] = useState<DepReport | null>(null);
   const [depBusy, setDepBusy] = useState(false);
+  useEffect(() => {
+    if (!open || depReport) return;
+    void window.bridge
+      .getDependencies()
+      .then((report) => setDepReport(report))
+      .catch(() => undefined);
+  }, [open, depReport]);
+
   const openSettings = useAppStore((state) => state.openSettings);
   const windowLimit = useAppStore((state) => state.settings?.contextWindowLimit ?? null);
   const activeChatLimits = useAppStore((state) => (state.activeId ? state.chats[state.activeId] : undefined));
@@ -658,6 +666,9 @@ export function ModelPicker({
   };
 
   const loading = loadingModel !== null;
+  const ollamaDep = depReport?.items.find((item) => item.name === "Ollama");
+  const llamaDep = depReport?.items.find((item) => item.name === "llama-server");
+  const noLocalRuntime = Boolean(depReport && ollamaDep && !ollamaDep.ok && llamaDep && !llamaDep.ok);
 
   /** Load the selected model/engine into memory from the chip check button. */
   const load = useCallback(
@@ -976,6 +987,44 @@ export function ModelPicker({
               })}
             </div>
 
+            {noLocalRuntime ? (
+              <div className="mx-4 mt-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] text-ink-800">
+                <div className="font-semibold">No local model runtime found</div>
+                <p className="mt-1 text-muted">
+                  To run models on this PC, install{" "}
+                  <a className="text-accent underline" href="https://ollama.com/download" target="_blank" rel="noreferrer">
+                    Ollama
+                  </a>{" "}
+                  (easiest) or{" "}
+                  <a
+                    className="text-accent underline"
+                    href="https://github.com/ggml-org/llama.cpp/releases"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    llama.cpp
+                  </a>
+                  . Installation steps are in the Dependencies tab. You can still browse models, or connect an API
+                  provider instead.
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  <button type="button" className="chip h-6" onClick={() => setTab("dependencies")}>
+                    Installation steps
+                  </button>
+                  <button
+                    type="button"
+                    className="chip h-6"
+                    onClick={() => {
+                      setOpen(false);
+                      openSettings("providers");
+                    }}
+                  >
+                    Open Providers
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             <div className="flex min-h-0 flex-1">
               {tab !== "download" ? (
                 <div className="min-h-0 w-full overflow-y-auto p-4 text-[11px]">
@@ -1049,7 +1098,13 @@ export function ModelPicker({
                             >
                               <span
                                 className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${
-                                  item.ok ? "bg-success" : item.required ? "bg-error" : "bg-muted"
+                                  item.ok
+                                    ? "bg-success"
+                                    : item.required
+                                      ? "bg-error"
+                                      : item.installUrl
+                                        ? "bg-warning"
+                                        : "bg-muted"
                                 }`}
                               />
                               <div className="min-w-0">
@@ -1057,7 +1112,20 @@ export function ModelPicker({
                                   {item.name}
                                   {item.required ? "" : " (optional)"}
                                 </div>
-                                <div className="break-all text-muted">{item.detail}</div>
+                                <div className="break-words text-muted">{item.detail}</div>
+                                {!item.ok && item.installUrl ? (
+                                  <div className="mt-1 text-muted">
+                                    <a
+                                      className="text-accent underline"
+                                      href={item.installUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      {item.installUrl}
+                                    </a>
+                                    {item.installHint ? <div className="mt-0.5">{item.installHint}</div> : null}
+                                  </div>
+                                ) : null}
                               </div>
                             </li>
                           ))}

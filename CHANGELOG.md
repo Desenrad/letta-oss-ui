@@ -460,6 +460,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Fix Unknown model for llama-cpp: auto-connect llama.cpp provider
 - Connect llama-cpp provider after model load/switch/restart and on send/startup; wait for discovery; normalize saved model handles. Verified provider connection exposes llama.cpp/Qwen4 model and sends resolve.
 
+### Local runtime guidance: llama.cpp provider banner + missing Ollama/llama.cpp install help
+- Chat provider-missing banner opens Providers to connect llama.cpp; friendly Unknown model guidance; Cookbook/Providers/Dependencies explain how to install Ollama or llama.cpp when absent.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

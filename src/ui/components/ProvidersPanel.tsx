@@ -303,6 +303,23 @@ export function ProvidersPanel() {
         <strong className="text-accent">API</strong> providers bill your account per token. Keys are
         stored by the Letta runtime on the machine it runs on.
       </p>
+      <p className="text-[11px] leading-relaxed text-muted">
+        Local options: install{" "}
+        <a className="text-accent underline" href="https://ollama.com/download" target="_blank" rel="noreferrer">
+          Ollama
+        </a>{" "}
+        (easiest) or{" "}
+        <a
+          className="text-accent underline"
+          href="https://github.com/ggml-org/llama.cpp/releases"
+          target="_blank"
+          rel="noreferrer"
+        >
+          llama.cpp
+        </a>
+        . llama.cpp listens on <span className="font-mono">http://127.0.0.1:8099/v1</span> when OSS-UI loads a GGUF
+        model; connect the <strong>llama.cpp</strong> provider if it is not connected automatically.
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <input
           value={query}

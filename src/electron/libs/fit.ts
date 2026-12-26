@@ -608,7 +608,7 @@ async function stopServer(port: number): Promise<boolean> {
  * Where llama-server lives. It is frequently installed outside PATH (a models
  * folder, a llama.cpp release), so the known spots are checked as well.
  */
-function findLlamaServer(): string {
+export function findLlamaServer(): string {
   if (process.env.OSS_UI_LLAMA_SERVER && existsSync(process.env.OSS_UI_LLAMA_SERVER)) {
     return process.env.OSS_UI_LLAMA_SERVER;
   }
