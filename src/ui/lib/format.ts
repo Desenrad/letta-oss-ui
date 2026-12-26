@@ -456,3 +456,16 @@ export function judgeHubSize(
   if (spilledGb <= ramGb * 0.7) return "offload";
   return "too_big";
 }
+
+/** Memory plan for a model size against usable VRAM and RAM (estimates). */
+export function memoryPlanFor(sizeGb: number, vramGb: number, ramGb: number) {
+  const usableVramGb = Math.max(0, vramGb - 1.5);
+  const usableRamGb = Math.max(0, ramGb * 0.7);
+  const gpuNeedGb = Math.min(sizeGb, usableVramGb);
+  const beyondVram = Math.max(0, sizeGb - usableVramGb);
+  const ramNeedGb = Math.min(beyondVram, usableRamGb);
+  const ssdNeedGb = Math.max(0, beyondVram - usableRamGb);
+  const plan: "gpu" | "ram" | "ssd" | "unknown" =
+    sizeGb <= 0 ? "unknown" : ssdNeedGb > 0.05 ? "ssd" : ramNeedGb > 0.05 ? "ram" : "gpu";
+  return { usableVramGb, usableRamGb, gpuNeedGb, ramNeedGb, ssdNeedGb, plan };
+}

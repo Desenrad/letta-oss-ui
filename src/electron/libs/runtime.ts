@@ -242,6 +242,8 @@ const TITLE_MAX_CHARS = 60;
 const MEMORY_NUDGE_EVERY_MS = 10 * 60_000;
 /** Last memory nudge per conversation, so it is debounced across turns. */
 const lastMemoryNudge = new Map<string, number>();
+/** Last compaction divider already sent to the renderer, per conversation. */
+const lastSentCompaction = new Map<string, string>();
 
 // What the chat shows while a turn runs. The harness sends SENDING_API_REQUEST
 // right after the user's message, while it is still loading the model and
@@ -709,6 +711,10 @@ export async function loadHistory(conversationId: string, limit: number): Promis
     const pageSize = Math.max(1, Math.min(localRows.length, limit || localRows.length));
     const windowRows = localRows.slice(-pageSize);
     const turn = turns.get(conversationId);
+    // Remember the newest compaction already in the loaded page so finishTurn
+    // only emits a new divider when another compaction happens live.
+    const newest = [...localRows].reverse().find((row) => row.kind === "compaction");
+    if (newest && newest.kind === "compaction") lastSentCompaction.set(conversationId, newest.key);
     return {
       rows: turn
         ? mergeHistory(
@@ -842,6 +848,15 @@ function finishTurn(turn: Turn, error?: string, costUsd?: number): void {
     });
   }
   flushRows(turn);
+  // Live compaction divider: the local transcript records the compaction even
+  // when the SDK stream does not surface a row for it; emit the newest divider
+  // once per key so the chat shows the collapsed "Context compacted" block.
+  const localAfter = loadLocalConversationRows(turn.conversationId);
+  const newestCompaction = localAfter?.filter((row) => row.kind === "compaction").at(-1);
+  if (newestCompaction && lastSentCompaction.get(turn.conversationId) !== newestCompaction.key) {
+    lastSentCompaction.set(turn.conversationId, newestCompaction.key);
+    emit({ type: "turn.rows", conversationId: turn.conversationId, rows: [newestCompaction] });
+  }
   // The accumulator's rows are the turn's transcript, and a compaction shows up
   // there as a row (the same projection the UI uses to reset its context ring).
   const compacted = turn.accumulator.rows().some((row) => toChatRow(row).kind === "compaction");
@@ -1204,11 +1219,11 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
       ...(memoryDisabled
         ? { skillSources: [] }
         : {
-            ...(getLiteMode()
+            ...(getLiteMode() || input.fast
               ? {
                   // Drop the skills index for this session (documented meaning of an
                   // empty skillSources). Do NOT pass reasoningEffort here: the harness
-                  // validates it against the model's declared tiers, and Ollama models
+                  // validates it against the model's declared tiers, and local models
                   // declare none, so "none" fails the send outright.
                   skillSources: [],
                 }

@@ -19,7 +19,7 @@ import type {
   LoadedModel,
   ModelOption,
 } from "../types";
-import { judgeHubSize, readModelSpeeds } from "../lib/format";
+import { judgeHubSize, memoryPlanFor, readModelSpeeds } from "../lib/format";
 import { playChime } from "../lib/chime";
 import { useAppStore } from "../store";
 import { AgentStatusIcon } from "./AgentStatusIcon";
@@ -50,10 +50,32 @@ const FIT_RANK: Record<CookbookRow["fit"], number> = {
 const HUB_LABEL: Record<HubModelRepo["verdict"], string> = {
   comfortable: "comfortable",
   fits: "fits",
-  offload: "RAM offload",
-  too_big: "too big",
+  offload: "GPU + RAM",
+  too_big: "SSD/mmap",
   unknown: "?",
 };
+const PLAN_LABEL: Record<string, string> = { gpu: "GPU only", ram: "GPU + RAM", ssd: "SSD/mmap (slow)", unknown: "?" };
+const PLAN_CLASS: Record<string, string> = {
+  gpu: "text-success",
+  ram: "text-accent",
+  ssd: "text-warning",
+  unknown: "text-muted",
+};
+function PlanCell({ sizeGb, vramGb, ramGb }: { sizeGb: number; vramGb: number; ramGb: number }) {
+  const plan = memoryPlanFor(sizeGb, vramGb, ramGb);
+  return (
+    <span className="inline-flex flex-col leading-tight" title={`Usable GPU ${plan.usableVramGb.toFixed(1)} GB (VRAM minus 1.5 GB desktop reserve), usable RAM ${plan.usableRamGb.toFixed(0)} GB (70% of system RAM). SSD/mmap streams weights from disk and will be very slow.`}>
+      <span className={PLAN_CLASS[plan.plan]}>{PLAN_LABEL[plan.plan]}</span>
+      <span className="font-mono text-[9px] text-muted">
+        {plan.plan === "gpu"
+          ? `GPU ${plan.gpuNeedGb.toFixed(1)} ? RAM 0 ? SSD 0 GB`
+          : plan.plan === "ram"
+            ? `GPU ${plan.gpuNeedGb.toFixed(1)} ? RAM ${plan.ramNeedGb.toFixed(1)} ? SSD 0 GB`
+            : `GPU ${plan.gpuNeedGb.toFixed(1)} ? RAM ${plan.ramNeedGb.toFixed(1)} ? SSD ${plan.ssdNeedGb.toFixed(1)} GB`}
+      </span>
+    </span>
+  );
+}
 
 const HUB_CLASS: Record<HubModelRepo["verdict"], string> = {
   comfortable: "border-success/60 text-success",
@@ -67,7 +89,7 @@ function HubBadge({ repo }: { repo: HubModelRepo }) {
   return (
     <span
       className={`rounded-full border px-2 py-0.5 text-[10px] ${HUB_CLASS[repo.verdict]}`}
-      title={`${repo.bestSizeGb.toFixed(1)} GB of weights against ${repo.vramGb.toFixed(0)} GB VRAM and ${repo.ramGb.toFixed(0)} GB RAM`}
+      title={`${repo.bestSizeGb.toFixed(1)} GB of weights. ${memoryPlanFor(repo.bestSizeGb, repo.vramGb, repo.ramGb).plan === "ssd" ? "Exceeds VRAM+RAM; streams from SSD (slow)." : memoryPlanFor(repo.bestSizeGb, repo.vramGb, repo.ramGb).plan === "ram" ? "Spills part of the weights to system RAM." : "Fits in GPU memory."} Budget: ${Math.max(0, repo.vramGb - 1.5).toFixed(1)} GB usable VRAM, ${(repo.ramGb * 0.7).toFixed(0)} GB usable RAM.`}
     >
       {repo.bestSizeGb ? `~${repo.bestSizeGb.toFixed(1)} GB ` : ""}
       {HUB_LABEL[repo.verdict]}
@@ -867,11 +889,16 @@ export function ModelPicker({
                 </div>
               ) : (
                 <>
-              <div className="min-h-0 w-1/2 overflow-y-auto border-r border-border p-4">
+              <div className="flex min-h-0 w-1/2 flex-col border-r border-border">
+              <div className="shrink-0 p-4 pb-2">
               <h2 className="text-sm font-semibold text-ink-900">Scan / Download</h2>
               <p className="mt-1 text-[11px] text-muted">
                 Scans this machine for what your models actually need. Fit and speed are estimates;
                 rescan after changing GPUs.
+              </p>
+              <p className="mt-1 text-[10px] leading-snug text-muted-light">
+                Memory plan: GPU budget = VRAM minus 1.5 GB desktop reserve; RAM budget = 70% of system RAM;
+                SSD/mmap means weights must stream from the drive (possible, but very slow).
               </p>
               <div className="mt-3 rounded-lg border border-border bg-surface-secondary px-3 py-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1055,9 +1082,9 @@ export function ModelPicker({
                 <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
                   {[
                     report.gpu ?? "no GPU",
-                    `${report.vramUsedGb.toFixed(1)} / ${report.vramGb.toFixed(1)} GB VRAM`,
+                    `${report.vramUsedGb.toFixed(1)} / ${report.vramGb.toFixed(1)} GB VRAM (${report.usableVramGb.toFixed(1)} usable)`,
                     `${report.cores} cores`,
-                    `${report.ramGb} GB RAM`,
+                    `${report.ramGb} GB RAM (${report.usableRamGb} usable)`,
                   ].map((chip) => (
                     <span
                       key={chip}
@@ -1088,7 +1115,8 @@ export function ModelPicker({
                 </div>
               ) : null}
 
-              <div className="mt-3 overflow-x-auto">
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto px-4 pb-4 pt-2">
                 {showInstalled ? (
                 <table className="w-full border-collapse text-[11px]">
                   <thead>
@@ -1098,11 +1126,11 @@ export function ModelPicker({
                       <th className="py-1.5 pr-3 text-right" title="How many times this model has been used">Used</th>
                       <th className="py-1.5 pr-3 text-right">{head("paramsB", "Param")}</th>
                       <th className="py-1.5 pr-3 text-left">Quant</th>
-                      <th className="py-1.5 pr-3 text-right">{head("requiredGb", "VRAM", "Estimated requirement, 0.6 GB per billion parameters")}</th>
+                      <th className="py-1.5 pr-3 text-right">{head("requiredGb", "GPU", "Estimated GPU memory need; hover shows measured GPU use")}</th>
                       <th className="py-1.5 pr-3 text-right">{head("context", "Ctx")}</th>
                       <th className="py-1.5 pr-3 text-right">{head("tps", "Speed", "Estimate, not a measurement")}</th>
                       <th className="py-1.5 pr-3 text-right">{head("score", "Score", "Heuristic from parameter count, as in Odysseus")}</th>
-                      <th className="py-1.5 text-left">{head("mode", "Mode")}</th>
+                      <th className="py-1.5 text-left">{head("mode", "Memory plan", "GPU only = fits VRAM; GPU + RAM = spills into system RAM; SSD/mmap = streams weights from disk (very slow)")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1239,7 +1267,7 @@ export function ModelPicker({
                             {showScore ?? "?"}
                           </td>
                           <td className="py-1.5 text-muted">
-                            {row.source === "server" ? "server" : row.mode}
+                            <PlanCell sizeGb={row.requiredGb} vramGb={report?.vramGb ?? 0} ramGb={report?.ramGb ?? 0} />
                           </td>
                         </tr>
                       );
@@ -1311,8 +1339,9 @@ export function ModelPicker({
                       <HubBadge repo={detail} />
                     </div>
                     <div className="rounded border border-border bg-surface-secondary px-2 py-1 text-[11px] text-ink-800">
-                      {detail.vramGb.toFixed(0)} GB VRAM + {detail.ramGb.toFixed(0)} GB RAM
-                      detected. {detail.paramsB ? `About ${detail.paramsB}B parameters.` : ""}
+                      {detail.vramGb.toFixed(0)} GB VRAM + {detail.ramGb.toFixed(0)} GB RAM detected
+                      (usable {(Math.max(0, detail.vramGb - 1.5)).toFixed(1)} GB GPU +{" "}
+                      {(detail.ramGb * 0.7).toFixed(0)} GB RAM). {detail.paramsB ? `About ${detail.paramsB}B parameters.` : ""}
                     </div>
                     {(detail.files ?? []).map((file) => {
                       const fileVerdict: HubModelRepo = {
@@ -1327,6 +1356,13 @@ export function ModelPicker({
                           </span>
                           <span className="text-[10px] tabular-nums text-muted">
                             {file.sizeGb.toFixed(2)} GB
+                          </span>
+                          <span className="hidden text-[9px] text-muted sm:inline">
+                            {memoryPlanFor(file.sizeGb, detail.vramGb, detail.ramGb).plan === "ssd"
+                              ? `SSD ${memoryPlanFor(file.sizeGb, detail.vramGb, detail.ramGb).ssdNeedGb.toFixed(1)} GB`
+                              : memoryPlanFor(file.sizeGb, detail.vramGb, detail.ramGb).plan === "ram"
+                                ? `RAM ${memoryPlanFor(file.sizeGb, detail.vramGb, detail.ramGb).ramNeedGb.toFixed(1)} GB`
+                                : "GPU fit"}
                           </span>
                           <HubBadge repo={{ ...fileVerdict, bestSizeGb: 0 }} />
                           <button
@@ -1371,8 +1407,8 @@ export function ModelPicker({
             </div>
 
             <footer className="shrink-0 border-t border-border px-4 py-2 text-[10px] text-muted">
-              Click a row to use that model in this chat. Estimates come from parameters and VRAM, not
-              from a benchmark.
+              Click a row to use that model in this chat. Params/quant/file size/context come from the model
+              metadata; GPU/RAM/SSD needs and speed are estimates, not benchmarks.
             </footer>
           </div>
         </div>

@@ -323,6 +323,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Full local conversation history loader
 - Root cause of missing older history: SDK listMessages only returns post-compaction in-context rows. New localHistory.ts reads lc-local-backend messages.jsonl (full transcript + tool calls + compactions) and runtime.loadHistory serves it in 250-row pages (HISTORY_STEP 500, auto-load at top). Main converts to 1856 rows from Dec 22.
 
+### Cookbook scroll + GPU/RAM/SSD plan, compaction dividers live, voice latency improvements
+- Cookbook header/engine/search/filters stay fixed; only model list scrolls. Rows show GPU/RAM/SSD memory plan against usable budgets; hub files show RAM/SSD offload; hardware chips include usable VRAM/RAM.
+- Local history loads compaction records + alerts; live new compaction emitted as collapsed Context compacted block.
+- Voice: lean simple-chat path works with Strata :8091 or llama :8099 even when desktop running; fast turns drop skills index; full agent retained for tasks/complex turns.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

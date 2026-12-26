@@ -147,6 +147,14 @@ export type CookbookRow = {
   mode: "gpu" | "cpu only";
   loaded: boolean;
   servedVramGb: number;
+  /** Estimated GPU allocation against usable VRAM (VRAM - 1.5 GB reserve). */
+  gpuNeedGb: number;
+  /** Estimated RAM spill needed beyond usable VRAM (usable RAM = 70% of system RAM). */
+  ramNeedGb: number;
+  /** Estimated SSD/mmap streaming needed beyond usable VRAM + RAM. */
+  ssdNeedGb: number;
+  /** Where the model would live: GPU only, GPU+RAM spill, or SSD/mmap stream (slow). */
+  memoryPlan: "gpu" | "ram" | "ssd" | "unknown";
   /** Which runtime serves it: Ollama's registry or a llama-server process. */
   source: "ollama" | "server";
   /** How many completed local turns/uses have been seen for this model. */
@@ -157,8 +165,12 @@ export type CookbookRow = {
 export type CookbookReport = {
   gpu: string | null;
   vramGb: number;
+  /** Usable GPU memory after the 1.5 GB desktop reserve. */
+  usableVramGb: number;
   vramUsedGb: number;
   ramGb: number;
+  /** Usable system RAM (70% of total). */
+  usableRamGb: number;
   cores: number;
   ollamaRunning: boolean;
   rows: CookbookRow[];

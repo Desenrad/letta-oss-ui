@@ -90,6 +90,8 @@ export async function getCookbook(search = ""): Promise<CookbookReport> {
   const sources = new Map(fits.models.map((m) => [m.name, m.source ?? "ollama"]));
 
   const usage = modelUsageCounts();
+  const usableVramGb = Math.max(0, fits.vramGb - 1.5);
+  const usableRamGb = Math.max(0, (totalmem() / GIB) * 0.7);
   const rows: CookbookRow[] = Object.entries(caps).map(([name, info]) => {
     const paramsB = info.params === null ? null : Math.round(info.params * 10) / 10;
     const fit = fits.models.find((m) => m.name === name);
@@ -109,6 +111,14 @@ export async function getCookbook(search = ""): Promise<CookbookReport> {
     const level = fitLevel(requiredGb, fits.vramGb);
     const onGpu = level === "perfect" || level === "good" || level === "marginal";
     const resident = loaded.get(name);
+    // Memory plan: weights + KV estimate against usable VRAM, then usable RAM,
+    // then SSD/mmap streaming. SSD streaming is possible in llama.cpp but slow.
+    const gpuNeedGb = Math.min(requiredGb, usableVramGb);
+    const beyondVram = Math.max(0, requiredGb - usableVramGb);
+    const ramNeedGb = Math.min(beyondVram, usableRamGb);
+    const ssdNeedGb = Math.max(0, beyondVram - usableRamGb);
+    const memoryPlan: CookbookRow["memoryPlan"] =
+      requiredGb <= 0 ? "unknown" : ssdNeedGb > 0.05 ? "ssd" : ramNeedGb > 0.05 ? "ram" : "gpu";
     return {
       name,
       paramsB,
@@ -127,6 +137,10 @@ export async function getCookbook(search = ""): Promise<CookbookReport> {
       mode: onGpu ? "gpu" : "cpu only",
       loaded: resident?.loadedGb !== undefined,
       servedVramGb: resident?.loadedVramGb ?? 0,
+      gpuNeedGb: Number(gpuNeedGb.toFixed(1)),
+      ramNeedGb: Number(ramNeedGb.toFixed(1)),
+      ssdNeedGb: Number(ssdNeedGb.toFixed(1)),
+      memoryPlan,
       source: sources.get(name) ?? "ollama",
       usage: usage[normalizeUsageKey(name)] ?? 0,
     };
@@ -151,8 +165,10 @@ export async function getCookbook(search = ""): Promise<CookbookReport> {
   return {
     gpu: fits.gpuName,
     vramGb: Number(fits.vramGb.toFixed(1)),
+    usableVramGb: Number(usableVramGb.toFixed(1)),
     vramUsedGb: Number(fits.vramUsedGb.toFixed(1)),
     ramGb: Math.round(totalmem() / GIB),
+    usableRamGb: Number(usableRamGb.toFixed(0)),
     cores: cpus().length,
     ollamaRunning: fits.ollamaRunning,
     rows,
