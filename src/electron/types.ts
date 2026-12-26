@@ -396,6 +396,19 @@ export type AgentUpdate = {
   system?: string;
 };
 
+export type ToolsetOption = {
+  id: string;
+  display_name: string;
+  label: string;
+  description: string;
+};
+
+export type AgentToolsetStatus = {
+  preference: string;
+  current: string | null;
+  available: ToolsetOption[];
+};
+
 export type ModelOption = {
   id: string;
   handle: string;
@@ -641,6 +654,8 @@ export type AppRequests = {
     prompt?: string;
     source?: string;
   };
+  getAgentToolset(agentId: string): AgentToolsetStatus;
+  setAgentToolset(agentId: string, preference: string): AgentToolsetStatus;
   createAgent(input: { name?: string; model?: string; personality?: string; description?: string }): AgentSummary;
   /** Create a local agent from an exported Letta Agent File (.af/.json) or memory folder. */
   importAgent(input: {

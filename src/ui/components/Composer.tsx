@@ -644,7 +644,7 @@ function ChatSettingsMenu() {
               <button type="button" className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-ink-800 hover:bg-surface-tertiary" onClick={() => { setOpen(false); openSettings("dream"); }}>
                 Dreaming <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-muted" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m6 3 5 5-5 5" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
-              <button type="button" className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-ink-800 hover:bg-surface-tertiary" onClick={() => { setOpen(false); openSettings("permissions"); }}>
+              <button type="button" className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-ink-800 hover:bg-surface-tertiary" onClick={() => { setOpen(false); openSettings("toolset"); }}>
                 Toolset <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-muted" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m6 3 5 5-5 5" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
             </div>

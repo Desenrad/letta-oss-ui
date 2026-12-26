@@ -180,8 +180,8 @@ export function extractToolFileChange(
   const path = inputPath(input);
   if (short.includes("applypatch") || (short.includes("apply") && typeof input.input === "string")) {
     const patch = typeof input.input === "string" ? input.input : "";
-    const fileMatch = /^\*\*\* (?:Update|Add) File: (.+)$/m.exec(patch);
-    if (fileMatch?.[1]) {
+    const fileMatch = /^\*\*\* (Update|Add) File: (.+)$/m.exec(patch);
+    if (fileMatch?.[2]) {
       const removedLines: string[] = [];
       const addedLines: string[] = [];
       for (const line of patch.split(/\r?\n/)) {
@@ -191,8 +191,8 @@ export function extractToolFileChange(
       }
       if (removedLines.length > 0 || addedLines.length > 0) {
         return {
-          label: "Edit",
-          target: baseName(fileMatch[1].trim()),
+          label: fileMatch[1] === "Add" ? "Write" : "Edit",
+          target: baseName(fileMatch[2].trim()),
           addedText: addedLines.join("\n"),
           removedText: removedLines.join("\n"),
         };

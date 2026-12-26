@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { isCriticalTool, useAppStore, type SettingsTab } from "../store";
-import type { AppSettings, BackendKind, Preset, SettingsUpdate, ToolPolicy } from "../types";
+import type { AgentToolsetStatus, AppSettings, BackendKind, Preset, SettingsUpdate, ToolPolicy } from "../types";
 import { CloseIcon, Spinner } from "./icons";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { FEATURE_MAP } from "./Onboarding";
@@ -17,6 +17,7 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "providers", label: "Providers" },
   { id: "presets", label: "Presets" },
   { id: "permissions", label: "Permissions" },
+  { id: "toolset", label: "Toolset" },
   { id: "voice", label: "Voice" },
   { id: "wire", label: "Wire" },
   { id: "usage", label: "Usage" },
@@ -1394,6 +1395,142 @@ function WirePanel() {
   );
 }
 
+const TOOLSET_TOOL_HINTS: Record<string, string> = {
+  letta:
+    "Write / Edit / Read / exec_command / ViewImage / Skill / Task - full local toolset with vision and structured file edits.",
+  default:
+    "Claude-style toolset: Write / Edit / Read / Bash / Skill / Task (no ViewImage). Letta recommends this for non-OpenAI models.",
+  codex:
+    "Codex toolset: ApplyPatch / exec_command / ViewImage - designed for GPT/Codex models. Local Qwen handles ApplyPatch syntax less reliably.",
+  none: "No bundled harness tools; only connected custom tools.",
+};
+
+function ToolsetPanel() {
+  const agentId = useAppStore((state) => state.agentId);
+  const agents = useAppStore((state) => state.agents);
+  const currentAgent = agents.find((agent) => agent.id === agentId);
+  const [status, setStatus] = useState<AgentToolsetStatus | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!agentId) {
+      setStatus(null);
+      return;
+    }
+    let live = true;
+    setLoading(true);
+    setError("");
+    window.bridge
+      .getAgentToolset(agentId)
+      .then((next) => {
+        if (!live) return;
+        setStatus(next);
+      })
+      .catch((failure: unknown) => {
+        if (live) setError(failure instanceof Error ? failure.message : String(failure));
+      })
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [agentId]);
+
+  const choose = async (preference: string) => {
+    if (!agentId || busyId) return;
+    setBusyId(preference);
+    setError("");
+    setNote("");
+    try {
+      const next = await window.bridge.setAgentToolset(agentId, preference);
+      setStatus(next);
+      setNote(`Toolset set to ${preference}. It applies when the next message starts a fresh harness session.`);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  if (!agentId) {
+    return <p className="mt-4 text-xs text-muted">Select an agent to configure its toolset.</p>;
+  }
+
+  const options = status?.available ?? [];
+  return (
+    <div className="mt-4 grid gap-3">
+      <div>
+        <h2 className="text-sm font-semibold text-ink-900">Toolset</h2>
+        <p className="mt-1 text-xs leading-relaxed text-muted">
+          Which tools {currentAgent?.name ?? "this agent"} can call. Applies to a new harness session (the next
+          message), not a turn already running.
+        </p>
+      </div>
+      <p className="rounded-lg border border-border bg-surface-secondary px-3 py-2 text-[11px] leading-relaxed text-muted">
+        <strong className="text-ink-800">For local Qwen / non-OpenAI models:</strong> use the{" "}
+        <strong className="text-ink-800">Letta</strong> toolset for Write/Edit plus ViewImage, or{" "}
+        <strong className="text-ink-800">Claude</strong> if you do not need image viewing. Avoid{" "}
+        <strong className="text-ink-800">Codex</strong> with Qwen: it exposes ApplyPatch instead of Write/Edit and local
+        models tend to make patch-syntax and Windows encoding mistakes.
+      </p>
+      {loading ? <p className="text-xs text-muted">Checking current toolset...</p> : null}
+      {status ? (
+        <>
+          <p className="text-[11px] text-muted">
+            Preference: <span className="font-mono text-ink-800">{status.preference}</span>
+            {status.current ? (
+              <>
+                {" "}? active: <span className="font-mono text-ink-800">{status.current}</span>
+              </>
+            ) : null}
+          </p>
+          <div className="grid gap-2">
+            {options.map((option) => {
+              const active = status.preference === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => void choose(option.id)}
+                  className={`rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                    active
+                      ? "border-accent bg-accent/10"
+                      : "border-border bg-surface-secondary hover:border-accent/50"
+                  } disabled:opacity-60`}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-ink-900">
+                      {option.id === "auto" ? "Auto" : option.display_name || option.label || option.id}
+                    </span>
+                    <span className="text-[10px] uppercase tracking-wide text-muted">
+                      {busyId === option.id ? "saving..." : active ? "selected" : option.id}
+                    </span>
+                  </span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-muted">
+                    {option.description}
+                  </span>
+                  {TOOLSET_TOOL_HINTS[option.id] ? (
+                    <span className="mt-1 block text-[11px] leading-relaxed text-ink-700">
+                      {TOOLSET_TOOL_HINTS[option.id]}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      ) : null}
+      {error ? <p className="whitespace-pre-wrap text-xs text-error">{error}</p> : null}
+      {note ? <p className="text-xs text-success">{note}</p> : null}
+    </div>
+  );
+}
+
 function DreamPanel() {
   const agentId = useAppStore((state) => state.agentId);
   const activeId = useAppStore((state) => state.activeId);
@@ -1701,6 +1838,7 @@ export function SettingsDialog() {
               onBudget={(monthlyBudgetUsd) => void saveSettings({ monthlyBudgetUsd })}
             />
           )}
+          {open && tab === "toolset" && <ToolsetPanel />}
           {open && tab === "dream" && <DreamPanel />}
           {open && tab === "developer" && (
             <div className="grid gap-3">

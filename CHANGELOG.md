@@ -511,6 +511,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Diff counts/diff view for shell-written files, turn change totals, Copy ID in agent selector
 - Bash/PowerShell file writes now render as Write with red -removed / green +added counts and highlighted diff expansion; turn check line sums changes; Copy ID moved onto agent selector trigger.
 
+### Agent selector chevron, turn total order, ApplyPatch/pipe diff parsing, ApplyPatch skill guidance
+- Chevron restored beside Copy ID; turn time left and change totals last; ApplyPatch and echo|Out-File writes get diff counts; skill teaches correct ApplyPatch syntax.
+
+### Real Toolset settings panel + new agents default to Letta toolset
+- Gear Toolset opens actual per-agent toolset selector with recommendations; new agents use Letta toolset instead of Auto/Codex; ApplyPatch Add File shows Write.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

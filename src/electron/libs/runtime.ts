@@ -23,6 +23,7 @@ import {
   type TranscriptRow,
 } from "@letta-ai/letta-agent-sdk";
 import type {
+  AgentToolsetStatus,
   AgentDetails,
   AgentSummary,
   AgentUpdate,
@@ -829,6 +830,68 @@ export async function listAgents(): Promise<AgentSummary[]> {
   return agents.map(toAgentSummary);
 }
 
+async function readSessionToolset(session: LettaCodeSession): Promise<AgentToolsetStatus> {
+  const status = await session.getDeviceStatus({ timeoutMs: 15_000 });
+  const raw = status.raw as {
+    current_toolset?: string | null;
+    current_toolset_preference?: string;
+    available_toolsets?: AgentToolsetStatus["available"];
+  };
+  return {
+    preference: raw.current_toolset_preference ?? "auto",
+    current: raw.current_toolset ?? null,
+    available: Array.isArray(raw.available_toolsets) ? raw.available_toolsets : [],
+  };
+}
+
+export async function getAgentToolset(agentId: string): Promise<AgentToolsetStatus> {
+  const sdk = await ensureClient();
+  const session = sdk.resumeSession(agentId, {
+    cwd: process.cwd(),
+    permissionMode: getPermissionMode(),
+  });
+  try {
+    return await readSessionToolset(session);
+  } finally {
+    session.close();
+  }
+}
+
+export async function setAgentToolset(agentId: string, preference: string): Promise<AgentToolsetStatus> {
+  const sdk = await ensureClient();
+  const session = sdk.resumeSession(agentId, {
+    cwd: process.cwd(),
+    permissionMode: getPermissionMode(),
+  });
+  try {
+    const capable = session as LettaCodeSession & { updateToolset?: (next: string) => Promise<void> };
+    if (typeof capable.updateToolset !== "function") {
+      throw new Error("This harness version does not support changing the toolset.");
+    }
+    await capable.updateToolset(preference);
+    return await readSessionToolset(session);
+  } finally {
+    session.close();
+  }
+}
+
+async function preferLettaToolset(sdk: Awaited<ReturnType<typeof ensureClient>>, agentId: string): Promise<void> {
+  try {
+    const session = sdk.resumeSession(agentId, {
+      cwd: process.cwd(),
+      permissionMode: getPermissionMode(),
+    });
+    try {
+      const capable = session as LettaCodeSession & { updateToolset?: (next: string) => Promise<void> };
+      if (typeof capable.updateToolset === "function") await capable.updateToolset("letta");
+    } finally {
+      session.close();
+    }
+  } catch {
+    // older harness or unavailable toolset protocol: fall back to auto
+  }
+}
+
 export async function createAgent(input: {
   name?: string;
   model?: string;
@@ -845,6 +908,7 @@ export async function createAgent(input: {
     ...(input.description ? { description: input.description } : {}),
   });
   setAgentId(agentId);
+  await preferLettaToolset(sdk, agentId);
   return toAgentSummary(await sdk.agents.retrieve(agentId));
 }
 
