@@ -475,6 +475,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Permission modes tour gets color-coded graphical cards
 - Three modes shown green/yellow/red with badge, glowing dot, power bars, and safety footer under concise intro.
 
+### Quit-during-load safeguard for Strata and llama.cpp
+- Closing while a model is still loading now shows the unload/exit/cancel prompt; Unload cancels pending llama-start and Strata startup so nothing keeps occupying GPU after the app closes.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

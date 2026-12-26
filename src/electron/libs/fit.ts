@@ -15,6 +15,29 @@ import type {
 } from "../types.js";
 
 const GIB = 1024 ** 3;
+/** llama-server processes still loading (spawned by this app, not yet answering). */
+const pendingLlamaLoads = new Map<number, number>();
+
+/** True when a llama-server was spawned and has not answered yet. */
+export function hasPendingLlamaLoad(): boolean {
+  return pendingLlamaLoads.size > 0;
+}
+
+/** Kill llama-server processes that are still loading so they cannot outlive the app. */
+export function stopPendingLlamaLoads(): void {
+  for (const [, pid] of pendingLlamaLoads) {
+    try {
+      process.kill(pid);
+    } catch {
+      try {
+        execFile("taskkill", ["/PID", String(pid), "/T", "/F"], () => undefined);
+      } catch {
+        // already gone
+      }
+    }
+  }
+  pendingLlamaLoads.clear();
+}
 const OLLAMA = "http://127.0.0.1:11434";
 
 /** Roughly what this harness's system prompt and tools weigh before any chat. */
@@ -765,9 +788,17 @@ export async function loadModel(
   // or the loop below waits out the full timeout for a process that never ran.
   // (Held in an object so the loop's type narrowing sees a possible value.)
   const spawnState: { error: Error | null } = { error: null };
+  const pendingPid = child.pid;
+  const clearPending = () => {
+    if (pendingPid && pendingLlamaLoads.get(port) === pendingPid) pendingLlamaLoads.delete(port);
+  };
+  if (pendingPid) pendingLlamaLoads.set(port, pendingPid);
+  child.on("exit", clearPending);
   child.on("error", (error: Error) => {
     spawnState.error = error;
-  });  child.unref();
+    clearPending();
+  });
+  child.unref();
 
   const logTail = (): string => {
     try {
@@ -786,8 +817,12 @@ export async function loadModel(
     // By id, not file name: with an alias the served id no longer ends in the
     // file's name, and the alias is exactly what the harness must be given.
     const entry = (await listLlamaServerLoaded()).find((item) => item.name === alias || item.file === file);
-    if (entry?.port) return { ok: true, model: entry.name, detail: `serving on ${entry.port}` };
+    if (entry?.port) {
+      clearPending();
+      return { ok: true, model: entry.name, detail: `serving on ${entry.port}` };
+    }
     if (child.exitCode !== null) {
+      clearPending();
       return {
         ok: false,
         model,
@@ -801,6 +836,7 @@ export async function loadModel(
 /** Drop a local model from memory now instead of waiting out its keep_alive. */
 /** Stop every llama-server owned by this app so another engine can use the GPU. */
 export async function stopAllLlamaServers(): Promise<void> {
+  stopPendingLlamaLoads();
   for (const port of LLAMA_SERVER_PORTS) {
     try {
       if (await portListening(port)) await stopServer(port);

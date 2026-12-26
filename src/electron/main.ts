@@ -25,9 +25,17 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { broadcast, registerIpc } from "./ipc.js";
-import { getLoadedModels, listInstalledModels, loadModel, resolveGgufPath, stopAllLlamaServers, unloadModel } from "./libs/fit.js";
+import {
+  getLoadedModels,
+  hasPendingLlamaLoad,
+  listInstalledModels,
+  loadModel,
+  resolveGgufPath,
+  stopAllLlamaServers,
+  unloadModel,
+} from "./libs/fit.js";
 import { connectLlamaCppProvider, connectProvider } from "./libs/providers.js";
-import { ensureStrata, probeStrataModels, stopStrata, STRATA_BASE_URL } from "./libs/strata.js";
+import { ensureStrata, isStrataStarting, probeStrataModels, stopStrata, STRATA_BASE_URL } from "./libs/strata.js";
 import { getSettings, updateSettings } from "./libs/settings.js";
 import { disconnect, initRuntime, sendMessage, stopTurn, warmupAgent } from "./libs/runtime.js";
 import { visibleUserText } from "./libs/transcript.js";
@@ -130,7 +138,14 @@ async function unloadLoadedModels(): Promise<void> {
     // Nothing loaded, or the probe failed: quitting proceeds either way.
   }
   try {
-    if ((await probeStrataModels()).length > 0) await stopStrata();
+    // Also kills llama-server processes still loading (not yet listening).
+    await stopAllLlamaServers();
+  } catch {
+    // best effort
+  }
+  try {
+    // stopStrata cancels a still-loading startup as well as a serving instance.
+    await stopStrata();
   } catch {
     // Strata not running or already stopping.
   }
@@ -146,23 +161,32 @@ async function promptQuitAndExit(): Promise<void> {
   if (quitting || quitPromptPending) return;
   quitPromptPending = true;
   let modelLoaded = false;
+  let modelLoading = false;
   try {
     const loaded = await getLoadedModels();
-    modelLoaded = loaded.models.length > 0 || (await probeStrataModels()).length > 0;
+    const strataServing = (await probeStrataModels()).length > 0;
+    const pending = hasPendingLlamaLoad() || isStrataStarting();
+    modelLoaded = loaded.models.length > 0 || strataServing;
+    modelLoading = !modelLoaded && pending;
   } catch {
     modelLoaded = false;
+    modelLoading = hasPendingLlamaLoad() || isStrataStarting();
   }
+  const modelActive = modelLoaded || modelLoading;
   let unloadBeforeExit = Boolean(getSettings().unloadOnQuit);
-  if (modelLoaded) {
+  if (modelActive) {
     const options = {
       type: "question" as const,
       buttons: ["Unload the model and Exit", "Exit", "Cancel"],
       defaultId: 0,
       cancelId: 2,
-      title: "Model still loaded",
-      message: "A model is still loaded in memory.",
-      detail:
-        "Unload it first to free GPU memory and stop the local engine, or exit and leave it loaded. Cancel keeps the app open.",
+      title: modelLoading ? "Model still loading" : "Model still loaded",
+      message: modelLoading
+        ? "A local model is still loading into memory."
+        : "A model is still loaded in memory.",
+      detail: modelLoading
+        ? "Unloading will cancel the load and stop the engine so it does not keep using GPU memory after the app closes. Exit leaves it loading; Cancel keeps the app open."
+        : "Unload it first to free GPU memory and stop the local engine, or exit and leave it loaded. Cancel keeps the app open.",
       noLink: true,
     };
     const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;

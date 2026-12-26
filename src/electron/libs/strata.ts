@@ -55,9 +55,16 @@ function strataReasoningArgs(): string[] {
   return ["--thinking", "on", "--effort", "high"];
 }
 
+let strataStarting = false;
+
+/** True after this app launched Strata until it serves or is stopped. */
+export function isStrataStarting(): boolean {
+  return strataStarting;
+}
+
 /** Launch the tuned Qwen4 preset on :8091, local access, no API key, no vision, no TUI. */
 export function launchStrataPreset(): boolean {
-  return runStrataHidden([
+  const launched = runStrataHidden([
     "launch",
     "--preset",
     STRATA_PRESET,
@@ -73,6 +80,8 @@ export function launchStrataPreset(): boolean {
     ...strataReasoningArgs(),
     "--no-tui",
   ]);
+  if (launched) strataStarting = true;
+  return launched;
 }
 
 /** The model ids Strata is serving right now. Empty when it is down or not answering. */
@@ -144,6 +153,7 @@ export async function ensureStrata(
   maxPolls = 90,
 ): Promise<{ ok: boolean; model?: string; error?: string }> {
   let models = await probeStrataModels();
+  if (models.length > 0) strataStarting = false;
   if (models.length === 0) {
     const launcher = strataLauncherPath();
     if (!existsSync(launcher)) {
@@ -166,16 +176,29 @@ export async function ensureStrata(
   }
   const model = models[0];
   if (!model) {
+    // Do not leave a silently-failing startup process behind holding GPU memory.
+    await stopStrata();
     return { ok: false, error: `Strata did not answer on :${STRATA_PORT} (check GPU memory / Strata log)` };
   }
+  strataStarting = false;
   return { ok: true, model };
 }
 
 /** Ask Strata to stop and wait until :8091 goes quiet, so the GPU is free. */
 export async function stopStrata(pollMs = 500, maxPolls = 240): Promise<boolean> {
-  if ((await probeStrataModels()).length === 0) return true;
-  if (!existsSync(strataLauncherPath())) return false;
+  const wasStarting = strataStarting;
+  strataStarting = false;
+  if (!existsSync(strataLauncherPath())) return (await probeStrataModels()).length === 0;
+  const wasServing = (await probeStrataModels()).length > 0;
+  // Nothing serving and we did not launch it: avoid spawning the CLI needlessly.
+  if (!wasServing && !wasStarting) return true;
   runStrataHidden(["launch", "--stop"]);
+  if (!wasServing) {
+    // It is still loading, so it cannot answer a probe yet; give the stop
+    // command a moment to cancel the loader before the app exits.
+    await new Promise((resolve) => setTimeout(resolve, Math.min(400, pollMs)));
+    return true;
+  }
   for (let i = 0; i < maxPolls; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, pollMs));
     if ((await probeStrataModels()).length === 0) return true;
