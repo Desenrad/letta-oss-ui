@@ -559,6 +559,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### CPU Die cyberpunk memory visualizer (new map mode)
 - New Silicon/CPU map: memory files as chiplets on a routed PCB with central persona/human SOC dies, folder banks, 45-degree traces + moving signal pulses, neon scan sweep, loop auto-orbit, search/filter/detail/open.
 
+### CPU Die P1/P2 visual upgrade from research
+- Bloom pass + Glow toggle, directional chip shading/shadows, LOD, DIMM banks, layered SOC stack, decor layer, differential-pair links, patina/thermal/R{n}, and choreographed looping camera tour.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

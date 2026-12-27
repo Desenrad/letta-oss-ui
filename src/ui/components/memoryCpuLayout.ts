@@ -194,7 +194,12 @@ export function buildCpuModel(
     if (b === "system") return 1;
     return a.localeCompare(b);
   });
-  const colorFor = new Map(folderNames.map((name, index) => [name, CPU_FOLDER_COLORS[index % CPU_FOLDER_COLORS.length]!]));
+  const colorFor = new Map(
+    folderNames.map((name) => [
+      name,
+      CPU_FOLDER_COLORS[Math.floor(hash(`color:${name}`) * CPU_FOLDER_COLORS.length) % CPU_FOLDER_COLORS.length]!,
+    ]),
+  );
 
   const maxContent = Math.max(1, ...normalized.map((file) => file.content.length));
   const weightOf = (file: MemoryFile) => Math.min(1, Math.sqrt(file.content.length / maxContent));
@@ -491,7 +496,7 @@ export function projectCpuPoint(
   // Coordinates are board units (~100), so keep the perspective camera far
   // enough away to stay stable and orthographic-looking while still giving
   // chiplets parallax and depth.
-  const CAMERA_DISTANCE = 420;
+  const CAMERA_DISTANCE = 240;
   const depth = z2 + CAMERA_DISTANCE;
   const scale = (camera.zoom * CAMERA_DISTANCE) / Math.max(120, depth);
   return {

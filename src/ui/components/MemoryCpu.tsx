@@ -14,9 +14,9 @@ type Props = {
   onOpen: (path: string) => void;
 };
 
-type Camera = { yaw: number; pitch: number; zoom: number };
+type Camera = { yaw: number; pitch: number; zoom: number; focusX: number; focusZ: number };
 
-const INITIAL_CAMERA: Camera = { yaw: -0.52, pitch: 0.94, zoom: 1 };
+const INITIAL_CAMERA: Camera = { yaw: -0.52, pitch: 0.94, zoom: 1, focusX: 0, focusZ: 0 };
 
 function hashValue(value: string): number {
   let h = 2166136261;
@@ -99,6 +99,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
   const queryRef = useRef("");
   const folderRef = useRef("all");
   const autoRef = useRef(true);
+  const glowRef = useRef(true);
   const reducedRef = useRef(false);
   const drawRef = useRef<(() => void) | null>(null);
   const hitRef = useRef<Array<{ chip: CpuChip; sx: number; sy: number; radius: number }>>([]);
@@ -106,12 +107,14 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
   const [query, setQuery] = useState("");
   const [folder, setFolder] = useState("all");
   const [autoOrbit, setAutoOrbit] = useState(true);
+  const [glowOn, setGlowOn] = useState(true);
   const [hovered, setHovered] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
   queryRef.current = query;
   folderRef.current = folder;
   autoRef.current = autoOrbit;
+  glowRef.current = glowOn;
   selectedRef.current = selected;
 
   const center = useMemo(
@@ -141,6 +144,14 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
     if (!host || !canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    // Quarter-resolution bloom buffer: bright-pass + blur then additive
+    // composite; feature-tested because older Safari lacks ctx.filter.
+    const bloomCanvas = document.createElement("canvas");
+    const bloomCtx = bloomCanvas.getContext("2d");
+    const bloomSupported = Boolean(bloomCtx && "filter" in bloomCtx);
+    let frameMsAvg = 16;
+    let slowFrames = 0;
+    let glowAutoOff = false;
 
     let width = 0;
     let height = 0;
@@ -152,6 +163,10 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
     const boardExtentX = (model.bounds.maxX - model.bounds.minX) / 2;
     const boardExtentZ = (model.bounds.maxZ - model.bounds.minZ) / 2;
     const farExtent = Math.max(boardExtentX, boardExtentZ, 72);
+    const tourTargets = [
+      { x: center.x, z: center.z },
+      ...model.banks.map((bank) => ({ x: bank.x, z: bank.z })),
+    ];
     const boardCorners = [
       { x: model.bounds.minX, z: model.bounds.minZ },
       { x: model.bounds.maxX, z: model.bounds.minZ },
@@ -169,20 +184,57 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      bloomCanvas.width = Math.max(1, Math.floor(width / 4));
+      bloomCanvas.height = Math.max(1, Math.floor(height / 4));
     };
 
     const draw = (nowMs: number) => {
       if (!width || !height) return;
       const dt = Math.min(0.08, Math.max(0, (nowMs - lastNow) / 1000));
       lastNow = nowMs;
+      frameMsAvg += (dt * 1000 - frameMsAvg) * 0.05;
+      if (frameMsAvg > 34) slowFrames += 1;
+      else slowFrames = Math.max(0, slowFrames - 1);
+      if (slowFrames > 90 && !glowAutoOff) glowAutoOff = true;
       const camera = cameraRef.current;
-      if (autoRef.current && !reducedRef.current && dragRef.current === null) {
-        camera.yaw += dt * 0.075;
-      }
-      const unit = (Math.min(width, height) * 0.46) / farExtent;
-      const proj = { yaw: camera.yaw, pitch: camera.pitch, zoom: camera.zoom, unit, cx: width / 2, cy: height / 2 };
-      const project = (x: number, z: number, y = 0) => projectCpuPoint({ x, z, y }, proj, center);
       const nowSeconds = nowMs / 1000;
+      const smooth = (value: number) => {
+        const x = Math.max(0, Math.min(1, value));
+        return x * x * (3 - 2 * x);
+      };
+      let tourZoom = 1;
+      let targetFocusX = 0;
+      let targetFocusZ = 0;
+      if (autoRef.current && !reducedRef.current && dragRef.current === null && tourTargets.length > 0) {
+        const beatSeconds = 22;
+        const cycle = tourTargets.length * beatSeconds;
+        const cycleT = ((nowSeconds % cycle) + cycle) % cycle;
+        const beat = Math.floor(cycleT / beatSeconds);
+        const localT = cycleT - beat * beatSeconds;
+        let targetScale = 0;
+        if (localT < 3) targetScale = smooth(localT / 3);
+        else if (localT < 9) targetScale = 1;
+        else if (localT < 12) targetScale = 1 - smooth((localT - 9) / 3);
+        const stop = tourTargets[beat % tourTargets.length]!;
+        targetFocusX = (stop.x - center.x) * targetScale;
+        targetFocusZ = (stop.z - center.z) * targetScale;
+        tourZoom = 1 + 0.62 * targetScale;
+        camera.yaw += dt * 0.04;
+      }
+      const followEase = 1 - Math.exp(-dt * 3.4);
+      camera.focusX += (targetFocusX - camera.focusX) * followEase;
+      camera.focusZ += (targetFocusZ - camera.focusZ) * followEase;
+      const unit = (Math.min(width, height) * 0.46) / farExtent;
+      const proj = {
+        yaw: camera.yaw,
+        pitch: camera.pitch,
+        zoom: camera.zoom * tourZoom,
+        unit,
+        cx: width / 2,
+        cy: height / 2,
+      };
+      const viewCenter = { x: center.x + camera.focusX, z: center.z + camera.focusZ };
+      const project = (x: number, z: number, y = 0) => projectCpuPoint({ x, z, y }, proj, viewCenter);
 
       // Deep cyberpunk void + horizon glow
       const bg = ctx.createLinearGradient(0, 0, 0, height);
@@ -294,27 +346,146 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         ctx.lineWidth = 0.8;
         ctx.stroke();
       }
-      // Sweeping scanline for the loop-presentable showcase feel
+      // Ground-pour hatch clipped to the board
+      ctx.strokeStyle = "rgba(99,230,214,0.035)";
+      ctx.lineWidth = 1;
+      for (let d = -height; d < width + height; d += 14) {
+        ctx.beginPath();
+        ctx.moveTo(d, 0);
+        ctx.lineTo(d + height, height);
+        ctx.stroke();
+      }
+      // Hardware decor layer: SMD passives along the board margins, gold via
+      // rings, fiducials, and teardrop feet at trace endpoints.
+      const drawWorldQuad = (
+        cx: number,
+        cz: number,
+        w: number,
+        d: number,
+        y: number,
+        fill: string,
+        stroke?: string,
+      ) => {
+        const pts = [
+          project(cx - w / 2, cz - d / 2, y),
+          project(cx + w / 2, cz - d / 2, y),
+          project(cx + w / 2, cz + d / 2, y),
+          project(cx - w / 2, cz + d / 2, y),
+        ];
+        ctx.beginPath();
+        pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy)));
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+        }
+      };
+      const marginEdges: Array<"left" | "right" | "top" | "bottom"> = ["left", "right", "top", "bottom"];
+      for (let i = 0; i < 24; i += 1) {
+        const edge = marginEdges[i % 4]!;
+        const seed = hashValue(`passive:${i}`);
+        const horizontal = edge === "left" || edge === "right" ? seed > 0.4 : seed <= 0.4;
+        const w = horizontal ? 7.2 : 3.0;
+        const d = horizontal ? 3.0 : 7.2;
+        const x =
+          edge === "left"
+            ? model.bounds.minX + 5 + (i % 3) * 3
+            : edge === "right"
+              ? model.bounds.maxX - 5 - (i % 3) * 3
+              : model.bounds.minX + 20 + seed * (model.bounds.maxX - model.bounds.minX - 40);
+        const z =
+          edge === "top"
+            ? model.bounds.minZ + 5 + (i % 3) * 3
+            : edge === "bottom"
+              ? model.bounds.maxZ - 5 - (i % 3) * 3
+              : model.bounds.minZ + 20 + seed * (model.bounds.maxZ - model.bounds.minZ - 40);
+        drawWorldQuad(x, z, w, d, 0.25, "#171d26", "rgba(150,180,190,0.2)");
+        // metallic end caps
+        if (horizontal) {
+          drawWorldQuad(x - w * 0.36, z, w * 0.24, d * 0.92, 0.32, "#b79b5f");
+          drawWorldQuad(x + w * 0.36, z, w * 0.24, d * 0.92, 0.32, "#b79b5f");
+        } else {
+          drawWorldQuad(x, z - d * 0.36, w * 0.92, d * 0.24, 0.32, "#b79b5f");
+          drawWorldQuad(x, z + d * 0.36, w * 0.92, d * 0.24, 0.32, "#b79b5f");
+        }
+      }
+      for (let i = 0; i < 34; i += 1) {
+        const seedX = hashValue(`via:x:${i}`);
+        const seedZ = hashValue(`via:z:${i}`);
+        const edge = i % 4;
+        const x =
+          edge === 0
+            ? model.bounds.minX + 3 + hashValue(`via:inner:${i}`) * 13
+            : edge === 1
+              ? model.bounds.maxX - 3 - hashValue(`via:inner:${i}`) * 13
+              : model.bounds.minX + 12 + seedX * (model.bounds.maxX - model.bounds.minX - 24);
+        const z =
+          edge === 2
+            ? model.bounds.minZ + 3 + hashValue(`via:innery:${i}`) * 13
+            : edge === 3
+              ? model.bounds.maxZ - 3 - hashValue(`via:innery:${i}`) * 13
+              : model.bounds.minZ + 12 + seedZ * (model.bounds.maxZ - model.bounds.minZ - 24);
+        if (Math.hypot(x - center.x, z - center.z) < 54) continue;
+        const via = project(x, z, 0.45);
+        ctx.beginPath();
+        ctx.arc(via.sx, via.sy, Math.max(2, 2.7 * via.scale), 0, Math.PI * 2);
+        ctx.fillStyle = "#08111a";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(214,176,92,0.7)";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(via.sx, via.sy, Math.max(0.6, 0.8 * via.scale), 0, Math.PI * 2);
+        ctx.fillStyle = "#05090f";
+        ctx.fill();
+      }
+      // Fiducials near three board corners
+      for (const [fx, fz] of [
+        [model.bounds.maxX - 12, model.bounds.minZ + 10],
+        [model.bounds.minX + 12, model.bounds.maxZ - 10],
+        [model.bounds.maxX - 12, model.bounds.maxZ - 10],
+      ]) {
+        const f = project(fx, fz, 0.2);
+        ctx.beginPath();
+        ctx.arc(f.sx, f.sy, Math.max(2, 3.1 * f.scale), 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,209,102,0.75)";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(f.sx, f.sy, Math.max(0.8, 1.2 * f.scale), 0, Math.PI * 2);
+        ctx.fillStyle = "#071018";
+        ctx.fill();
+      }
+      // Board-space scan sweep: tracks the substrate instead of the screen.
       if (!reducedRef.current) {
-        const sweep = ((nowSeconds * 0.08) % 1) * (width * 1.4) - width * 0.2;
-        const sweepGrad = ctx.createLinearGradient(sweep - 90, 0, sweep + 90, 0);
-        sweepGrad.addColorStop(0, "rgba(99,230,214,0)");
-        sweepGrad.addColorStop(0.5, "rgba(99,230,214,0.075)");
-        sweepGrad.addColorStop(1, "rgba(99,230,214,0)");
-        ctx.fillStyle = sweepGrad;
-        ctx.fillRect(0, 0, width, height);
+        const sweepT = ((nowSeconds * 0.085) % 1 + 1) % 1;
+        const sweepX =
+          model.bounds.minX - 18 + sweepT * (model.bounds.maxX - model.bounds.minX + 36);
+        const a = project(sweepX, model.bounds.minZ - 10, 0.4);
+        const b = project(sweepX + 22, model.bounds.maxZ + 16, 0.4);
+        ctx.beginPath();
+        ctx.moveTo(a.sx, a.sy);
+        ctx.lineTo(b.sx, b.sy);
+        ctx.strokeStyle = "rgba(99,230,214,0.08)";
+        ctx.lineWidth = 46;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(a.sx, a.sy);
+        ctx.lineTo(b.sx, b.sy);
+        ctx.strokeStyle = "rgba(154,245,220,0.24)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
       }
       ctx.restore();
       // Neon board rim + corner brackets
       ctx.beginPath();
       topCorners.forEach((corner, index) => (index === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
       ctx.closePath();
-      ctx.strokeStyle = "rgba(99,230,214,0.42)";
+      ctx.strokeStyle = "rgba(99,230,214,0.48)";
       ctx.lineWidth = 1.5;
-      ctx.shadowColor = "rgba(99,230,214,0.55)";
-      ctx.shadowBlur = 10;
       ctx.stroke();
-      ctx.shadowBlur = 0;
       ctx.strokeStyle = "rgba(255,94,219,0.35)";
       ctx.lineWidth = 1;
       for (let i = 0; i < 4; i += 1) {
@@ -357,27 +528,42 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
 
       // Central processor socket: the reasoning core (persona + human)
       const pkg = model.centerPackage;
-      const pkgCorners = [
-        project(pkg.x - pkg.w / 2, pkg.z - pkg.d / 2, 0),
-        project(pkg.x + pkg.w / 2, pkg.z - pkg.d / 2, 0),
-        project(pkg.x + pkg.w / 2, pkg.z + pkg.d / 2, 0),
-        project(pkg.x - pkg.w / 2, pkg.z + pkg.d / 2, 0),
+      const quadAt = (cx: number, cz: number, w: number, d: number, y: number) => [
+        project(cx - w / 2, cz - d / 2, y),
+        project(cx + w / 2, cz - d / 2, y),
+        project(cx + w / 2, cz + d / 2, y),
+        project(cx - w / 2, cz + d / 2, y),
       ];
-      ctx.beginPath();
-      pkgCorners.forEach((corner, index) => (index === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
-      ctx.closePath();
-      const pkgGradient = ctx.createLinearGradient(pkgCorners[0]!.sx, pkgCorners[0]!.sy, pkgCorners[2]!.sx, pkgCorners[2]!.sy);
-      pkgGradient.addColorStop(0, "rgba(16,42,48,0.96)");
-      pkgGradient.addColorStop(0.5, "rgba(8,24,34,0.96)");
-      pkgGradient.addColorStop(1, "rgba(20,18,42,0.96)");
-      ctx.fillStyle = pkgGradient;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255,209,102,0.58)";
-      ctx.lineWidth = 1.5;
-      ctx.shadowColor = "rgba(255,209,102,0.4)";
-      ctx.shadowBlur = 12;
-      ctx.stroke();
-      ctx.shadowBlur = 0;
+      const fillQuad = (pts: ReturnType<typeof quadAt>, fill: string, stroke?: string, width = 1) => {
+        ctx.beginPath();
+        pts.forEach((corner, index) => (index === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = width;
+          ctx.stroke();
+        }
+      };
+      // Layered package stack: organic substrate -> fine-wiring interposer -> dies.
+      fillQuad(quadAt(pkg.x, pkg.z, pkg.w + 15, pkg.d + 12, -0.25), "rgba(4,17,22,0.97)", "rgba(99,230,214,0.22)", 1);
+      fillQuad(quadAt(pkg.x, pkg.z, pkg.w + 6, pkg.d + 5, 0.55), "rgba(17,44,48,0.96)", "rgba(255,209,102,0.45)", 1.1);
+      // Gold edge fingers on the interposer
+      ctx.strokeStyle = "rgba(255,209,102,0.5)";
+      ctx.lineWidth = 1;
+      for (let x = pkg.x - pkg.w / 2 - 1; x <= pkg.x + pkg.w / 2 + 1; x += 4) {
+        const a = project(x, pkg.z - pkg.d / 2 - 1, 0.55);
+        const b = project(x, pkg.z - pkg.d / 2 - 3.2, 0.55);
+        ctx.beginPath();
+        ctx.moveTo(a.sx, a.sy);
+        ctx.lineTo(b.sx, b.sy);
+        ctx.stroke();
+      }
+      const pkgCorners = quadAt(pkg.x, pkg.z, pkg.w, pkg.d, 1.05);
+      fillQuad(pkgCorners, "rgba(7,21,29,0.97)", "rgba(255,209,102,0.62)", 1.5);
+      // Inner glowing die field
+      fillQuad(quadAt(pkg.x, pkg.z, pkg.w - 10, pkg.d - 10, 1.2), "rgba(4,14,20,0.65)", "rgba(99,230,245,0.18)", 0.8);
       // Socket pins around package perimeter
       ctx.strokeStyle = "rgba(255,209,102,0.62)";
       ctx.lineWidth = 1;
@@ -405,61 +591,142 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       const pkgTitle = project(pkg.x, pkg.z - pkg.d / 2 + 6, 0);
       ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = "rgba(255,209,102,0.68)";
-      ctx.fillText("SOC // MEMORY CORE", pkgTitle.sx - 52, pkgTitle.sy + 2);
+      ctx.fillText("U1 // SOC // MEMORY CORE", pkgTitle.sx - 62, pkgTitle.sy + 2);
 
-      // Folder banks
-      for (const bank of model.banks) {
-        const corners = [
-          project(bank.x - bank.w / 2, bank.z - bank.d / 2, 0.4),
-          project(bank.x + bank.w / 2, bank.z - bank.d / 2, 0.4),
-          project(bank.x + bank.w / 2, bank.z + bank.d / 2, 0.4),
-          project(bank.x - bank.w / 2, bank.z + bank.d / 2, 0.4),
-        ];
+      // Folder banks: DIMM-style modules with gold edge fingers and a key notch.
+      model.banks.forEach((bank, bankIndex) => {
+        const corners = quadAt(bank.x, bank.z, bank.w, bank.d, 0.55);
+        fillQuad(corners, "rgba(6,18,26,0.55)", rgba(bank.color, 0.36), 1);
+        fillQuad(quadAt(bank.x, bank.z, bank.w - 4, bank.d - 4, 0.68), rgba(bank.color, 0.035), undefined);
+        // gold edge fingers along the inner edge facing the CPU
+        const innerX = bank.x - Math.sign(bank.x || 1) * (bank.w / 2 - 1.5);
+        ctx.fillStyle = "rgba(255,209,102,0.62)";
+        for (let z = bank.z - bank.d / 2 + 6; z <= bank.z + bank.d / 2 - 6; z += 4.4) {
+          if (Math.abs(z - bank.z) < 3.2) continue;
+          const a = project(innerX, z, 0.8);
+          const b = project(innerX + Math.sign(bank.x || 1) * 2.4, z, 0.8);
+          const h = Math.max(1.4, 1.6 * a.scale);
+          ctx.fillRect(a.sx, a.sy - h / 2, b.sx - a.sx, h);
+        }
+        // key notch in the center of the connector edge
+        const notch = project(innerX, bank.z, 0.85);
+        ctx.fillStyle = "#08111a";
         ctx.beginPath();
-        corners.forEach((corner, index) => (index === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
-        ctx.closePath();
-        ctx.fillStyle = rgba(bank.color, 0.045);
+        ctx.arc(notch.sx, notch.sy, Math.max(1.6, 2.1 * notch.scale), 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = rgba(bank.color, 0.32);
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 3]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        const header = project(bank.x - bank.w / 2 + 3, bank.z - bank.d / 2 + 9, 0.8);
+        const header = project(bank.x - bank.w / 2 + 3, bank.z - bank.d / 2 + 9, 1.0);
         ctx.font = "8px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = rgba(bank.color, 0.85);
-        ctx.fillText(`BANK // ${bank.folder.toUpperCase()} [${bank.count}]`, header.sx, header.sy);
+        ctx.fillStyle = rgba(bank.color, 0.88);
+        ctx.fillText(
+          `DIMM${bankIndex + 1} // ${bank.folder.toUpperCase()} [${bank.count}]${bank.count >= 12 ? " THRM" : ""}`,
+          header.sx,
+          header.sy,
+        );
         const port = project(bank.port.x, bank.port.z, 1.2);
         ctx.beginPath();
         ctx.arc(port.sx, port.sy, Math.max(2.5, 3.2 * port.scale), 0, Math.PI * 2);
         ctx.fillStyle = bank.color;
-        ctx.shadowColor = bank.color;
-        ctx.shadowBlur = 8;
         ctx.fill();
-        ctx.shadowBlur = 0;
-      }
+        ctx.beginPath();
+        ctx.arc(port.sx, port.sy, Math.max(4, 5 * port.scale), 0, Math.PI * 2);
+        ctx.strokeStyle = rgba(bank.color, 0.35);
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      });
 
-      // Copper traces and animated signal pulses
+      // Copper traces and animated signal packets. Reference links are routed
+      // as magenta differential pairs; hierarchy/core are wider single traces
+      // with teardrop feet at endpoints and via rings at bends.
+      const offsetPolyline = (pts: Array<{ sx: number; sy: number; scale: number }>, offset: number) =>
+        pts.map((point, index) => {
+          const prev = pts[Math.max(0, index - 1)]!;
+          const next = pts[Math.min(pts.length - 1, index + 1)]!;
+          const dx = next.sx - prev.sx;
+          const dy = next.sy - prev.sy;
+          const len = Math.hypot(dx, dy) || 1;
+          return {
+            sx: point.sx - (dy / len) * offset,
+            sy: point.sy + (dx / len) * offset,
+            scale: point.scale,
+          };
+        });
+      const drawTeardrop = (
+        p: { sx: number; sy: number },
+        q: { sx: number; sy: number },
+        width: number,
+        color: string,
+      ) => {
+        const dx = q.sx - p.sx;
+        const dy = q.sy - p.sy;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+        const nx = -uy;
+        const ny = ux;
+        const base = Math.max(4, width * 3.4);
+        ctx.beginPath();
+        ctx.moveTo(p.sx, p.sy);
+        ctx.lineTo(p.sx + ux * base + nx * width, p.sy + uy * base + ny * width);
+        ctx.lineTo(p.sx + ux * base - nx * width, p.sy + uy * base - ny * width);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      };
       for (const trace of model.traces) {
         const pts = trace.points.map((point) => project(point.x, point.z, 0.6));
         if (pts.length < 2) continue;
+        const isReference = trace.kind === "reference";
         const width = Math.max(0.8, trace.width * (trace.kind === "core" ? 1.35 : 1));
-        ctx.beginPath();
-        pts.forEach((point, index) => (index === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
-        ctx.strokeStyle = rgba(trace.color, trace.kind === "reference" ? 0.2 : 0.24);
-        ctx.lineWidth = width * 2.6;
-        ctx.stroke();
-        ctx.strokeStyle = rgba(trace.color, trace.kind === "reference" ? 0.64 : 0.72);
-        ctx.lineWidth = width;
-        ctx.stroke();
-        for (const point of pts.slice(1, -1)) {
+        if (isReference) {
+          // Differential pair: two parallel lanes.
+          for (const offset of [-1.8, 1.8]) {
+            const lane = offsetPolyline(pts, offset);
+            ctx.beginPath();
+            lane.forEach((point, index) => (index === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
+            ctx.strokeStyle = rgba(trace.color, 0.16);
+            ctx.lineWidth = width * 2.2;
+            ctx.stroke();
+            ctx.strokeStyle = rgba(trace.color, 0.78);
+            ctx.lineWidth = width * 0.85;
+            ctx.stroke();
+          }
+          // tiny termination pads at both ends
+          for (const endPt of [pts[0]!, pts[pts.length - 1]!]) {
+            ctx.beginPath();
+            ctx.arc(endPt.sx, endPt.sy, Math.max(1.5, width * 1.9), 0, Math.PI * 2);
+            ctx.fillStyle = rgba(trace.color, 0.9);
+            ctx.fill();
+          }
+        } else {
           ctx.beginPath();
-          ctx.arc(point.sx, point.sy, Math.max(1.6, width * 1.8), 0, Math.PI * 2);
-          ctx.fillStyle = "#08111a";
-          ctx.fill();
-          ctx.strokeStyle = rgba(trace.color, 0.75);
-          ctx.lineWidth = 0.9;
+          pts.forEach((point, index) => (index === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
+          ctx.strokeStyle = rgba(trace.color, 0.16);
+          ctx.lineWidth = width * 3.0;
           ctx.stroke();
+          ctx.strokeStyle = rgba(trace.color, 0.74);
+          ctx.lineWidth = width;
+          ctx.stroke();
+          // teardrop feet where a trace meets its pads/chips
+          drawTeardrop(pts[0]!, pts[1]!, Math.max(1.4, width * 1.7), rgba(trace.color, 0.55));
+          drawTeardrop(
+            pts[pts.length - 1]!,
+            pts[pts.length - 2]!,
+            Math.max(1.4, width * 1.7),
+            rgba(trace.color, 0.55),
+          );
+          for (const point of pts.slice(1, -1)) {
+            ctx.beginPath();
+            ctx.arc(point.sx, point.sy, Math.max(2, width * 2.0), 0, Math.PI * 2);
+            ctx.fillStyle = "#08111a";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(255,209,102,0.55)";
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(point.sx, point.sy, Math.max(0.7, width * 0.7), 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(4,12,18,0.9)";
+            ctx.fill();
+          }
         }
         // Traveling packets: two phase-offset pulses per trace.
         const lengths: number[] = [];
@@ -484,15 +751,12 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
                 const px = a.sx + (b.sx - a.sx) * t;
                 const py = a.sy + (b.sy - a.sy) * t;
                 ctx.beginPath();
-                ctx.arc(px, py, Math.max(1.8, 2.6 * a.scale), 0, Math.PI * 2);
+                ctx.arc(px, py, Math.max(1.8, 2.4 * a.scale), 0, Math.PI * 2);
                 ctx.fillStyle = "#ffffff";
-                ctx.shadowColor = trace.color;
-                ctx.shadowBlur = 14;
                 ctx.fill();
-                ctx.shadowBlur = 0;
                 ctx.beginPath();
-                ctx.arc(px, py, Math.max(3.6, 5 * a.scale), 0, Math.PI * 2);
-                ctx.strokeStyle = rgba(trace.color, 0.55);
+                ctx.arc(px, py, Math.max(3.4, 4.5 * a.scale), 0, Math.PI * 2);
+                ctx.strokeStyle = rgba(trace.color, 0.5);
                 ctx.lineWidth = 1;
                 ctx.stroke();
                 break;
@@ -503,22 +767,44 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         }
       }
 
-      // Chiplets (memory files), far to near
+      // Chiplets (memory files), far to near, with LOD tiers: plain box when
+      // tiny; standard adds shading/die/pins/LED; hero adds patina, labels,
+      // revision overflow and thermal warnings.
       const projectedChips = model.chips
-        .map((chip) => {
+        .map((chip, index) => {
           const basis = project(chip.x, chip.z, chip.height);
           const base = project(chip.x, chip.z, 0);
-          return { chip, depth: basis.depth, scale: basis.scale, sx: basis.sx, sy: basis.sy, bx: base.sx, by: base.sy };
+          return {
+            chip,
+            index,
+            depth: basis.depth,
+            scale: basis.scale,
+            sx: basis.sx,
+            sy: basis.sy,
+            bx: base.sx,
+            by: base.sy,
+          };
         })
         .sort((a, b) => b.depth - a.depth);
       hitRef.current = [];
+      const sideShades = [
+        "rgba(2,7,12,0.96)",
+        "rgba(10,27,35,0.94)",
+        "rgba(1,5,9,0.98)",
+        "rgba(7,20,27,0.95)",
+      ];
       for (const entry of projectedChips) {
-        const { chip, scale, sx, sy } = entry;
+        const { chip, index, scale, sx, sy } = entry;
         const matched = chipMatches(chip, queryRef.current, folderRef.current);
         const selectedNow = selectedRef.current === chip.path;
         const hoveredNow = hoverRef.current === chip.path;
-        const dim = queryRef.current || folderRef.current !== "all" ? (matched ? 1 : 0.14) : 1;
-
+        const searching = Boolean(queryRef.current.trim()) || folderRef.current !== "all";
+        const dim = searching ? (matched ? 1 : 0.14) : 1;
+        const hero = scale >= 0.86 || selectedNow || hoveredNow || Boolean(queryRef.current && matched);
+        const standard = hero || scale >= 0.58;
+        const showLabel =
+          hero || selectedNow || hoveredNow || Boolean(queryRef.current && matched) || chip.anchor;
+        const thermal = chip.sizeKb >= 12 || chip.editCount >= 10;
         const halfW = chip.w / 2;
         const halfD = chip.d / 2;
         const corners = [
@@ -533,9 +819,42 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           project(chip.x + halfW, chip.z + halfD, chip.height),
           project(chip.x - halfW, chip.z + halfD, chip.height),
         ];
+
+        // Contact shadow grounds the package on the board.
+        ctx.globalAlpha = dim * 0.42;
+        ctx.fillStyle = "#010307";
+        ctx.beginPath();
+        corners.forEach((corner, i) => {
+          const ox = corner.sx + 2.2 + (i === 1 || i === 2 ? 1.4 : 0);
+          const oy = corner.sy + 2.4 + (i >= 2 ? 1.4 : 0);
+          if (i === 0) ctx.moveTo(ox, oy);
+          else ctx.lineTo(ox, oy);
+        });
+        ctx.closePath();
+        ctx.fill();
+
+        // Freshness / thermal under-glow (bloom pass turns this into light bleed).
         ctx.globalAlpha = dim;
-        // Package side walls
-        ctx.fillStyle = "rgba(3,9,15,0.92)";
+        if (thermal) {
+          const pulse = reducedRef.current ? 0.5 : 0.5 + 0.25 * Math.sin(nowSeconds * 2.4 + chip.seed);
+          const heat = ctx.createRadialGradient(sx, sy, 0, sx, sy, Math.max(18, halfW * scale * unit * 1.55));
+          heat.addColorStop(0, `rgba(255,159,67,${0.34 * pulse})`);
+          heat.addColorStop(1, "rgba(255,159,67,0)");
+          ctx.fillStyle = heat;
+          ctx.beginPath();
+          ctx.arc(sx, sy, Math.max(18, halfW * scale * unit * 1.55), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (chip.fresh > 0.3) {
+          const aura = ctx.createRadialGradient(sx, sy, 0, sx, sy, Math.max(16, halfW * scale * unit * 1.5));
+          aura.addColorStop(0, rgba(chip.color, 0.18 * chip.fresh));
+          aura.addColorStop(1, rgba(chip.color, 0));
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(sx, sy, Math.max(16, halfW * scale * unit * 1.5), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Package side walls with per-face directional shading.
         for (let i = 0; i < 4; i += 1) {
           const a = corners[i]!;
           const b = corners[(i + 1) % 4]!;
@@ -547,95 +866,161 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           ctx.lineTo(c.sx, c.sy);
           ctx.lineTo(d.sx, d.sy);
           ctx.closePath();
+          ctx.fillStyle = sideShades[i]!;
           ctx.fill();
         }
-        // Package top face
+        // Package top face: directional top-left lighting gradient.
         ctx.beginPath();
-        topCorners.forEach((corner, index) => (index === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
+        topCorners.forEach((corner, i) => (i === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
         ctx.closePath();
-        const topFill = ctx.createLinearGradient(topCorners[0]!.sx, topCorners[0]!.sy, topCorners[2]!.sx, topCorners[2]!.sy);
-        topFill.addColorStop(0, desat(chip.color, 0.56 + chip.stale * 0.25));
-        topFill.addColorStop(0.5, desat(chip.color, 0.72 + chip.stale * 0.2));
-        topFill.addColorStop(1, "rgba(6,16,24,0.98)");
+        const staleMix = chip.stale;
+        const topFill = ctx.createLinearGradient(
+          topCorners[0]!.sx,
+          topCorners[0]!.sy,
+          topCorners[2]!.sx,
+          topCorners[2]!.sy,
+        );
+        topFill.addColorStop(0, desat(chip.color, 0.2 + staleMix * 0.36));
+        topFill.addColorStop(0.5, desat(chip.color, 0.48 + staleMix * 0.3));
+        topFill.addColorStop(1, desat(chip.color, 0.78 + staleMix * 0.16));
         ctx.fillStyle = topFill;
-        if (chip.fresh > 0.25) {
-          ctx.shadowColor = chip.color;
-          ctx.shadowBlur = 8 + chip.fresh * 12;
-        }
         ctx.fill();
-        ctx.shadowBlur = 0;
         ctx.strokeStyle = selectedNow || hoveredNow ? "#ffffff" : rgba(chip.color, 0.9);
         ctx.lineWidth = selectedNow ? 1.8 : hoveredNow ? 1.4 : 1;
         ctx.stroke();
-        // Inner die window
-        const inset = 0.72;
-        const innerCorners = [
-          project(chip.x - halfW * inset, chip.z - halfD * inset, chip.height + 0.15),
-          project(chip.x + halfW * inset, chip.z - halfD * inset, chip.height + 0.15),
-          project(chip.x + halfW * inset, chip.z + halfD * inset, chip.height + 0.15),
-          project(chip.x - halfW * inset, chip.z + halfD * inset, chip.height + 0.15),
-        ];
-        ctx.beginPath();
-        innerCorners.forEach((corner, index) => (index === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
-        ctx.closePath();
-        ctx.fillStyle = "rgba(4,14,22,0.78)";
-        ctx.fill();
-        ctx.strokeStyle = rgba(chip.color, 0.45);
-        ctx.lineWidth = 0.7;
-        ctx.stroke();
-        // Gold package pins on left and right edges
-        ctx.strokeStyle = "rgba(255,209,102,0.62)";
-        ctx.lineWidth = 0.9;
-        for (let p = -1; p <= 1; p += 1) {
-          const pz = chip.z + p * halfD * 0.5;
-          const leftA = project(chip.x - halfW, pz, chip.height * 0.45);
-          const leftB = project(chip.x - halfW - 2.3, pz, chip.height * 0.45);
-          const rightA = project(chip.x + halfW, pz, chip.height * 0.45);
-          const rightB = project(chip.x + halfW + 2.3, pz, chip.height * 0.45);
+
+        // Verdigris patina on stale chips: mottled oxidation + tarnished pins.
+        if (staleMix > 0.35 && standard) {
+          const patinaCount = 3 + Math.floor(hashValue(`patina:${chip.path}`) * 3);
+          for (let p = 0; p < patinaCount; p += 1) {
+            const seed = hashValue(`patina:${chip.path}:${p}`);
+            const fx = chip.x + (seed - 0.5) * chip.w * 0.62;
+            const fz = chip.z + (hashValue(`patina:z:${chip.path}:${p}`) - 0.5) * chip.d * 0.62;
+            const spot = project(fx, fz, chip.height + 0.12);
+            ctx.beginPath();
+            ctx.arc(spot.sx, spot.sy, Math.max(1.2, 2.1 * scale * (0.6 + seed * 0.6)), 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(116,158,132,${0.25 + staleMix * 0.32})`;
+            ctx.fill();
+          }
+        }
+
+        if (standard) {
+          // Inner die window
+          const inset = 0.72;
+          const innerCorners = [
+            project(chip.x - halfW * inset, chip.z - halfD * inset, chip.height + 0.15),
+            project(chip.x + halfW * inset, chip.z - halfD * inset, chip.height + 0.15),
+            project(chip.x + halfW * inset, chip.z + halfD * inset, chip.height + 0.15),
+            project(chip.x - halfW * inset, chip.z + halfD * inset, chip.height + 0.15),
+          ];
           ctx.beginPath();
-          ctx.moveTo(leftA.sx, leftA.sy);
-          ctx.lineTo(leftB.sx, leftB.sy);
-          ctx.moveTo(rightA.sx, rightA.sy);
-          ctx.lineTo(rightB.sx, rightB.sy);
+          innerCorners.forEach((corner, i) => (i === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
+          ctx.closePath();
+          ctx.fillStyle = "rgba(4,14,22,0.78)";
+          ctx.fill();
+          ctx.strokeStyle = rgba(chip.color, 0.45);
+          ctx.lineWidth = 0.7;
           ctx.stroke();
+          // Gold package pins: tarnished when stale.
+          ctx.strokeStyle =
+            chip.stale > 0.55 ? "rgba(148,132,92,0.46)" : "rgba(255,209,102,0.68)";
+          ctx.lineWidth = 0.9;
+          for (let p = -1; p <= 1; p += 1) {
+            const pz = chip.z + p * halfD * 0.5;
+            const leftA = project(chip.x - halfW, pz, chip.height * 0.45);
+            const leftB = project(chip.x - halfW - 2.3, pz, chip.height * 0.45);
+            const rightA = project(chip.x + halfW, pz, chip.height * 0.45);
+            const rightB = project(chip.x + halfW + 2.3, pz, chip.height * 0.45);
+            ctx.beginPath();
+            ctx.moveTo(leftA.sx, leftA.sy);
+            ctx.lineTo(leftB.sx, leftB.sy);
+            ctx.moveTo(rightA.sx, rightA.sy);
+            ctx.lineTo(rightB.sx, rightB.sy);
+            ctx.stroke();
+          }
+          // Pin-1 marker
+          const pinOne = project(chip.x - halfW * 0.82, chip.z - halfD * 0.82, chip.height + 0.4);
+          ctx.beginPath();
+          ctx.arc(pinOne.sx, pinOne.sy, Math.max(1.1, 1.4 * scale), 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255,209,102,0.75)";
+          ctx.fill();
+          // LED
+          const led = project(chip.x - halfW * 0.68, chip.z - halfD * 0.45, chip.height + 0.35);
+          ctx.beginPath();
+          ctx.arc(led.sx, led.sy, Math.max(1.4, 1.9 * scale), 0, Math.PI * 2);
+          ctx.fillStyle =
+            chip.stale > 0.65
+              ? "rgba(95,116,108,0.55)"
+              : chip.fresh > 0.3
+                ? "#9af5dc"
+                : rgba(chip.color, 0.85);
+          if (!reducedRef.current && chip.fresh > 0.25) {
+            ctx.globalAlpha = dim * (0.65 + 0.35 * Math.sin(nowSeconds * 3.2 + chip.seed));
+          }
+          ctx.fill();
+          ctx.globalAlpha = dim;
+          // Gold revision ticks; heavy files overflow into an R{n} designator.
+          const editTicks = Math.min(5, chip.editCount);
+          for (let tick = 0; tick < editTicks; tick += 1) {
+            const tickPt = project(
+              chip.x + (halfW * 0.35 + tick * 1.3),
+              chip.z - halfD * 0.62,
+              chip.height + 0.35,
+            );
+            ctx.fillStyle = "rgba(255,209,102,0.82)";
+            ctx.fillRect(tickPt.sx, tickPt.sy - 1, Math.max(1.2, 1.2 * scale), 2.2);
+          }
+          if (chip.editCount > 5) {
+            const rev = project(chip.x + halfW * 0.86, chip.z - halfD * 0.62, chip.height + 0.35);
+            ctx.font = "6px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillStyle = "rgba(255,209,102,0.95)";
+            ctx.fillText(`R${chip.editCount}`, rev.sx + 2, rev.sy + 1);
+          }
+          if (thermal) {
+            const warn = project(chip.x, chip.z - halfD - 2.4, chip.height + 0.5);
+            ctx.font = "7px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillStyle = "rgba(255,159,67,0.95)";
+            ctx.fillText("THRM", warn.sx - 11, warn.sy);
+          }
         }
-        // LED + edit ticks
-        const led = project(chip.x - halfW * 0.68, chip.z - halfD * 0.45, chip.height + 0.35);
-        ctx.beginPath();
-        ctx.arc(led.sx, led.sy, Math.max(1.4, 1.9 * scale), 0, Math.PI * 2);
-        ctx.fillStyle =
-          chip.stale > 0.65 ? "rgba(148,163,184,0.55)" : chip.fresh > 0.3 ? "#9af5dc" : rgba(chip.color, 0.85);
-        if (!reducedRef.current && chip.fresh > 0.25) {
-          ctx.globalAlpha = dim * (0.65 + 0.35 * Math.sin(nowSeconds * 3.2 + chip.seed));
-        }
-        ctx.fill();
-        ctx.globalAlpha = dim;
-        const editTicks = Math.min(5, chip.editCount);
-        for (let t = 0; t < editTicks; t += 1) {
-          const tick = project(chip.x + (halfW * 0.35 + t * 1.3), chip.z - halfD * 0.62, chip.height + 0.35);
-          ctx.fillStyle = rgba(chip.color, 0.8);
-          ctx.fillRect(tick.sx, tick.sy - 1, Math.max(1.2, 1.2 * scale), 2.2);
-        }
-        // Kind tag + label
+
+        // Label + kind tag + designator
         const labelPoint = project(chip.x, chip.z, chip.height + 0.1);
-        const fontSize = Math.max(8, Math.min(11, 9.4 * Math.min(1.25, Math.max(0.8, scale))));
-        ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        ctx.textAlign = "center";
-        const label = truncate(chip.label, chip.anchor ? 18 : 16);
-        const textW = ctx.measureText(label).width;
-        const labelY = labelPoint.sy - 4;
-        ctx.fillStyle = "rgba(2,7,12,0.75)";
-        ctx.fillRect(labelPoint.sx - textW / 2 - 3, labelY - fontSize + 1, textW + 6, fontSize + 2);
-        ctx.fillStyle = selectedNow || hoveredNow ? "#ffffff" : matched && queryRef.current ? "#9af5dc" : "rgba(225,245,250,0.92)";
-        ctx.fillText(label, labelPoint.sx, labelY);
-        const tag = kindTag(chip.kind);
-        ctx.font = `7px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        const tagW = ctx.measureText(tag).width;
-        ctx.fillStyle = "rgba(2,7,12,0.85)";
-        ctx.fillRect(labelPoint.sx - tagW / 2 - 2, sy - 1, tagW + 4, 8);
-        ctx.fillStyle = rgba(chip.color, 0.95);
-        ctx.fillText(tag, labelPoint.sx, sy + 5);
-        ctx.textAlign = "start";
+        if (standard) {
+          const tag = kindTag(chip.kind);
+          ctx.font = "7px ui-monospace, SFMono-Regular, Menlo, monospace";
+          const tagW = ctx.measureText(tag).width;
+          ctx.fillStyle = "rgba(2,7,12,0.85)";
+          ctx.fillRect(labelPoint.sx - tagW / 2 - 2, sy - 1, tagW + 4, 8);
+          ctx.fillStyle = rgba(chip.color, 0.95);
+          ctx.textAlign = "center";
+          ctx.fillText(tag, labelPoint.sx, sy + 5);
+          ctx.textAlign = "start";
+        }
+        if (showLabel) {
+          const fontSize = Math.max(8, Math.min(11, 9.4 * Math.min(1.25, Math.max(0.8, scale))));
+          ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.textAlign = "center";
+          const label = truncate(chip.label, chip.anchor ? 18 : 16);
+          const textW = ctx.measureText(label).width;
+          const labelY = labelPoint.sy - 5;
+          ctx.fillStyle = "rgba(2,7,12,0.78)";
+          ctx.fillRect(labelPoint.sx - textW / 2 - 3, labelY - fontSize + 1, textW + 6, fontSize + 2);
+          ctx.fillStyle =
+            selectedNow || hoveredNow
+              ? "#ffffff"
+              : queryRef.current && matched
+                ? "#9af5dc"
+                : "rgba(225,245,250,0.92)";
+          ctx.fillText(label, labelPoint.sx, labelY);
+          ctx.textAlign = "start";
+        }
+        if (hero) {
+          const desig = `U${index + 1}`;
+          ctx.font = "6px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = "rgba(148,196,204,0.7)";
+          ctx.fillText(desig, topCorners[1]!.sx - 12, topCorners[1]!.sy + 9);
+        }
         if (selectedNow || hoveredNow) {
           ctx.globalAlpha = 1;
           ctx.beginPath();
@@ -653,12 +1038,40 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         });
       }
 
+      // Quarter-resolution bloom: bright-pass + blur + additive composite.
+      // Feature-tested; auto-disables if frame times stay slow.
+      if (glowRef.current && !glowAutoOff && bloomSupported && bloomCtx) {
+        const bw = bloomCanvas.width;
+        const bh = bloomCanvas.height;
+        bloomCtx.setTransform(1, 0, 0, 1, 0, 0);
+        bloomCtx.clearRect(0, 0, bw, bh);
+        bloomCtx.filter = "brightness(1.38) contrast(1.75) saturate(1.18)";
+        bloomCtx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, bw, bh);
+        bloomCtx.filter = "none";
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = 0.58;
+        ctx.imageSmoothingEnabled = true;
+        try {
+          ctx.filter = "blur(4px)";
+        } catch {
+          // filter unsupported: still composite the soft low-res bright pass
+        }
+        ctx.drawImage(bloomCanvas, 0, 0, width, height);
+        ctx.restore();
+      }
+
       // Corner telemetry HUD on canvas
       ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = "rgba(99,230,214,0.4)";
       ctx.fillText(`TX ${model.stats.links} // REF ${model.stats.references} // DIE ${model.stats.total}`, 16, height - 16);
       ctx.fillStyle = reducedRef.current ? "rgba(148,163,184,0.5)" : "rgba(255,94,219,0.55)";
-      ctx.fillText(reducedRef.current ? "STATIC MODE" : autoRef.current ? "LOOP PRESENTATION // LIVE" : "MANUAL VIEW", width - 188, height - 16);
+      const glowStatus = glowRef.current ? (glowAutoOff ? " // GLOW AUTO-OFF" : " // BLOOM") : " // GLOW OFF";
+      ctx.fillText(
+        reducedRef.current ? `STATIC MODE${glowStatus}` : autoRef.current ? `LOOP TOUR // LIVE${glowStatus}` : `MANUAL VIEW${glowStatus}`,
+        width - 236,
+        height - 16,
+      );
     };
 
     drawRef.current = () => draw(performance.now());
@@ -698,7 +1111,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
 
   useEffect(() => {
     if (reducedRef.current) drawRef.current?.();
-  }, [query, folder, autoOrbit, hovered, selected]);
+  }, [query, folder, autoOrbit, glowOn, hovered, selected]);
 
   const hitTest = (clientX: number, clientY: number): CpuChip | null => {
     const canvas = canvasRef.current;
@@ -728,7 +1141,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       drag.y = event.clientY;
       const camera = cameraRef.current;
       camera.yaw += dx * 0.008;
-      camera.pitch = Math.min(1.35, Math.max(0.35, camera.pitch - dy * 0.006));
+      camera.pitch = Math.min(1.25, Math.max(0.55, camera.pitch - dy * 0.006));
       if (reducedRef.current) drawRef.current?.();
       return;
     }
@@ -742,7 +1155,13 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
   const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current;
     dragRef.current = null;
-    if (!drag || drag.moved > 5) return;
+    if (!drag) return;
+    if (drag.moved > 5) {
+      // A drag takes manual control of the camera; the showcase loop can be
+      // resumed with the Loop button.
+      setAutoOrbit(false);
+      return;
+    }
     const hit = hitTest(event.clientX, event.clientY);
     const next = hit?.path ?? null;
     if (next !== selectedRef.current) {
@@ -773,10 +1192,10 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         camera.yaw += 0.12;
         break;
       case "ArrowUp":
-        camera.pitch = Math.min(1.35, camera.pitch + 0.07);
+        camera.pitch = Math.min(1.25, camera.pitch + 0.07);
         break;
       case "ArrowDown":
-        camera.pitch = Math.max(0.35, camera.pitch - 0.07);
+        camera.pitch = Math.max(0.55, camera.pitch - 0.07);
         break;
       case "+":
       case "=":
@@ -874,10 +1293,23 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
                 ? "border-fuchsia-300/45 bg-fuchsia-400/15 text-fuchsia-200"
                 : "border-cyan-300/15 text-slate-300 hover:bg-white/10"
             }`}
-            title="Toggle slow looping camera orbit for presentation"
+            title="Toggle choreographed looping camera tour for presentation"
             aria-pressed={autoOrbit}
           >
             {autoOrbit ? "Loop: on" : "Loop: off"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setGlowOn((value) => !value)}
+            className={`h-7 rounded-md border px-2 text-[10px] font-medium transition-colors ${
+              glowOn
+                ? "border-cyan-300/40 bg-cyan-300/12 text-cyan-200"
+                : "border-cyan-300/15 text-slate-400 hover:bg-white/10"
+            }`}
+            title="Toggle Canvas 2D bloom glow pass"
+            aria-pressed={glowOn}
+          >
+            {glowOn ? "Glow: on" : "Glow: off"}
           </button>
           <button
             type="button"
