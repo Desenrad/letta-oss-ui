@@ -51,3 +51,16 @@ export function contextFill(rows: readonly ChatRow[], draft = ""): number {
   }
   return total;
 }
+
+/** Context fill ratio at which the app proactively compacts. */
+export const AUTO_COMPACT_THRESHOLD = 0.88;
+
+/** True when the estimated context fill is near the compaction threshold. */
+export function shouldAutoCompact(
+  used: number,
+  windowSize: number | null | undefined,
+  threshold = AUTO_COMPACT_THRESHOLD,
+): boolean {
+  if (!windowSize || windowSize <= 0 || !Number.isFinite(used) || used <= 0) return false;
+  return used / windowSize >= threshold;
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatRow } from "../../src/electron/types";
-import { contextFill, countTokens } from "../../src/ui/lib/context";
+import { AUTO_COMPACT_THRESHOLD, contextFill, countTokens, shouldAutoCompact } from "../../src/ui/lib/context";
 
 function user(key: string, text: string): ChatRow {
   return { kind: "user", key, text };
@@ -67,5 +67,17 @@ describe("contextFill", () => {
 
   it("is empty for no rows and no draft", () => {
     expect(contextFill([])).toBe(0);
+  });
+});
+
+describe("auto compact watchdog", () => {
+  it("triggers near the 90% band but not at safe fills", () => {
+    expect(AUTO_COMPACT_THRESHOLD).toBeGreaterThanOrEqual(0.85);
+    expect(AUTO_COMPACT_THRESHOLD).toBeLessThanOrEqual(0.9);
+    expect(shouldAutoCompact(50_000, 230_000)).toBe(false);
+    expect(shouldAutoCompact(190_000, 230_000)).toBe(false);
+    expect(shouldAutoCompact(203_000, 230_000)).toBe(true);
+    expect(shouldAutoCompact(999_999, 0)).toBe(false);
+    expect(shouldAutoCompact(0, 230_000)).toBe(false);
   });
 });

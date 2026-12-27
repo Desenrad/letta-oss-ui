@@ -35,7 +35,7 @@ export const DEFAULT_MAP_APPEARANCE: MapAppearance = {
   // Refined visual baseline (bucket offsets stay empty; they are per-user layout).
   palette: "mono",
   splineColor: "#ffffff",
-  splineOpacity: 0.01,
+  splineOpacity: 0.22,
   dotColor: "#ffffff",
   dotOpacity: 1,
   dotSpeed: 0.41,

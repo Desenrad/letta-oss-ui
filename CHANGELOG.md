@@ -562,6 +562,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### CPU Die P1/P2 visual upgrade from research
 - Bloom pass + Glow toggle, directional chip shading/shadows, LOD, DIMM banks, layered SOC stack, decor layer, differential-pair links, patina/thermal/R{n}, and choreographed looping camera tour.
 
+### Share prep: visible default map splines, context 90% auto-compact watchdog, fork README
+- Fresh orbital maps start with visible spline lines; context watchdog auto-compacts if estimated fill nears 90% with no compaction running; README introduces fork features and media slots.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

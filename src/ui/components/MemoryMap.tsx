@@ -77,10 +77,13 @@ export function MemoryMap({
   const [orbTheme, setOrbTheme] = useState<OrbTheme>(() =>
     readStored<OrbTheme>("oss-ui.map.look", "cosmic", ["cosmic", "iridescent"]),
   );
-  const [appearance, setAppearance] = useState<MapAppearance>(() => ({
-    ...DEFAULT_MAP_APPEARANCE,
-    ...readStored<Partial<MapAppearance>>(APPEARANCE_KEY, {}),
-  }));
+  const [appearance, setAppearance] = useState<MapAppearance>(() => {
+    const stored = readStored<Partial<MapAppearance>>(APPEARANCE_KEY, {});
+    // The old initial value (0.01) hid the spline lines; migrate that exact
+    // default to the new visible baseline while preserving explicit user values.
+    if (stored.splineOpacity === 0.01) stored.splineOpacity = DEFAULT_MAP_APPEARANCE.splineOpacity;
+    return { ...DEFAULT_MAP_APPEARANCE, ...stored };
+  });
   const [offsets, setOffsets] = useState<BucketOffsets>(() =>
     readStored<BucketOffsets>(OFFSETS_KEY, {}),
   );

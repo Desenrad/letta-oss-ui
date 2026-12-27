@@ -9,7 +9,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { droppedFilePath } from "../lib/droppedFile";
-import { contextFill } from "../lib/context";
+import { contextFill, shouldAutoCompact } from "../lib/context";
 import { VoiceMic } from "./VoiceMic";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { folderName, shortPath } from "../lib/format";
@@ -453,7 +453,7 @@ function ContextRing({
         title={
           compacting
             ? `Compacting context - summarizing earlier messages (${percent}% used). Click for status.`
-            : `~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Click to change the context window.`
+            : `~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Auto-compacts near 90%. Click to change the context window.`
         }
       >
         {compacting ? (
@@ -1112,6 +1112,34 @@ export function Composer({
   // the draft (see contextFill). The model's own count comes back in usage,
   // which the stream does not expose here, so the ring is an estimate.
   const contextTokens = useMemo(() => contextFill(rows ?? [], draft), [rows, draft]);
+  const autoCompactAttemptRef = useRef<{ conversationId: string; signature: string } | null>(null);
+  // Context watchdog: if the estimate approaches 90% and no compaction is
+  // running, start one automatically (or as soon as an active turn finishes).
+  useEffect(() => {
+    if (!activeId || !shownWindowLimit) return;
+    if (!shouldAutoCompact(contextTokens, shownWindowLimit)) {
+      if (autoCompactAttemptRef.current?.conversationId === activeId) {
+        autoCompactAttemptRef.current = null;
+      }
+      return;
+    }
+    if (running || compacting) return;
+    const signature = `${rows?.length ?? 0}:${Math.round(contextTokens / 500)}`;
+    if (
+      autoCompactAttemptRef.current?.conversationId === activeId &&
+      autoCompactAttemptRef.current.signature === signature
+    ) {
+      return;
+    }
+    autoCompactAttemptRef.current = { conversationId: activeId, signature };
+    const percent = Math.floor((contextTokens / shownWindowLimit) * 100);
+    useAppStore.getState().setNotice(
+      "Context near 90% - compacting automatically",
+      "info",
+      `${percent}% of the prompt budget used (~${formatTokens(contextTokens)} tokens). Compaction started to protect the next turn.`,
+    );
+    void compactConversation(activeId);
+  }, [activeId, compacting, compactConversation, contextTokens, rows?.length, running, shownWindowLimit]);
 
   return (
     <div

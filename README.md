@@ -24,7 +24,89 @@ The agent remembers what it learns across every chat.
 
 ## About this fork
 
-This is a personal fork of OSS-UI with local-first extras: custom tool icons, richer transcript actions (timestamps, inspect, copy/reset), memory timeline/map experiments, local search/research helpers, a loopback bridge for the LettaRemote mobile portal, and voice-mode integration. Provider keys, local settings, logs, `.letta/`, and `.searxng/` are intentionally not tracked.
+This is Desenrad's local-first fork of [Letta OSS-UI](https://github.com/letta-ai/letta-oss-ui). The goal is to make a desktop agent harness that feels genuinely owned by your machine: local models, durable memory you can see and shape, long-running work that does not stop after the first draft, and a memory visualizer that is interesting to look at instead of a graph of colored dots.
+
+**Repo:** [Desenrad/letta-oss-ui](https://github.com/Desenrad/letta-oss-ui) (fork of `letta-ai/letta-oss-ui`). Provider keys, local settings, logs, `.letta/`, and `.searxng/` are intentionally not tracked.
+
+> This is an experimental preview fork, not an official Letta release. The upstream architecture and build instructions below still apply.
+
+## What this fork adds
+
+### Long-running agents ? a harness, not a prompt
+- **Long-run / research supervisor** in the runtime, not a text preset:
+  - Start with the **Deep Research** or **Long Haul** preset, or `/research <task>` / `/longrun <task>`.
+  - Creates a durable workspace per chat: `.letta/runs/<conversationId>/PLAN.md`, `PROGRESS.md`, `state.json`.
+  - Checks real gates after every turn: plan checkboxes, deliverable file, and for research: distinct search queries, full-page reads, source URLs, report size/structure/citations.
+  - **Auto-continues** with hidden supervisor turns when gates fail; agent self-reported completion is not trusted.
+  - Turns no longer reset at continuation seams: elapsed run time, tokens, and code-change totals stay merged.
+  - Caps (research 14 turns / 90 min; long task 10 turns / 60 min), repeated-action/no-progress stall detection, and a visible **Supervisor bar** with Stop / Resume / Dismiss / Details.
+- **Chunked, cancellable work** stays visible while it runs: live file-change totals (`-removed / +added`), cumulative run time, and a docked latest-turn summary when you scroll up.
+
+### Memory you can actually see
+The **Memory** tab includes three map modes (select **Mode** in the map toolbar):
+- **CPU Die (default ? cyberpunk silicon):** memory files are silicon chiplets on a routed PCB. `persona.md` and `human.md` are the central SOC dies; folders are DIMM-style banks with gold edge fingers; links are 45? copper traces with moving signal packets; reference links are magenta differential pairs. Includes layered substrate/interposer package stack, quarter-resolution bloom + Glow toggle, SMD passives, vias, fiducials, ground pour, `U{n}`/`DIMM{n}` designators, real-time freshness LEDs, verdigris patina/tarnished pins for stale memory, `R{n}` edit history, `THRM` overload warnings, LOD tiers, and a choreographed looping camera tour with a board-space scan sweep. Drag takes manual control; search, bank filter, click/double-click, keyboard, and reduced-motion are supported.
+- **Orbital 3D map:** the original black-hole/orbital layout, with a 3x larger camera flight wall that stops on the movement path without changing view angle, and a GPU fly-through field of nearest-to-camera dust and planet sprites whose density rises with camera speed. On a fresh install the orbital spline lines now start slightly visible (22% opacity) instead of hidden.
+- **Strata:** a time-column view where height is recency, folders are mineral veins, and staleness erodes the crystal. Includes git-time scrubbing.
+- **Memory Timeline:** browse commits and diffs; restore earlier versions.
+
+### Research and memory tools
+- **Bundled Deep Research skill:** shipped with the harness and seeded into the shared Letta skills directory on startup, so every agent gets the same methodology (Completion Gate, primary-source reading, claim tracking, coverage audit, report verification) without a manual install.
+- **Dream/reflection controls:** Gear ? Dreaming shows Dream status, step counters, last Dream time, running spinner, reflection transcript list with **Open transcript**, and **Run Dream now**. Start manually with `/dream [preference]`; add durable memories with `/remember <text>`.
+- Context window controls: changing the context size now **auto-restarts** Strata/llama.cpp with the new size; new chats are created with the configured limit. A watchdog warns and automatically compacts when estimated context usage approaches 90%.
+- `/compact` remains available from the composer or context ring.
+
+### Local models and Strata
+- Strata and llama.cpp engine support in the desktop app, including thinking-level controls, context-size restarts, model fit/cookbook helpers, and local discovery.
+- Default local-provider request timeout raised to 1 hour so long thinking turns are not cut off at 5 minutes.
+- Deep web tooling for research: `web_search` and `read_webpage` (12k chars) are supplied by the app so local models can actually read primary sources instead of inventing tools.
+- Voice-mode integration and a loopback bridge for the LettaRemote mobile portal.
+
+### Chat and transcript polish
+- Per-message **preset pills** after the timestamp; right-click **Inspect message** shows the preset list and raw harness block.
+- Copy/resend checkmark feedback; turn footers show duration, tokens, and file-line changes; running turns show live accumulating change counts.
+- Sub-agent selector/transcripts, clickable Task completion cards, memory notes pane, file viewer, and the original OSS-UI approval/memory workflows.
+- **Sticky latest-turn summary** above the composer while scrolled up, with a jump-to-latest control.
+
+## Fork gallery (add your screenshots/GIFs here)
+
+The slots below are wired to files under `docs/images/fork/`. Adding or replacing those files is all that is needed to update the README gallery.
+
+| Preview | Suggested file |
+| --- | --- |
+| CPU Die cyberpunk memory map | `docs/images/fork/cpu-die-map.png` |
+| Orbital 3D map / fly-through | `docs/images/fork/orbital-map.png` or `.gif` |
+| Long-run supervisor in action | `docs/images/fork/long-run-supervisor.gif` |
+| Research / Dream panel | `docs/images/fork/research-dream.png` |
+| Chat polish / live change totals | `docs/images/fork/chat-polish.gif` |
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/fork/cpu-die-map.png" alt="CPU Die memory map: memory files as chiplets on a cyberpunk PCB with a central SOC package and routed neon traces">
+      <br><sub>CPU Die memory map ? memory files as silicon chiplets</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/fork/orbital-map.png" alt="Orbital 3D memory map with a black hole and planets flying past">
+      <br><sub>Orbital 3D map ? fly-through space particles</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/fork/long-run-supervisor.gif" alt="Long-run supervisor bar showing turn progress, gates, and auto-continuation">
+      <br><sub>Long-run supervisor ? auto-continuation with real gates</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/fork/research-dream.png" alt="Dream panel with status card, reflection transcripts, and run controls">
+      <br><sub>Research and Dream controls ? visible, inspectable, runnable</sub>
+    </td>
+  </tr>
+</table>
+
+**How to add or replace media**
+1. Put your files in `docs/images/fork/` using the filenames in the table above (PNG/WebP for stills, GIF or short MP4/WebM for motion). For the existing upstream light/dark pairs, replace `docs/images/*-dark.png` and `*-light.png` in place.
+2. Recommended stills: **1600?1000 px**, dark theme, PNG or WebP under ~800 KB. Recommended GIFs: **1200?1600 px wide**, 6?10 second seamless loop, under 8?10 MB.
+3. If you use a GIF, either name it `.gif` and update the matching `<img src>` (or add a second slot). To show theme-aware images, use the upstream `<picture>` pattern with `prefers-color-scheme: dark` and `light`.
+4. Commit the media files and README change together so GitHub renders the gallery.
 
 ## What it does
 
@@ -63,7 +145,7 @@ OSS-UI is a desktop app for [stateful agents](https://docs.letta.com/concepts/st
 You need [Bun](https://bun.sh/).
 
 ```bash
-git clone https://github.com/letta-ai/letta-oss-ui.git
+git clone https://github.com/Desenrad/letta-oss-ui.git
 cd letta-oss-ui
 bun install
 bun run dev
