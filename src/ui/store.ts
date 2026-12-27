@@ -1013,6 +1013,15 @@ export const useAppStore = create<AppState>((set, get) => ({
           // Stats are top-level AppState, keyed by conversation + message id.
           messageStats: nextStats,
         }));
+        // Reconcile live stream rows with persisted history right away; live
+        // stream deltas can use synthetic keys, so leaving them until the idle
+        // poll made completed turns flash duplicated reasoning/tool rows.
+        setTimeout(() => {
+          const current = get().chats[event.conversationId];
+          if (current && !current.running && get().activeId === event.conversationId) {
+            void get().syncHistory(event.conversationId);
+          }
+        }, 180);
         // The agent may have rewritten its memory during the turn.
         if (get().view === "memory") void get().loadMemory();
         // A turn that ends in another chat is otherwise invisible: the sidebar only
@@ -1395,7 +1404,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const limit = Math.max(HISTORY_PAGE, chat.rows.length);
       const history = await api.loadHistory(conversationId, limit);
-      const merged = mergeHistory(history.rows as ChatRow[], chat.rows);
+      const historyRows = history.rows as ChatRow[];
+      // While idle, the persisted transcript is authoritative. Merging live rows
+      // here used to keep rows the SDK stream created under synthetic live keys
+      // (reasoning:uuid:reasoning:live, assistant:uuid:assistant:live), so an
+      // entire completed turn could be appended a second time after the final
+      // answer. Replacing with history reconciles those keys cleanly.
+      const merged = historyRows.length > 0 || chat.rows.length === 0 ? historyRows : chat.rows;
       const signature = (rows: ChatRow[]) =>
         rows
           .map((row) => {

@@ -34,7 +34,8 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
   // deciding from the initial empty text left the pane stuck in raw Markdown.
   const [view, setView] = useState<"preview" | "edit">("preview");
   const [lastSaved, setLastSaved] = useState({ conversationId, text });
-  const [flash, setFlash] = useState<{ id: number; added: number; removed: number } | null>(null);
+  const [flash, setFlash] = useState<{ id: number; added: number[]; removed: number[] } | null>(null);
+  const [showCounts, setShowCounts] = useState(false);
   const previousTextRef = useRef(text);
   useEffect(() => {
     const previous = previousTextRef.current;
@@ -42,8 +43,9 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
     previousTextRef.current = text;
     const diff = diffLineHighlights(previous, text);
     if (diff.added.length === 0 && diff.removed.length === 0) return;
-    setFlash({ id: Date.now(), added: diff.added.length, removed: diff.removed.length });
-    const timer = window.setTimeout(() => setFlash(null), 1800);
+    setFlash({ id: Date.now(), added: diff.added, removed: diff.removed });
+    setShowCounts(true);
+    const timer = window.setTimeout(() => setShowCounts(false), 1800);
     return () => window.clearTimeout(timer);
   }, [text]);
   if (lastSaved.conversationId !== conversationId || lastSaved.text !== text) {
@@ -80,10 +82,10 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
           <span className="min-w-0 flex-1 truncate text-[10px] text-muted-light" title="Projects and unfinished tasks in this chat. One section per project; sent with every turn.">
             projects &amp; tasks
           </span>
-          {flash ? (
+          {showCounts && flash ? (
             <span className="flex shrink-0 items-center gap-1 text-[10px] tabular-nums" aria-live="polite">
-              {flash.removed > 0 ? <span className="text-error">-{flash.removed}</span> : null}
-              {flash.added > 0 ? <span className="text-success">+{flash.added}</span> : null}
+              {flash.removed.length > 0 ? <span className="text-error">-{flash.removed.length}</span> : null}
+              {flash.added.length > 0 ? <span className="text-success">+{flash.added.length}</span> : null}
             </span>
           ) : null}
           <div className="flex items-center rounded-md border border-border bg-surface-secondary p-0.5 text-[10px]">
@@ -115,20 +117,13 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
           </button>
         </header>
         {view === "preview" ? (
-          <div
-            key={`notes-preview-${flash?.id ?? 0}`}
-            className={`min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[13px] leading-relaxed text-ink-800 ${
-              flash
-                ? flash.removed > 0 && flash.added === 0
-                  ? "notes-flash notes-flash-remove"
-                  : flash.added > 0 && flash.removed === 0
-                    ? "notes-flash notes-flash-add"
-                    : "notes-flash notes-flash-both"
-                : ""
-            }`}
-          >
+          <div className="notes-preview min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[13px] leading-relaxed text-ink-800">
             {draft.trim() ? (
-              <MDContent text={obsidianToMarkdown(draft)} />
+              <MDContent
+                key={`notes-preview-${flash?.id ?? 0}`}
+                text={obsidianToMarkdown(draft)}
+                diff={flash ? { added: flash.added, removed: flash.removed } : undefined}
+              />
             ) : (
               <p className="text-xs text-muted">
                 No notes yet. Click <strong>Edit</strong> to write notes in Markdown (headings, bullets,

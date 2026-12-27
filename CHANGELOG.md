@@ -586,6 +586,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Notes heading fix + animated change highlights
 - Repairs duplicated `## ##` notes headings; notes previews flash added/removed updates; file pane adds fading line highlights with persistent +/- gutter markers.
 
+### Notes diff blocks + duplicate turn fix
+- Idle syncHistory replaces with authoritative history to stop duplicated turns after final output; notes highlight only changed markdown blocks with fade and persistent +/- markers.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

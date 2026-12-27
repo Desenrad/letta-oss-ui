@@ -186,10 +186,53 @@ function ChartBlock({ raw }: { raw: string }) {
 const RECOMMENDED = /(?:^|\s)(?:\((recommended|[✓✔] recommended)\)|(?:recommended|best choice)[:.]?)/i;
 
 // Raw HTML in agent output is deliberately not rendered: it is shown as text.
-function MDContent({ text }: { text: string }) {
+export type MarkdownLineDiff = { added: readonly number[]; removed: readonly number[] };
+
+type MdNode = {
+  type?: string;
+  position?: { start?: { line?: number }; end?: { line?: number } };
+  data?: { hProperties?: Record<string, unknown> };
+  children?: MdNode[];
+};
+
+/** Annotate changed markdown blocks with data-diff for line-level notes flashes. */
+function remarkMarkdownDiff(diff?: MarkdownLineDiff) {
+  return () => (tree: unknown) => {
+    if (!diff) return;
+    const added = new Set(diff.added.map((line) => line + 1));
+    const removed = new Set(diff.removed.map((line) => line + 1));
+    const visit = (node: MdNode) => {
+      const start = node.position?.start?.line;
+      const end = node.position?.end?.line;
+      if (
+        typeof start === "number" &&
+        typeof end === "number" &&
+        (node.type === "paragraph" || node.type === "heading" || node.type === "code" || node.type === "table")
+      ) {
+        let hitAdded = false;
+        let hitRemoved = false;
+        for (let line = Math.max(1, start); line <= end; line += 1) {
+          if (added.has(line)) hitAdded = true;
+          if (removed.has(line)) hitRemoved = true;
+        }
+        if (hitAdded || hitRemoved) {
+          node.data = node.data ?? {};
+          node.data.hProperties = {
+            ...(node.data.hProperties ?? {}),
+            "data-diff": hitAdded ? "add" : "remove",
+          };
+        }
+      }
+      node.children?.forEach(visit);
+    };
+    visit(tree as MdNode);
+  };
+}
+
+function MDContent({ text, diff }: { text: string; diff?: MarkdownLineDiff }) {
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={[remarkGfm, remarkMarkdownDiff(diff) as never]}
       rehypePlugins={[rehypeHighlight]}
       components={{
         h1: (props) => <h1 className="mt-4 text-xl font-semibold text-ink-900" {...props} />,

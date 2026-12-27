@@ -1119,7 +1119,25 @@ input:focus-visible {
   animation: load-hint-pulse 1.8s ease-in-out infinite;
 }
 
-/* Notes pane: new/rewritten text flashes then fades back to normal. */
+/* Notes pane: changed markdown blocks flash, fade, then leave +/- markers. */
+.notes-preview [data-diff="add"] {
+  animation: notes-add-fade 1.8s ease-out both;
+  border-radius: 0.25rem;
+}
+.notes-preview [data-diff="remove"] {
+  animation: notes-remove-fade 1.8s ease-out both;
+  border-radius: 0.25rem;
+}
+.notes-preview [data-diff="add"]::before {
+  content: "+ ";
+  color: var(--color-success);
+  font-weight: 700;
+}
+.notes-preview [data-diff="remove"]::before {
+  content: "- ";
+  color: var(--color-error);
+  font-weight: 700;
+}
 @keyframes notes-add-fade {
   0% { background-color: color-mix(in srgb, var(--color-success) 22%, transparent); }
   100% { background-color: transparent; }
@@ -1128,11 +1146,7 @@ input:focus-visible {
   0% { background-color: color-mix(in srgb, var(--color-error) 20%, transparent); }
   100% { background-color: transparent; }
 }
-.notes-flash-add { animation: notes-add-fade 1.8s ease-out both; }
-.notes-flash-remove { animation: notes-remove-fade 1.8s ease-out both; }
-.notes-flash-both { animation: notes-remove-fade 1.8s ease-out both; }
 @media (prefers-reduced-motion: reduce) {
-  .notes-flash-add { animation: none; background-color: color-mix(in srgb, var(--color-success) 10%, transparent); }
-  .notes-flash-remove,
-  .notes-flash-both { animation: none; background-color: color-mix(in srgb, var(--color-error) 9%, transparent); }
+  .notes-preview [data-diff="add"] { animation: none; background-color: color-mix(in srgb, var(--color-success) 10%, transparent); }
+  .notes-preview [data-diff="remove"] { animation: none; background-color: color-mix(in srgb, var(--color-error) 9%, transparent); }
 }
