@@ -529,6 +529,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Dream transcripts list + /dream slash command
 - Dream settings shows reflection transcripts with Open transcript and tracks status by timestamps; `/dream` starts a reflection pass like `/compact` starts compaction.
 
+### /dream preference, /remember command, Long Haul preset, 1h local provider timeout
+- /dream accepts a plain preference; /remember saves user-stated memory via an agent memory turn; Long Haul preset drives extended polished sessions; local provider request timeout raised to 1h.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

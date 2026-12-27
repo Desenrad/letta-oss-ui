@@ -929,7 +929,8 @@ export function Composer({
   };
   const SLASH_COMMANDS = [
     { name: "/compact", description: "Summarize earlier messages and shrink the conversation context" },
-    { name: "/dream", description: "Start a Dream reflection pass on this chat's memory" },
+    { name: "/dream", description: "Start a Dream reflection pass, optionally with a preference/instruction" },
+    { name: "/remember", description: "Ask the agent to save something from this chat into memory" },
     { name: "/help", description: "Show available slash commands" },
   ];
   const slashQuery = draft.startsWith("/") && !draft.includes("\n") ? draft.trim().toLowerCase() : "";
@@ -963,9 +964,12 @@ export function Composer({
         return;
       }
       const rest = raw.trim().slice(name.length).trim();
+      // /dream <plain preference> becomes --instruction so the harness accepts
+      // it; explicit --instruction/-- flags pass through unchanged.
+      const reflectArgs = rest && !rest.startsWith("-") ? `-- ${rest}` : rest;
       setDraft("");
       setAttached([]);
-      const result = await window.bridge.runDream(agentId, activeId, rest);
+      const result = await window.bridge.runDream(agentId, activeId, reflectArgs);
       if (result.ok) {
         useAppStore
           .getState()
@@ -976,11 +980,25 @@ export function Composer({
       }
       return;
     }
+    if (name === "/remember") {
+      const memoryText = raw.trim().slice(name.length).trim();
+      if (!memoryText) {
+        setDraft("");
+        useAppStore.getState().setNotice("Usage: /remember <what you want remembered>", "info");
+        return;
+      }
+      setDraft("");
+      setAttached([]);
+      const visible = `Remember this: ${memoryText}`;
+      const outbound = `The user explicitly asked you to remember this permanently for future conversations:\n\n${memoryText}\n\nSave it in the right place in your memory filesystem and commit the change: use core memory only for stable identity, preferences, or behavior rules; put detailed facts, project context, and references into deferred memory directories with proper frontmatter and MEMORY.md indexes. Do not put secrets in memory. Then reply briefly confirming what you saved and where.`;
+      await send(visible, outbound);
+      return;
+    }
     if (name === "/help") {
       setDraft("");
       useAppStore
         .getState()
-        .setNotice("Available commands: /compact (summarize and shrink context), /dream (start a reflection pass), /help", "info");
+        .setNotice("Available commands: /compact (summarize and shrink context), /dream [preference] (start a reflection pass), /remember <text> (save to memory), /help", "info");
       return;
     }
   };
@@ -988,7 +1006,7 @@ export function Composer({
     const trimmedDraft = draft.trim();
     if (trimmedDraft.startsWith("/")) {
       const name = trimmedDraft.split(/\s+/)[0]?.toLowerCase() ?? "";
-      if (name === "/compact" || name === "/dream" || name === "/help") {
+      if (name === "/compact" || name === "/dream" || name === "/remember" || name === "/help") {
         await runSlashCommand(trimmedDraft);
         return;
       }

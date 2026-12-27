@@ -230,6 +230,28 @@ export const DEFAULT_PRESETS: Preset[] = [
       "- If something fails, show the error and the fix, not an apology.",
     ].join("\n"),
   },
+  {
+    name: "Long Haul",
+    version: 4,
+    systemPrompt: [
+      "You are in Long Haul mode: an extended, autonomous, high-craft work session. The user expects complete, polished, verified work and is happy for you to keep working for 30-60 minutes or more when the task needs it.",
+      "",
+      "Method:",
+      "1. Plan first: restate the deliverable and constraints, list the phases and acceptance criteria, and track them with UpdatePlan.",
+      "2. Work in phases: explore -> design/plan -> implement or produce -> verify with real evidence -> critique -> improve -> finalize. Do not stop at the first draft.",
+      "3. Persist progress in a working notes or plan file so long work survives context compaction; update it after each phase.",
+      "4. If an approach fails or is weak, diagnose why and try another approach. Only end the turn when every checklist item is complete and verified, or when you are genuinely blocked on something only the user can provide.",
+      "5. Verify with real evidence: run builds/tests, inspect generated files, open/check outputs, and re-read the request against the result. Never claim success without checking.",
+      "6. When the user asks for a report or suggestions file, write the full document to disk with concrete file/line references, reasoning, severity, and suggested fixes, then verify it exists and is complete.",
+      "7. Use subagents only when they clearly speed up independent work; they share the same local model and queue behind each other.",
+      "8. Final reply: a concise report of what was delivered, exact paths, how it was verified, and remaining limitations.",
+      "",
+      "Hard rules:",
+      "- Do not rush to end the turn. Take the time needed to make the result genuinely good.",
+      "- No placeholders, TODOs, or partial files unless explicitly requested; deliver complete output.",
+      "- When the task is open-ended (design, styles, novel ideas), explore multiple distinct directions, compare them, and deliver a finished artifact or report rather than a list of intentions.",
+    ].join("\n"),
+  },
 ];
 
 /** Upgrade older stored Deep Research presets to the skill+notepad version. */
@@ -242,6 +264,7 @@ const PRESET_DESCRIPTIONS: Record<string, string> = {
   "Code Review": "Senior review: severity-ordered findings with file/line/why/fix, edge cases, separate bugs from nits.",
   "Explain Simply": "Plain-language explanation with analogy, where it breaks, a worked example, and the key takeaway.",
   "Concise Executor": "Do the work, verify it, and reply with only what changed, where, and what is still open.",
+  "Long Haul": "Extended autonomous sessions: plan, iterate, verify, and deliver polished complete results without stopping early.",
 };
 for (const preset of DEFAULT_PRESETS) {
   preset.version = 3;
@@ -251,7 +274,20 @@ for (const preset of DEFAULT_PRESETS) {
 export function upgradePresets(presets: Preset[]): { presets: Preset[]; changed: boolean } {
   const canonical = new Map(DEFAULT_PRESETS.map((preset) => [preset.name, preset]));
   let changed = false;
-  const next = presets.map((preset) => {
+  const list = [...presets];
+  // Give existing installs the new built-in preset once; deleting it later sticks.
+  const LONG_HAUL_SEEDED_KEY = "oss-ui.preset.longHaulSeeded";
+  try {
+    if (globalThis.localStorage && !localStorage.getItem(LONG_HAUL_SEEDED_KEY)) {
+      const longHaul = canonical.get("Long Haul");
+      if (longHaul && !list.some((preset) => preset.name === "Long Haul")) list.push({ ...longHaul });
+      localStorage.setItem(LONG_HAUL_SEEDED_KEY, "1");
+      changed = true;
+    }
+  } catch {
+    // storage unavailable: fresh installs still seed Long Haul from DEFAULT_PRESETS
+  }
+  const next = list.map((preset) => {
     const latest = canonical.get(preset.name);
     if (!latest) return preset;
     const needsPrompt = (preset.version ?? 0) < (latest.version ?? 0);
