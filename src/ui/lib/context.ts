@@ -52,10 +52,13 @@ export function contextFill(rows: readonly ChatRow[], draft = ""): number {
   return total;
 }
 
-/** Context fill ratio at which the app proactively compacts. */
-export const AUTO_COMPACT_THRESHOLD = 0.88;
+/** Proactive auto-compaction starts at 85% to leave room for a running summary. */
+export const AUTO_COMPACT_THRESHOLD = 0.85;
 
-/** True when the estimated context fill is near the compaction threshold. */
+/** Safety watchdog: if fill is still at 90% or more with no compaction running. */
+export const CONTEXT_WATCHDOG_THRESHOLD = 0.9;
+
+/** True when the estimated context fill has reached the auto-compact threshold. */
 export function shouldAutoCompact(
   used: number,
   windowSize: number | null | undefined,
@@ -63,4 +66,12 @@ export function shouldAutoCompact(
 ): boolean {
   if (!windowSize || windowSize <= 0 || !Number.isFinite(used) || used <= 0) return false;
   return used / windowSize >= threshold;
+}
+
+/** True when the 90%+ safety watchdog should force compaction to start. */
+export function isContextWatchdogTripped(
+  used: number,
+  windowSize: number | null | undefined,
+): boolean {
+  return shouldAutoCompact(used, windowSize, CONTEXT_WATCHDOG_THRESHOLD);
 }

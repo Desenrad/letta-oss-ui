@@ -67,7 +67,7 @@ export function MemoryMap({
     [allFiles],
   );
   const [mapMode, setMapMode] = useState<"orbital" | "strata" | "cpu">(() =>
-    readStored<"orbital" | "strata" | "cpu">("oss-ui.map.mode", "cpu", ["orbital", "strata", "cpu"]),
+    readStored<"orbital" | "strata" | "cpu">("oss-ui.map.mode", "orbital", ["orbital", "strata", "cpu"]),
   );
   const [commits, setCommits] = useState<MemoryCommit[]>([]);
   const [showOrphans, setShowOrphans] = useState(() => readStored<boolean>(ORPHANS_KEY, false));

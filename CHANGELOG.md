@@ -12,7 +12,7 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Cookbook measured speed: removed "real" text marker, added gold underline with tooltip.
 - Bash tool rows prefer the plain `description` reason instead of the raw command; Read rows show target path or description; per-statement shell action parsing prevents false Delete labels for multi-statement write-then-cleanup scripts and recognises WriteAllText/WriteAllBytes. Added format.test.ts regressions.
 - Canceled turns propagate `cancelled` through runtime -> desktop store/terminal check and portal done ("Stopped"), showing X instead of check; terminal check error style added.
-- Thinking rows show live token readout under Thought on desktop and mobile (`~N TOK ? thinking?`).
+- Thinking rows show live token readout under Thought on desktop and mobile (`~N TOK - thinking?`).
 - New chats preserve the selected/remembered model when created instead of falling back to the agent default.
 - Desktop active beam sits below icons (z-index 1) but above rail.
 - Notes pane polls the notes file while open so agent setNotes updates appear without reopening.
@@ -254,7 +254,7 @@ Every change commit updates this file (date, what changed, why, how verified).
 
 ### Fullscreen map edge-to-edge, mouse legend icons, Reset confirm/undo, dynamic persona/human centers
 - Desktop fullscreen map removes p-4/borders and fills the window; legend redesigned with clean mouse icons (left/right button highlighted, orbit arcs, pan cross) instead of hands.
-- Reset now requires Confirm reset and stores a backup with Undo reset. layoutMemory excludes MEMORY.md indexes everywhere and dynamically centers on persona ? human core ? system core, adding persona?core and human?hub edges; mobile map adds the same dynamic center orb.
+- Reset now requires Confirm reset and stores a backup with Undo reset. layoutMemory excludes MEMORY.md indexes everywhere and dynamically centers on persona - human core - system core, adding persona-core and human-hub edges; mobile map adds the same dynamic center orb.
 
 ### Black hole bowl as strict background layer
 - Moved bowl shadow/accretion disk behind all map layers (depthTest false, renderOrder -18/-17) desktop + mobile; fixes the large blue/black bowl surface covering the map at low/underneath angles.
@@ -266,7 +266,7 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Bowl geometry local-centered with mesh positioned at map center so ring rotation spins in place; disabled frustum culling; initial camera and double-click reset now fit/center on map bounds and map radius (desktop + mobile).
 
 ### Unload Strata from model picker chip
-- Strata-selected model chip now uses the same green-dot ? hover X unload control as llama.cpp; clicking stops Strata via new `unloadStrata` IPC (`stopStrata`), shows progress/result notice, plays unload chime, and refreshes status.
+- Strata-selected model chip now uses the same green-dot - hover X unload control as llama.cpp; clicking stops Strata via new `unloadStrata` IPC (`stopStrata`), shows progress/result notice, plays unload chime, and refreshes status.
 
 ### Strata unload verification, dotless model chip, agent icon states, menu/search copy cleanup
 - Strata unload waits up to 60s for :8091 to stop and verifies probe before reporting success; X disables while stopping, error if still serving; model chip has no status dot (only unload X when loaded). AgentStatusIcon: light blue when model loaded, grey/dim unloaded, cyan glow only while agent running.
@@ -338,7 +338,7 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Compaction rows get robot icon on spline; context ring uses exact contextTokensAfter; turn-end check shows Total Turn tok; footer tok/s removed.
 
 ### Dream settings tab, terminal total alignment, Cookbook polish
-- Settings ? Dream: trigger Off / On compaction / Every N steps; merge auto vs agent explicit review; review instructions; saved through reflection settings protocol.
+- Settings > Dream: trigger Off / On compaction / Every N steps; merge auto vs agent explicit review; review instructions; saved through reflection settings protocol.
 - Total Turn label muted and aligned to checkmark height; compaction ring uses exact stats.contextTokensAfter; Cookbook notes reorder/scroll, sort icon, Browse All, Strata-Compatible, README comment/image links.
 
 ### Chat gear settings, right-click mic voice settings, mobile terminal icon-only, Cookbook fit markers/download icons/notes images, voice thinking prompt cleanup
@@ -467,7 +467,7 @@ Every change commit updates this file (date, what changed, why, how verified).
 - llama-cpp provider shows LOCAL and groups with local providers; optional forms explain Connect works with defaults; folder/permission wording matches harness confinement.
 
 ### Tour permissions step, interactive Providers step, last-step Start chatting, folder tip clamp, mojibake fix
-- Added permission modes safety step; Providers clickable during tour with now-or-later note; Start chatting moved to final step; folder tip measured/clamped on-screen; fixed literal ? in note.
+- Added permission modes safety step; Providers clickable during tour with now-or-later note; Start chatting moved to final step; folder tip measured/clamped on-screen; fixed literal - in note.
 
 ### Strata auto-load notifications/sound + missing Qwen4 preflight guidance
 - Switching to Strata from Cookbook/engine toggle now shows progress toast, completion/error toast, and load/error chime; missing Strata or Qwen4 files explain how to install/prepare.
@@ -494,7 +494,7 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Tour offers Migrate memory dialog (name/source/paste/file) creating a new agent with chunked reference memory + prepared organization prompt; subagent reply cards moved to top and hide deleted subagents.
 
 ### Tour dialog stacking, cookbook question marks, memory migration organization rules
-- NewAgentDialog above tour; removed ? separators/labels in cookbook plan/table; migration prompt + seeded skill enforce deferred memory and Letta initializing-memory workflow.
+- NewAgentDialog above tour; removed - separators/labels in cookbook plan/table; migration prompt + seeded skill enforce deferred memory and Letta initializing-memory workflow.
 
 ### Strata startup load notification + suppress Click here to load while loading
 - Detect Strata loading process at launch, show progress/done/error toast + load chime, and hide/disable load hint while background model load is active.
@@ -564,6 +564,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 
 ### Share prep: visible default map splines, context 90% auto-compact watchdog, fork README
 - Fresh orbital maps start with visible spline lines; context watchdog auto-compacts if estimated fill nears 90% with no compaction running; README introduces fork features and media slots.
+
+### Memory scroll fix, context 85/90 thresholds, README cleanup, upstream sync
+- Fixed Memory file viewer scrolling (missing min-h-0 on file column). Auto-compaction now starts at 85% with a 90%+ watchdog retry. README rewritten shorter/user-facing with previews on top and technical notes under Development. Merged upstream commits 6c64563 and 7dbec61.
 
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).

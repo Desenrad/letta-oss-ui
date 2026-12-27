@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatRow } from "../../src/electron/types";
-import { AUTO_COMPACT_THRESHOLD, contextFill, countTokens, shouldAutoCompact } from "../../src/ui/lib/context";
+import { AUTO_COMPACT_THRESHOLD, CONTEXT_WATCHDOG_THRESHOLD, contextFill, countTokens, isContextWatchdogTripped, shouldAutoCompact } from "../../src/ui/lib/context";
 
 function user(key: string, text: string): ChatRow {
   return { kind: "user", key, text };
@@ -72,11 +72,14 @@ describe("contextFill", () => {
 
 describe("auto compact watchdog", () => {
   it("triggers near the 90% band but not at safe fills", () => {
-    expect(AUTO_COMPACT_THRESHOLD).toBeGreaterThanOrEqual(0.85);
-    expect(AUTO_COMPACT_THRESHOLD).toBeLessThanOrEqual(0.9);
+    expect(AUTO_COMPACT_THRESHOLD).toBe(0.85);
+    expect(CONTEXT_WATCHDOG_THRESHOLD).toBe(0.9);
     expect(shouldAutoCompact(50_000, 230_000)).toBe(false);
     expect(shouldAutoCompact(190_000, 230_000)).toBe(false);
+    expect(shouldAutoCompact(195_500, 230_000)).toBe(true);
     expect(shouldAutoCompact(203_000, 230_000)).toBe(true);
+    expect(isContextWatchdogTripped(200_000, 230_000)).toBe(false);
+    expect(isContextWatchdogTripped(207_000, 230_000)).toBe(true);
     expect(shouldAutoCompact(999_999, 0)).toBe(false);
     expect(shouldAutoCompact(0, 230_000)).toBe(false);
   });

@@ -9,7 +9,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { droppedFilePath } from "../lib/droppedFile";
-import { contextFill, shouldAutoCompact } from "../lib/context";
+import { contextFill, isContextWatchdogTripped, shouldAutoCompact } from "../lib/context";
 import { VoiceMic } from "./VoiceMic";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { folderName, shortPath } from "../lib/format";
@@ -453,7 +453,7 @@ function ContextRing({
         title={
           compacting
             ? `Compacting context - summarizing earlier messages (${percent}% used). Click for status.`
-            : `~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Auto-compacts near 90%. Click to change the context window.`
+            : `~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Auto-compacts at 85%; watchdog at 90%+. Click to change the context window.`
         }
       >
         {compacting ? (
@@ -1112,9 +1112,14 @@ export function Composer({
   // the draft (see contextFill). The model's own count comes back in usage,
   // which the stream does not expose here, so the ring is an estimate.
   const contextTokens = useMemo(() => contextFill(rows ?? [], draft), [rows, draft]);
-  const autoCompactAttemptRef = useRef<{ conversationId: string; signature: string } | null>(null);
-  // Context watchdog: if the estimate approaches 90% and no compaction is
-  // running, start one automatically (or as soon as an active turn finishes).
+  const autoCompactAttemptRef = useRef<{
+    conversationId: string;
+    signature: string;
+    at: number;
+  } | null>(null);
+  // Proactive compaction starts at 85%. The 90%+ safety watchdog retries if
+  // context is still at or above 90% with no compaction running. Both wait for
+  // an active turn to finish; the next effect run catches it.
   useEffect(() => {
     if (!activeId || !shownWindowLimit) return;
     if (!shouldAutoCompact(contextTokens, shownWindowLimit)) {
@@ -1124,19 +1129,20 @@ export function Composer({
       return;
     }
     if (running || compacting) return;
+    const watchdog = isContextWatchdogTripped(contextTokens, shownWindowLimit);
     const signature = `${rows?.length ?? 0}:${Math.round(contextTokens / 500)}`;
-    if (
-      autoCompactAttemptRef.current?.conversationId === activeId &&
-      autoCompactAttemptRef.current.signature === signature
-    ) {
-      return;
+    const prior = autoCompactAttemptRef.current;
+    if (prior?.conversationId === activeId && prior.signature === signature) {
+      if (!watchdog || Date.now() - prior.at < 15_000) return;
     }
-    autoCompactAttemptRef.current = { conversationId: activeId, signature };
+    autoCompactAttemptRef.current = { conversationId: activeId, signature, at: Date.now() };
     const percent = Math.floor((contextTokens / shownWindowLimit) * 100);
     useAppStore.getState().setNotice(
-      "Context near 90% - compacting automatically",
+      watchdog
+        ? "Context is 90%+ without compaction - starting compaction now"
+        : "Context reached 85% - compacting automatically",
       "info",
-      `${percent}% of the prompt budget used (~${formatTokens(contextTokens)} tokens). Compaction started to protect the next turn.`,
+      `${percent}% of the prompt budget used (~${formatTokens(contextTokens)} tokens).`,
     );
     void compactConversation(activeId);
   }, [activeId, compacting, compactConversation, contextTokens, rows?.length, running, shownWindowLimit]);

@@ -1252,6 +1252,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     const chosenSubagent = get().subagents.find((agent) => agent.id === agentId);
     const modelOverrides = { ...get().modelOverrides };
     delete modelOverrides[NEW_CHAT];
+    // Switching agents resets the new-chat model to the new agent's default.
+    try {
+      globalThis.localStorage?.removeItem(MODEL_KEY);
+    } catch {
+      // Storage is best effort.
+    }
     set({
       modelOverrides,
       agentId,
