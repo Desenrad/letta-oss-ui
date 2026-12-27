@@ -74,6 +74,20 @@ describe("notes", () => {
     expect(notes.getNotes("local-conv-9")).toBe("");
   });
 
+  it("repairs duplicated ## headings on read and when a section is passed as ## name", async () => {
+    const dir = backendConversation("local-conv-heading");
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(join(dir, "notes.md"), "## ## Demo scratchpad\nold body\n", "utf8");
+    expect(notes.getNotes("local-conv-heading")).toBe("## Demo scratchpad\nold body\n");
+    const result = await notes.notesTool("local-conv-heading").execute("call-heading", {
+      operation: "replace_section",
+      section: "## Demo scratchpad",
+      text: "new body",
+    });
+    expect(((result as { content: Array<{ text: string }> }).content[0]?.text ?? "")).toContain("## Demo scratchpad\nnew body");
+    expect(notes.getNotes("local-conv-heading")).not.toContain("## ##");
+  });
+
   it("remembers which chats keep their panel open", () => {
     expect(notes.setNotesPinned("conv-1", true)).toEqual({ open: { "conv-1": true } });
     expect(notes.setNotesPinned("conv-2", true)).toEqual({ open: { "conv-1": true, "conv-2": true } });

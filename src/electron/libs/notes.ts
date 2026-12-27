@@ -44,9 +44,14 @@ export function notesPath(conversationId: string): string {
   return join(fallbackDir(), `${conversationId.replace(/[^A-Za-z0-9._-]/g, "_")}.md`);
 }
 
+/** Repair `## ## Heading` duplicates some older setNotes calls wrote. */
+export function normalizeNoteMarkdown(text: string): string {
+  return text.replace(/^(##)[ \t]+#+[ \t]+/gm, "$1 ");
+}
+
 export function getNotes(conversationId: string): string {
   try {
-    return readFileSync(notesPath(conversationId), "utf8");
+    return normalizeNoteMarkdown(readFileSync(notesPath(conversationId), "utf8"));
   } catch {
     return "";
   }
@@ -71,7 +76,8 @@ function backupNotes(conversationId: string, current: string): void {
   }
 }
 
-export function setNotes(conversationId: string, text: string): { ok: boolean; error?: string } {
+export function setNotes(conversationId: string, rawText: string): { ok: boolean; error?: string } {
+  const text = normalizeNoteMarkdown(rawText);
   try {
     const path = notesPath(conversationId);
     mkdirSync(join(path, ".."), { recursive: true });
@@ -100,7 +106,7 @@ function splitNoteSections(text: string): { preamble: string; sections: NoteSect
     const match = /^##\s+(.+?)\s*$/.exec(line);
     if (match) {
       if (current) sections.push(current);
-      current = { title: match[1], body: "" };
+      current = { title: match[1].replace(/^#+\s*/, "").trim(), body: "" };
     } else if (current) {
       current.body += (current.body ? "\n" : "") + line;
     } else {
@@ -164,7 +170,9 @@ export function updateNotes(
     return { ok: false, error: `Refusing to overwrite notes without an operation. Existing sections: ${headings.join(", ") || "(none)"}. Use operation replace_section / append_section / append, or replace_all with confirm_replace_all=true.`, headings };
   }
   const text = String(args.text ?? "").trim();
-  const sectionName = String(args.section ?? "").trim();
+  const sectionName = String(args.section ?? "")
+    .trim()
+    .replace(/^#+\s*/, "");
   if (operation !== "replace_all" && operation !== "append" && !sectionName) {
     return { ok: false, error: "section is required for replace_section / append_section", headings };
   }

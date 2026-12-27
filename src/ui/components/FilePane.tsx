@@ -8,11 +8,12 @@
  * Developer mode offers in-file Find (Ctrl+F) with highlighted matches and
  * next/previous navigation. Its h-12 header aligns with the chat header.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import hljs from "highlight.js/lib/common";
 import { useAppStore } from "../store";
 import { CloseIcon } from "./icons";
 import { SplitHandle } from "./SplitHandle";
+import { diffLineHighlights, type LineDiffHighlights } from "../lib/textDiff";
 
 const CODE_LANGUAGES: Record<string, string> = {
   ts: "typescript",
@@ -64,22 +65,6 @@ function splitHighlightedLines(html: string): string[] {
   return lines;
 }
 
-/** The block of lines that differ between two versions, as 0-based indices. */
-function changedLines(before: string, after: string): number[] {
-  const a = before.split("\n");
-  const b = after.split("\n");
-  let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start += 1;
-  let endA = a.length - 1;
-  let endB = b.length - 1;
-  while (endA >= start && endB >= start && a[endA] === b[endB]) {
-    endA -= 1;
-    endB -= 1;
-  }
-  if (endB < start) return [];
-  return Array.from({ length: endB - start + 1 }, (_, index) => start + index);
-}
-
 /**
  * The right-hand pane. It takes width from the chat rather than covering it.
  * Saves two seconds after typing stops, follows the file on disk so agent edits
@@ -98,7 +83,10 @@ export function FilePane() {
 
   const [edited, setEdited] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
-  const [marked, setMarked] = useState<number[]>([]);
+  const [changeMarks, setChangeMarks] = useState<LineDiffHighlights | null>(null);
+  const [ghostsVisible, setGhostsVisible] = useState(false);
+  const [flashId, setFlashId] = useState(0);
+  const ghostTimerRef = useRef<number | null>(null);
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -144,7 +132,15 @@ export function FilePane() {
         if (!current || current.text === read.text) return;
         // Never clobber typing that has not been saved yet.
         if (edited !== null && edited !== current.text) return;
-        setMarked(changedLines(current.text, read.text));
+        const diff = diffLineHighlights(current.text, read.text);
+        setChangeMarks(diff);
+        setGhostsVisible(diff.ghosts.length > 0);
+        setFlashId(Date.now());
+        if (ghostTimerRef.current !== null) window.clearTimeout(ghostTimerRef.current);
+        ghostTimerRef.current = window.setTimeout(() => {
+          setGhostsVisible(false);
+          ghostTimerRef.current = null;
+        }, 1150);
         setPaneText(read.text);
         setEdited(null);
         setStatus("updated from disk");
@@ -152,6 +148,12 @@ export function FilePane() {
     }, 1_500);
     return () => clearInterval(timer);
   }, [path, edited, setPaneText]);
+
+  useEffect(() => {
+    return () => {
+      if (ghostTimerRef.current !== null) window.clearTimeout(ghostTimerRef.current);
+    };
+  }, []);
 
   // Esc closes the pane, so there is always a way out with the keyboard.
   useEffect(() => {
@@ -292,14 +294,22 @@ export function FilePane() {
           <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink-800" title={pane.path}>
             {name}
           </span>
-          {marked.length > 0 ? (
+          {changeMarks && (changeMarks.added.length > 0 || changeMarks.removed.length > 0) ? (
             <button
               type="button"
-              className="shrink-0 text-[10px] text-success hover:underline"
-              title="Clear the highlight"
-              onClick={() => setMarked([])}
+              className="flex shrink-0 items-center gap-1 text-[10px] hover:underline"
+              title="Clear change markers"
+              onClick={() => {
+                setChangeMarks(null);
+                setGhostsVisible(false);
+              }}
             >
-              {marked.length} changed line{marked.length === 1 ? "" : "s"}
+              {changeMarks.removed.length > 0 ? (
+                <span className="tabular-nums text-error">-{changeMarks.removed.length}</span>
+              ) : null}
+              {changeMarks.added.length > 0 ? (
+                <span className="tabular-nums text-success">+{changeMarks.added.length}</span>
+              ) : null}
             </button>
           ) : null}
           {status ? <span className="shrink-0 text-[10px] text-muted">{status}</span> : null}
@@ -389,7 +399,8 @@ export function FilePane() {
               setEdited(event.target.value);
               setSelection(null);
               setStatus("editing…");
-              setMarked([]);
+              setChangeMarks(null);
+              setGhostsVisible(false);
             }}
             onContextMenu={(event) => {
               const target = event.currentTarget;
@@ -415,53 +426,76 @@ export function FilePane() {
             onMouseUp={referenceSelection}
             className="absolute inset-0 cursor-text overflow-y-auto overflow-x-hidden py-3 pr-3 font-mono text-[12px] leading-5 text-ink-900"
           >
-            {lines.map((line, index) => (
-              <div
-                key={index}
-                data-line={index + 1}
-                className={`file-pane-line relative whitespace-pre-wrap break-words ${
-                  marked.includes(index) ? "bg-success/20" : ""
-                } ${pane.line === index + 1 ? "bg-accent/20 ring-1 ring-accent/50" : ""}`}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  addReference({
-                    path: pane.path || name,
-                    text: line,
-                    fromLine: index + 1,
-                    toLine: index + 1,
-                  });
-                }}
-              >
-                {(() => {
-                  const hits = matchesByLine.get(index);
-                  if (!hits || hits.length === 0) {
-                    if (highlightedLines?.[index]) {
-                      return <span className="file-code" dangerouslySetInnerHTML={{ __html: highlightedLines[index]! }} />;
-                    }
-                    return line || " ";
-                  }
-                  const parts: ReactNode[] = [];
-                  let cursor = 0;
-                  for (const hit of hits) {
-                    if (hit.start > cursor) parts.push(line.slice(cursor, hit.start));
-                    parts.push(
-                      <mark
-                        key={hit.index}
-                        data-file-match={hit.index}
-                        className={`rounded-sm ${
-                          hit.index === activeMatch ? "bg-accent/50 text-ink-900" : "bg-accent/20 text-ink-900"
-                        }`}
-                      >
-                        {line.slice(hit.start, hit.end)}
-                      </mark>,
-                    );
-                    cursor = hit.end;
-                  }
-                  if (cursor < line.length) parts.push(line.slice(cursor));
-                  return parts;
-                })()}
-              </div>
-            ))}
+            {lines.map((line, index) => {
+              const added = changeMarks?.added.includes(index) ?? false;
+              const removedMarker = changeMarks?.removed.includes(index) ?? false;
+              const diffAttr = added ? "add" : removedMarker ? "remove" : undefined;
+              const ghostsHere = ghostsVisible
+                ? (changeMarks?.ghosts ?? []).filter((ghost) => ghost.at === index)
+                : [];
+              const lineClass = `file-pane-line relative whitespace-pre-wrap break-words ${
+                added ? "diff-added" : removedMarker ? "diff-removed" : ""
+              } ${diffAttr ? "diff-flash" : ""} ${
+                pane.line === index + 1 ? "bg-accent/20 ring-1 ring-accent/50" : ""
+              }`;
+              return (
+                <Fragment key={`${index}:${flashId}`}>
+                  {ghostsHere.map((ghost, ghostIndex) => (
+                    <div
+                      key={`ghost-${ghostIndex}`}
+                      data-line=""
+                      data-diff="remove"
+                      className="file-pane-line file-pane-ghost relative whitespace-pre-wrap break-words"
+                    >
+                      {ghost.text || " "}
+                    </div>
+                  ))}
+                  <div
+                    data-line={index + 1}
+                    data-diff={diffAttr}
+                    className={lineClass}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      addReference({
+                        path: pane.path || name,
+                        text: line,
+                        fromLine: index + 1,
+                        toLine: index + 1,
+                      });
+                    }}
+                  >
+                    {(() => {
+                      const hits = matchesByLine.get(index);
+                      if (!hits || hits.length === 0) {
+                        if (highlightedLines?.[index]) {
+                          return <span className="file-code" dangerouslySetInnerHTML={{ __html: highlightedLines[index]! }} />;
+                        }
+                        return line || " ";
+                      }
+                      const parts: ReactNode[] = [];
+                      let cursor = 0;
+                      for (const hit of hits) {
+                        if (hit.start > cursor) parts.push(line.slice(cursor, hit.start));
+                        parts.push(
+                          <mark
+                            key={hit.index}
+                            data-file-match={hit.index}
+                            className={`rounded-sm ${
+                              hit.index === activeMatch ? "bg-accent/50 text-ink-900" : "bg-accent/20 text-ink-900"
+                            }`}
+                          >
+                            {line.slice(hit.start, hit.end)}
+                          </mark>,
+                        );
+                        cursor = hit.end;
+                      }
+                      if (cursor < line.length) parts.push(line.slice(cursor));
+                      return parts;
+                    })()}
+                  </div>
+                </Fragment>
+              );
+            })}
           </div>
         )}
       </div>

@@ -583,6 +583,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Turn-end reasoning duplication + copy message ID
 - History reasoning row keys now match live rows, eliminating duplicate thinking after final answer at turn end; copy chat/message ID uses bridge clipboard with fallback.
 
+### Notes heading fix + animated change highlights
+- Repairs duplicated `## ##` notes headings; notes previews flash added/removed updates; file pane adds fading line highlights with persistent +/- gutter markers.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
