@@ -580,6 +580,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Notes live updates, setNotes change counts, Letta toolset default
 - Immediate notes.updated event on agent writes; setNotes reports +added/-removed lines in tool rows/totals; unset agent toolset preferences migrate to Letta instead of auto-Codex.
 
+### Turn-end reasoning duplication + copy message ID
+- History reasoning row keys now match live rows, eliminating duplicate thinking after final answer at turn end; copy chat/message ID uses bridge clipboard with fallback.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

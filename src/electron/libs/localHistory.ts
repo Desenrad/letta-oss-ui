@@ -73,6 +73,7 @@ function convertMessage(row: RawRow, message: RawRow, out: RawRow[], toolStamps:
     const parts = Array.isArray(content) ? content : [{ type: "text", text: textParts(content) }];
     let textBuffer = "";
     let textIndex = 0;
+    let thinkingIndex = 0;
     const flushText = () => {
       if (!textBuffer.trim()) {
         textBuffer = "";
@@ -95,12 +96,17 @@ function convertMessage(row: RawRow, message: RawRow, out: RawRow[], toolStamps:
       if (part.type === "thinking" && typeof part.thinking === "string" && part.thinking.trim()) {
         flushText();
         out.push({
-          id: `${id}:thinking:${index}`,
+          // Keep the message id for the first thinking block so restored history
+          // reconciles with the live SDK reasoning row (which is keyed by that
+          // same message uuid). Without this, syncHistory leaves a duplicate
+          // live reasoning row after the final answer at turn end.
+          id: thinkingIndex === 0 ? id : `${id}:thinking:${index}`,
           message_type: "reasoning_message",
           reasoning: part.thinking,
           content: [{ type: "text", text: part.thinking }],
           date,
         });
+        thinkingIndex += 1;
       } else if (part.type === "text" && typeof part.text === "string") {
         textBuffer += part.text;
       } else if (part.type === "toolCall" && typeof part.id === "string") {

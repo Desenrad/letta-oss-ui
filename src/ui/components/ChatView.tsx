@@ -1435,9 +1435,27 @@ export function ChatView() {
                   row.kind === "compaction"
                     ? row.key
                     : row.messageId ?? (row.kind === "tool_call" ? row.toolCallId : row.key);
-                void navigator.clipboard.writeText(
-                  `chat: ${activeId ?? ""}\nmessage: ${messageId}`,
-                );
+                void (async () => {
+                  const text = `chat: ${activeId ?? ""}\nmessage: ${messageId}`;
+                  let ok = false;
+                  try {
+                    ok = await window.bridge.copyText(text);
+                  } catch {
+                    ok = false;
+                  }
+                  if (!ok) {
+                    try {
+                      await navigator.clipboard.writeText(text);
+                      ok = true;
+                    } catch {
+                      ok = false;
+                    }
+                  }
+                  setNotice(
+                    ok ? "Copied chat ID + message ID" : "Could not copy chat ID + message ID",
+                    ok ? "done" : "error",
+                  );
+                })();
                 setInspectMenu(null);
               }}
             >
