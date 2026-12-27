@@ -547,6 +547,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Merge supervisor run timings and accumulate file-change counts live
 - Auto-continued supervisor turns stay in one turn group with continuous elapsed time and one cumulative footer; running status adds -removed/+added line counts as edits stream; no-progress detector no longer fooled by harness PROGRESS log.
 
+### Bake deep-research skill into the harness
+- App startup seeds canonical deep-research skill + script into ~/.letta/skills with a revision marker, preserving user edits and backing up unknown copies; packaged builds include bundled-skills.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

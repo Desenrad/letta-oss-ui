@@ -4,6 +4,7 @@
     "files": [
         "dist-electron",
         "dist-react",
+        "src/electron/bundled-skills",
         "templateIcon.png"
     ],
     "asarUnpack": [

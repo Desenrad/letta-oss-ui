@@ -37,6 +37,7 @@ import {
 import { connectLlamaCppProvider, connectProvider } from "./libs/providers.js";
 import { ensureStrata, isStrataStarting, probeStrataModels, stopStrata, STRATA_BASE_URL } from "./libs/strata.js";
 import { getSettings, updateSettings } from "./libs/settings.js";
+import { ensureBundledSkills } from "./libs/bundledSkills.js";
 import { disconnect, initRuntime, sendMessage, stopTurn, warmupAgent } from "./libs/runtime.js";
 import { visibleUserText } from "./libs/transcript.js";
 import { registerLocalSendHandler, startPortalBridge, type PortalBridge } from "./libs/portal-bridge.js";
@@ -828,6 +829,13 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     loadDevEnv();
     inheritShellPath();
+    // Make harness skills (deep research and future bundled skills) available
+    // to every agent, not just machines with a manual ~/.letta/skills copy.
+    try {
+      ensureBundledSkills();
+    } catch {
+      // never block app startup on skill seeding
+    }
     protocol.handle("letta-media", handleMediaRequest);
     Menu.setApplicationMenu(buildMenu());
     registerIpc();
