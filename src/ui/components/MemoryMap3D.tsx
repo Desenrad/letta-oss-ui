@@ -805,8 +805,8 @@ export function MemoryMap3D({
       // its nearest periodic image and only inside a far radius, so flying fast
       // gives a dense space-simulator rush of planets and dust passing by while
       // keeping the draw cost flat.
-      const FLIGHT_DUST = 3600;
-      const FLIGHT_PLANETS = 140;
+      const FLIGHT_DUST = 5200;
+      const FLIGHT_PLANETS = 180;
       const FLIGHT_TOTAL = FLIGHT_DUST + FLIGHT_PLANETS;
       const FLIGHT_BOX = 900;
       const FLIGHT_FAR = 400;
@@ -819,6 +819,8 @@ export function MemoryMap3D({
       const flightSizes = new Float32Array(FLIGHT_TOTAL);
       const flightKinds = new Float32Array(FLIGHT_TOTAL);
       const flightColors = new Float32Array(FLIGHT_TOTAL * 3);
+      const flightSeeds = new Float32Array(FLIGHT_TOTAL);
+      const flightPhases = new Float32Array(FLIGHT_TOTAL);
       const dustPalette = [
         [0.82, 0.92, 1.0],
         [0.62, 0.86, 1.0],
@@ -839,16 +841,18 @@ export function MemoryMap3D({
         flightPositions[i * 3] = (flightRand() - 0.5) * FLIGHT_BOX;
         flightPositions[i * 3 + 1] = (flightRand() - 0.5) * FLIGHT_BOX * 0.72;
         flightPositions[i * 3 + 2] = (flightRand() - 0.5) * FLIGHT_BOX;
+        flightSeeds[i] = flightRand();
+        flightPhases[i] = flightRand() * Math.PI * 2;
         if (i < FLIGHT_PLANETS) {
           flightKinds[i] = flightRand() < 0.22 ? 2 : 1;
-          flightSizes[i] = 0.55 + flightRand() * 2.6;
+          flightSizes[i] = 0.14 + flightRand() * 0.48;
           const palette = planetPalette[Math.floor(flightRand() * planetPalette.length)]!;
           flightColors[i * 3] = palette[0]!;
           flightColors[i * 3 + 1] = palette[1]!;
           flightColors[i * 3 + 2] = palette[2]!;
         } else {
           flightKinds[i] = 0;
-          flightSizes[i] = 0.018 + flightRand() * 0.09;
+          flightSizes[i] = 0.008 + flightRand() * 0.035;
           const palette = dustPalette[Math.floor(flightRand() * dustPalette.length)]!;
           flightColors[i * 3] = palette[0]!;
           flightColors[i * 3 + 1] = palette[1]!;
@@ -860,6 +864,8 @@ export function MemoryMap3D({
       flightGeometry.setAttribute("aSize", new THREE.BufferAttribute(flightSizes, 1));
       flightGeometry.setAttribute("aKind", new THREE.BufferAttribute(flightKinds, 1));
       flightGeometry.setAttribute("aColor", new THREE.BufferAttribute(flightColors, 3));
+      flightGeometry.setAttribute("aSeed", new THREE.BufferAttribute(flightSeeds, 1));
+      flightGeometry.setAttribute("aPhase", new THREE.BufferAttribute(flightPhases, 1));
       const flightMaterial = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -868,6 +874,7 @@ export function MemoryMap3D({
         uniforms: {
           uTime: { value: 0 },
           uOpacity: { value: 1 },
+          uSpeed: { value: 0 },
           uBox: { value: FLIGHT_BOX },
           uFar: { value: FLIGHT_FAR },
           uProjectionScale: { value: 600 },
@@ -876,7 +883,10 @@ export function MemoryMap3D({
           attribute float aSize;
           attribute float aKind;
           attribute vec3 aColor;
+          attribute float aSeed;
+          attribute float aPhase;
           uniform float uTime;
+          uniform float uSpeed;
           uniform float uBox;
           uniform float uFar;
           uniform float uProjectionScale;
@@ -884,18 +894,35 @@ export function MemoryMap3D({
           varying float vKind;
           varying float vFade;
           void main() {
-            vec3 rel = mod(position - cameraPosition + vec3(uBox * 0.5), vec3(uBox)) - vec3(uBox * 0.5);
+            // Random local drift so the field floats even while the camera is still.
+            float driftAmp = aKind < 0.5 ? 2.2 : 1.35;
+            vec3 drift = vec3(
+              sin(uTime * 0.55 + aPhase),
+              sin(uTime * 0.78 + aPhase * 1.7),
+              cos(uTime * 0.48 + aPhase * 0.6)
+            ) * driftAmp;
+            float drift2 = 0.55;
+            drift += vec3(
+              sin(uTime * 1.3 + aPhase * 2.3),
+              cos(uTime * 1.1 + aPhase * 0.9),
+              sin(uTime * 1.5 + aPhase * 3.1)
+            ) * drift2;
+            vec3 rel = mod(position + drift - cameraPosition + vec3(uBox * 0.5), vec3(uBox)) - vec3(uBox * 0.5);
             vec3 world = cameraPosition + rel;
             vec4 mv = viewMatrix * vec4(world, 1.0);
             float dist = length(rel);
-            float visible = smoothstep(uFar, uFar * 0.62, dist) * smoothstep(2.0, 4.5, dist);
+            // Few particles while still; more of the pool fades in as camera speed rises.
+            float density = mix(0.06, 1.0, clamp(uSpeed, 0.0, 1.0));
+            float densityFade = smoothstep(0.0, 0.14, density - aSeed);
+            float nearFade = aKind < 0.5 ? smoothstep(2.0, 6.0, dist) : smoothstep(7.0, 26.0, dist);
+            float visible = smoothstep(uFar, uFar * 0.62, dist) * nearFade * densityFade;
             if (mv.z > -0.35 || visible <= 0.001) {
               gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
               gl_PointSize = 0.0;
               return;
             }
             float px = (aSize * 2.0 * uProjectionScale) / max(0.5, -mv.z);
-            gl_PointSize = clamp(px, aKind < 0.5 ? 1.0 : 2.2, 96.0);
+            gl_PointSize = clamp(px, aKind < 0.5 ? 1.0 : 2.0, aKind < 0.5 ? 4.0 : 26.0);
             vColor = aColor;
             vKind = aKind;
             vFade = visible;
@@ -1153,6 +1180,7 @@ export function MemoryMap3D({
       const cameraForward = new THREE.Vector3();
       const frameStartPos = new THREE.Vector3();
       const frameDelta = new THREE.Vector3();
+      let cameraSpeedSmoothed = 0;
       const lockPivot = () => {
         camera.getWorldDirection(cameraForward);
         controls.target.copy(camera.position).addScaledVector(cameraForward, PIVOT_DISTANCE);
@@ -1287,6 +1315,12 @@ export function MemoryMap3D({
           camera.position.copy(frameStartPos).addScaledVector(frameDelta, t);
           lockPivot();
         }
+        const frameSpeed = dt > 0 ? camera.position.distanceTo(frameStartPos) / dt : 0;
+        cameraSpeedSmoothed += (frameSpeed - cameraSpeedSmoothed) * (1 - Math.exp(-4.5 * dt));
+        flightMaterial.uniforms.uSpeed.value = Math.min(
+          1,
+          Math.max(0, (cameraSpeedSmoothed - 2.5) / 40),
+        );
         if (activeDrag) {
           const { entries, basePositions, baseBucket, delta, bucket } = activeDrag;
           const k = 1 - Math.exp(-13 * dt);
