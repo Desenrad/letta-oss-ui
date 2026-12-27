@@ -72,7 +72,7 @@ export function startAppServer(options: AppServerOptions): Promise<AppServerHand
           // Letta Code's local-provider default request timeout is 5 minutes.
           // Long autonomous turns can legitimately think or stream longer.
           LETTA_CODE_LOCAL_PROVIDER_TIMEOUT_MS:
-            process.env.LETTA_CODE_LOCAL_PROVIDER_TIMEOUT_MS || "1h",
+            process.env.LETTA_CODE_LOCAL_PROVIDER_TIMEOUT_MS || "60m",
           ...options.env,
           ELECTRON_RUN_AS_NODE: "1",
         },
