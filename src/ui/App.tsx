@@ -19,6 +19,7 @@ import { NewAgentDialog } from "./components/NewAgentDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { NoticeStack } from "./components/NoticeStack";
+import { GlowDebugHud } from "./components/GlowDebugHud";
 import { Onboarding } from "./components/Onboarding";
 import { useAppStore } from "./store";
 import { droppedFilePath } from "./lib/droppedFile";
@@ -132,6 +133,7 @@ export default function App() {
       <FileViewer />
       <AudioToast />
       <NoticeStack />
+      <GlowDebugHud />
       <Onboarding />
       {developerMode ? (
         <div

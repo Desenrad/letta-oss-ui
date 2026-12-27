@@ -14,6 +14,7 @@ import { CloseIcon, PinIcon } from "./icons";
 import { SplitHandle } from "./SplitHandle";
 import { obsidianToMarkdown } from "../lib/notesFormat";
 import { diffLineHighlights } from "../lib/textDiff";
+import { reportGlow } from "../lib/glowDebug";
 
 /** How long typing pauses before the notes are written to disk. */
 const SAVE_DELAY_MS = 600;
@@ -46,21 +47,46 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
     const diff = diffLineHighlights(previous, text);
     if (diff.added.length === 0 && diff.removed.length === 0) return;
     setFlash({ added: diff.added, removed: diff.removed });
+    const startingGlow = glowTimerRef.current === null && cleanupTimerRef.current === null;
+    reportGlow({
+      source: "notes",
+      phase: startingGlow ? "show" : "update",
+      added: diff.added.length,
+      removed: diff.removed.length,
+      active: startingGlow || glowTimerRef.current !== null,
+      target: conversationId,
+    });
     // One glow for the first change: hold 5 seconds, then fade for 0.85s.
     // Further writes during that window update the changed blocks but do not
     // restart the timer or replay the glow.
-    if (glowTimerRef.current === null && cleanupTimerRef.current === null) {
+    if (startingGlow) {
       setFlashActive(true);
       glowTimerRef.current = window.setTimeout(() => {
         glowTimerRef.current = null;
         setFlashActive(false);
+        reportGlow({
+          source: "notes",
+          phase: "fade",
+          added: diff.added.length,
+          removed: diff.removed.length,
+          active: false,
+          target: conversationId,
+        });
         cleanupTimerRef.current = window.setTimeout(() => {
           cleanupTimerRef.current = null;
           setFlash(null);
+          reportGlow({
+            source: "notes",
+            phase: "clear",
+            added: 0,
+            removed: 0,
+            active: false,
+            target: conversationId,
+          });
         }, 850);
       }, 5_000);
     }
-  }, [text]);
+  }, [text, conversationId]);
   useEffect(() => {
     return () => {
       if (glowTimerRef.current !== null) window.clearTimeout(glowTimerRef.current);
@@ -131,6 +157,8 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
         </header>
         {view === "preview" ? (
           <div
+            data-glow-source="notes"
+            data-glow-active={flashActive && flash ? "true" : "false"}
             className={`notes-preview min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[13px] leading-relaxed text-ink-800 ${
               flashActive && flash ? "notes-flash-on" : ""
             }`}

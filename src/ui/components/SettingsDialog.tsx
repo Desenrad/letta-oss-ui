@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { isCriticalTool, useAppStore, type SettingsTab } from "../store";
+import { isGlowDebugEnabled, setGlowDebugEnabled, subscribeGlowDebug } from "../lib/glowDebug";
 import type { AgentToolsetStatus, AppSettings, BackendKind, DreamStatus, Preset, SettingsUpdate, ToolPolicy } from "../types";
 import { CloseIcon, Spinner } from "./icons";
 import { ProvidersPanel } from "./ProvidersPanel";
@@ -1889,6 +1890,28 @@ function DreamPanel() {
   );
 }
 
+function GlowDebugToggle() {
+  const [enabled, setEnabled] = useState(isGlowDebugEnabled());
+  useEffect(() => subscribeGlowDebug(() => setEnabled(isGlowDebugEnabled())), []);
+  return (
+    <label className="flex cursor-pointer items-start gap-2 text-sm text-ink-800">
+      <input
+        type="checkbox"
+        className="mt-0.5 accent-[var(--color-accent)]"
+        checked={enabled}
+        onChange={(event) => setGlowDebugEnabled(event.target.checked)}
+      />
+      <span>
+        <span className="block font-medium">Glow debug overlay</span>
+        <span className="mt-0.5 block text-xs leading-snug text-muted">
+          Shows a floating readout and logs [glow:file] / [glow:notes] events when added/removed line
+          highlights trigger, stay active, fade, and clear. Also exposes window.__ossUiGlowDebug.
+        </span>
+      </span>
+    </label>
+  );
+}
+
 export function SettingsDialog() {
   const open = useAppStore((state) => state.settingsOpen);
   const tab = useAppStore((state) => state.settingsTab);
@@ -2024,6 +2047,7 @@ export function SettingsDialog() {
                   </span>
                 </span>
               </label>
+              <GlowDebugToggle />
             </div>
           )}
           </div>

@@ -15,6 +15,7 @@ import { CloseIcon } from "./icons";
 import { SplitHandle } from "./SplitHandle";
 import { diffLineHighlights, type LineDiffHighlights } from "../lib/textDiff";
 import { isCodePath } from "../lib/format";
+import { reportGlow } from "../lib/glowDebug";
 
 const CODE_LANGUAGES: Record<string, string> = {
   ts: "typescript",
@@ -135,27 +136,60 @@ export function FilePane() {
         // Never clobber typing that has not been saved yet.
         if (edited !== null && edited !== current.text) return;
         const diff = diffLineHighlights(current.text, read.text);
+        const target = path.split(/[\\/]/).pop() ?? path;
+        const hasChanges = diff.added.length > 0 || diff.removed.length > 0;
         setChangeMarks(diff);
         setGhostsVisible(diff.ghosts.length > 0);
-        // Show the glow once for the first change, hold it for 5 seconds, then
-        // fade it out. Further writes during that window update the marked
-        // lines but never restart the timer.
-        if (
-          (diff.added.length > 0 || diff.removed.length > 0) &&
-          glowTimerRef.current === null &&
-          cleanupTimerRef.current === null
-        ) {
-          setFlashActive(true);
-          glowTimerRef.current = window.setTimeout(() => {
-            glowTimerRef.current = null;
-            setFlashActive(false);
-            cleanupTimerRef.current = window.setTimeout(() => {
-              cleanupTimerRef.current = null;
-              setChangeMarks(null);
+        if (hasChanges) {
+          const startingGlow = glowTimerRef.current === null && cleanupTimerRef.current === null;
+          reportGlow({
+            source: "file",
+            phase: startingGlow ? "show" : "update",
+            added: diff.added.length,
+            removed: diff.removed.length,
+            active: startingGlow || glowTimerRef.current !== null,
+            target,
+          });
+          // Show the glow once for the first change, hold it for 5 seconds, then
+          // fade it out. Further writes during that window update the marked
+          // lines but never restart the timer.
+          if (startingGlow) {
+            setFlashActive(true);
+            glowTimerRef.current = window.setTimeout(() => {
+              glowTimerRef.current = null;
               setFlashActive(false);
-              setGhostsVisible(false);
-            }, 850);
-          }, 5_000);
+              reportGlow({
+                source: "file",
+                phase: "fade",
+                added: diff.added.length,
+                removed: diff.removed.length,
+                active: false,
+                target,
+              });
+              cleanupTimerRef.current = window.setTimeout(() => {
+                cleanupTimerRef.current = null;
+                setChangeMarks(null);
+                setGhostsVisible(false);
+                reportGlow({
+                  source: "file",
+                  phase: "clear",
+                  added: 0,
+                  removed: 0,
+                  active: false,
+                  target,
+                });
+              }, 850);
+            }, 5_000);
+          }
+        } else {
+          reportGlow({
+            source: "file",
+            phase: "update",
+            added: 0,
+            removed: 0,
+            active: glowTimerRef.current !== null,
+            target,
+          });
         }
         setPaneText(read.text);
         setEdited(null);
@@ -294,6 +328,8 @@ export function FilePane() {
           the floating AppearanceBar with the hardware and zoom controls sits
           above that line, and must never be covered by an opened file. */}
       <aside
+        data-glow-source="file"
+        data-glow-active={flashActive ? "true" : "false"}
         className="relative z-40 flex min-w-0 shrink-0 flex-col border-l border-border bg-surface-secondary"
         style={{ width: `${Math.round(paneWidth * 100)}%` }}
       >
@@ -464,6 +500,8 @@ export function FilePane() {
                     <div
                       key={`ghost-${ghostIndex}`}
                       data-line=""
+                      data-glow="removed"
+                      data-glow-active={flashActive ? "true" : "false"}
                       className={`file-pane-line file-pane-ghost relative whitespace-pre-wrap break-words ${
                         flashActive ? "diff-on" : ""
                       }`}
@@ -473,6 +511,8 @@ export function FilePane() {
                   ))}
                   <div
                     data-line={index + 1}
+                    data-glow={added ? "added" : removedMarker ? "removed" : undefined}
+                    data-glow-active={flashActive ? "true" : "false"}
                     className={lineClass}
                     onContextMenu={(event) => {
                       event.preventDefault();

@@ -592,6 +592,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### One-shot 5s glow, no +/- markers on notes/non-code
 - Removed persistent gutter +/- markers and up/down counts from notes/MD/TXT tool rows; notes and file highlights appear once per change, hold 5s, then fade.
 
+### Glow debug overlay + manual verification
+- Added glow event debug registry, data-glow attributes, floating GlowDebugHud and Developer tab toggle; manually verified FilePane/NotesPane glow show/fade/clear in headless Edge.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
