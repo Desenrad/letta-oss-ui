@@ -86,6 +86,24 @@ describe("notes tool", () => {
   const textOf = (result: unknown) =>
     ((result as { content: Array<{ text: string }> }).content[0]?.text ?? "").trim();
 
+
+  it("reports line change counts and notifies the live notes listener", async () => {
+    backendConversation("local-conv-4");
+    let pushed: string | null = null;
+    const result = await notes
+      .notesTool("local-conv-4", (text) => {
+        pushed = text;
+      })
+      .execute("call-notify", {
+        operation: "append_section",
+        section: "Research",
+        text: "one\ntwo",
+      });
+    expect(textOf(result)).toContain("Notes updated (+3 -0 lines).");
+    expect(pushed).toContain("## Research");
+    expect(pushed).toContain("two");
+  });
+
   it("refuses a text-only overwrite and explains section operations", async () => {
     backendConversation("local-conv-1");
     notes.setNotes("local-conv-1", "## AC project\nkeep me");

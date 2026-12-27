@@ -44,12 +44,13 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
     return () => window.clearTimeout(timer);
   }, [draft, text, conversationId, saveNotes]);
 
-  // The agent writes notes through its setNotes tool in the main process; poll
-  // the file while the pane is open so that update appears without reopening.
+  // The agent writes notes through its setNotes tool in the main process; the
+  // runtime pushes notes.updated immediately, and this sub-second poll is only
+  // a fallback for external edits.
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (draft === text) void loadNotes(conversationId, true);
-    }, 1500);
+    }, 700);
     return () => window.clearInterval(timer);
   }, [conversationId, draft, text, loadNotes]);
 

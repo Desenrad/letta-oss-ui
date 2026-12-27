@@ -371,7 +371,7 @@ function DiffLines({ removed, added }: { removed: string[]; added: string[] }) {
 function ToolCall({ row, running }: { row: ChatToolRow; running: boolean }) {
   const [open, setOpen] = useState(false);
   const failed = row.result?.isError === true;
-  const parts = describeToolCallParts(row.toolName, row.toolInput);
+  const parts = describeToolCallParts(row.toolName, row.toolInput, row.result?.content);
 
   // Writes and edits (including PowerShell here-string/heredoc writes routed
   // through Bash) show a real diff instead of the raw command JSON.

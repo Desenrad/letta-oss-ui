@@ -577,6 +577,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### CPU Die semantic zoom + orthographic redesign
 - Orthographic projection removes trapezoid distortion; overview aggregates chips into bucket modules and reference links into counted buses; click/filter a bucket to focus and inspect its chips/traces.
 
+### Notes live updates, setNotes change counts, Letta toolset default
+- Immediate notes.updated event on agent writes; setNotes reports +added/-removed lines in tool rows/totals; unset agent toolset preferences migrate to Letta instead of auto-Codex.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

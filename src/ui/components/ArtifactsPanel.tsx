@@ -31,7 +31,7 @@ function collectToolCalls(rows: ChatRow[]): ToolEntry[] {
         }
       }
     }
-    const parts = describeToolCallParts(row.toolName, row.toolInput ?? {});
+    const parts = describeToolCallParts(row.toolName, row.toolInput ?? {}, row.result?.content);
     const detail = [parts.label, parts.target].filter(Boolean).join(" ");
     const state = row.result?.isError ? "error" : row.result ? "ok" : "open";
     entries.push({

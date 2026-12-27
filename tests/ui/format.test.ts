@@ -141,3 +141,24 @@ describe("describeToolCallParts", () => {
     expect(describeToolCallParts("exec_command", { cmd }).label).not.toBe("Delete");
   });
 });
+
+describe("setNotes change counts", () => {
+  it("reports added/removed lines for notes writes and zero for reads", () => {
+    const write = describeToolCallParts(
+      "setNotes",
+      { operation: "append_section", section: "## Research backlog", text: "one\ntwo\nthree" },
+      "Notes updated (+3 -0 lines).",
+    );
+    expect(write).toMatchObject({ label: "Notes", target: "Research backlog", added: 3, removed: 0 });
+    const fallback = describeToolCallParts("setNotes", { operation: "append", text: "a\nb" });
+    expect(fallback).toMatchObject({ label: "Notes", added: 2, removed: 0 });
+    const read = describeToolCallParts("setNotes", { operation: "read" }, "The notes are empty.");
+    expect(read).toMatchObject({ label: "Notes", added: 0, removed: 0 });
+    const replace = describeToolCallParts(
+      "setNotes",
+      { operation: "replace_section", section: "## A", text: "new" },
+      "Notes updated (+2 -5 lines).",
+    );
+    expect(replace).toMatchObject({ label: "Notes", target: "A", added: 2, removed: 5 });
+  });
+});

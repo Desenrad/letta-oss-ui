@@ -679,6 +679,7 @@ export type AppEvent =
     }
   | { type: "turn.finished"; conversationId: string; error?: string; cancelled?: boolean; costUsd?: number }
   | { type: "supervisor.updated"; conversationId: string; state: SupervisorState | null }
+  | { type: "notes.updated"; conversationId: string; text: string }
   | { type: "approval.requested"; conversationId: string; request: ApprovalRequest }
   | { type: "approval.resolved"; conversationId: string; requestId: string }
   | { type: "conversation.updated"; conversation: ConversationSummary }

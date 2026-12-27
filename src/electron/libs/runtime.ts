@@ -865,6 +865,7 @@ async function readSessionToolset(session: LettaCodeSession): Promise<AgentTools
 
 export async function getAgentToolset(agentId: string): Promise<AgentToolsetStatus> {
   const sdk = await ensureClient();
+  await ensureDefaultLettaToolset(sdk, agentId);
   const session = sdk.resumeSession(agentId, {
     cwd: process.cwd(),
     permissionMode: getPermissionMode(),
@@ -878,6 +879,7 @@ export async function getAgentToolset(agentId: string): Promise<AgentToolsetStat
 
 export async function setAgentToolset(agentId: string, preference: string): Promise<AgentToolsetStatus> {
   const sdk = await ensureClient();
+  migratedToolsetAgents.add(agentId);
   const session = sdk.resumeSession(agentId, {
     cwd: process.cwd(),
     permissionMode: getPermissionMode(),
@@ -891,6 +893,30 @@ export async function setAgentToolset(agentId: string, preference: string): Prom
     return await readSessionToolset(session);
   } finally {
     session.close();
+  }
+}
+
+const migratedToolsetAgents = new Set<string>();
+
+/** True when the agent's settings already contain an explicit toolset choice. */
+function agentHasExplicitToolset(agentId: string): boolean {
+  try {
+    const parsed = JSON.parse(readFileSync(join(homedir(), ".letta", "settings.json"), "utf8")) as {
+      agents?: Array<{
+        agentId?: string;
+        toolset?: string;
+        toolsetsByConversation?: Record<string, string>;
+      }>;
+    };
+    const entry = parsed.agents?.find((agent) => agent?.agentId === agentId);
+    if (!entry) return true; // unknown/remote settings: do not override
+    return (
+      entry.toolset !== undefined ||
+      (entry.toolsetsByConversation !== undefined &&
+        Object.keys(entry.toolsetsByConversation).length > 0)
+    );
+  } catch {
+    return true;
   }
 }
 
@@ -909,6 +935,23 @@ async function preferLettaToolset(sdk: Awaited<ReturnType<typeof ensureClient>>,
   } catch {
     // older harness or unavailable toolset protocol: fall back to auto
   }
+}
+
+/**
+ * Existing agents created before the Letta preference was seeded have no
+ * stored toolset. With "auto", local Qwen's provider_type=openai makes Letta
+ * Code choose Codex (ApplyPatch), which is the wrong default for OSS-UI.
+ * Migrate only agents with no explicit preference; respect every explicit
+ * auto/Claude/Codex/Letta choice.
+ */
+async function ensureDefaultLettaToolset(
+  sdk: Awaited<ReturnType<typeof ensureClient>>,
+  agentId: string,
+): Promise<void> {
+  if (migratedToolsetAgents.has(agentId)) return;
+  migratedToolsetAgents.add(agentId);
+  if (agentHasExplicitToolset(agentId)) return;
+  await preferLettaToolset(sdk, agentId);
 }
 
 export async function createAgent(input: {
@@ -1791,7 +1834,7 @@ export async function warmupAgent(agentId?: string | null): Promise<{ ok: boolea
         ? { stateless: true }
         : {
             ...(getLiteMode() ? { skillSources: [] } : {}),
-            tools: memoryDisabled ? [...webTools] : [...webTools, notesTool(conversation.id)],
+            tools: memoryDisabled ? [...webTools] : [...webTools, notesToolFor(conversation.id)],
           }),
     });
     await session.send("Warm-up only. Reply with the single word READY and do not use tools or change memory.", {
@@ -1872,6 +1915,12 @@ async function ensureLlamaCppProviderFor(model: string | undefined): Promise<voi
   }
 }
 
+function notesToolFor(conversationId: string) {
+  return notesTool(conversationId, (text) =>
+    emit({ type: "notes.updated", conversationId, text }),
+  );
+}
+
 export async function sendMessage(
   input: SendMessageInput,
   options?: { fromSupervisor?: boolean },
@@ -1900,6 +1949,7 @@ export async function sendMessage(
   const targetAgentId = plainMode
     ? await ensurePlainAgent(sdk, normalizeModelHandle(input.model ?? getSettings().lastModel) ?? undefined)
     : input.agentId;
+  await ensureDefaultLettaToolset(sdk, targetAgentId);
   let conversation: ConversationSummary;
   if (input.conversationId) {
     conversation =
@@ -2022,7 +2072,7 @@ export async function sendMessage(
       // The notes tool joins them: the notes are injected into every turn (see
       // withNotes), and without a tool the agent could read them but never
       // write them. It is per conversation, since the notes are per chat.
-      tools: searchMode === "off" ? [notesTool(conversation.id)] : [...webTools, notesTool(conversation.id)],
+      tools: searchMode === "off" ? [notesToolFor(conversation.id)] : [...webTools, notesToolFor(conversation.id)],
       canUseTool: (toolName, toolInput, context) =>
         new Promise<CanUseToolResponse>((resolve) => {
           const request: ApprovalRequest = {

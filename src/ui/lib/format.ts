@@ -413,7 +413,25 @@ function inputPath(input: Record<string, unknown>): string {
 export function describeToolCallParts(
   name: string,
   input: Record<string, unknown>,
+  resultContent?: string,
 ): ToolCallParts {
+  const short = name.toLowerCase();
+  if (short === "setnotes" || short === "set_notes" || short === "notes") {
+    const operation = typeof input.operation === "string" ? input.operation.trim().toLowerCase() : "";
+    const section =
+      typeof input.section === "string" ? input.section.replace(/^#+\s*/, "").trim() : "";
+    const target = shortenPreview(section || operation || "notes", 60);
+    if (operation === "read") return { label: "Notes", target, added: 0, removed: 0 };
+    const text = typeof input.text === "string" ? input.text : "";
+    let added = textLineCount(text);
+    let removed = 0;
+    const match = resultContent ? /Notes updated \(\+(\d+) -(\d+) lines?\)/.exec(resultContent) : null;
+    if (match) {
+      added = Number(match[1]);
+      removed = Number(match[2]);
+    }
+    return { label: "Notes", target, added, removed };
+  }
   const path = inputPath(input);
   const fileChange = extractToolFileChange(name, input);
   if (fileChange) {
@@ -426,7 +444,6 @@ export function describeToolCallParts(
   }
   const size = changeSize(input);
   const counts = { added: size?.added ?? 0, removed: size?.removed ?? 0 };
-  const short = name.toLowerCase();
   const plain = { added: 0, removed: 0 };
 
   if ((short.includes("delete") || short.includes("remove") || short.includes("unlink")) && path) {

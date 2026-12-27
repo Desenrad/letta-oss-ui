@@ -302,7 +302,7 @@ function groupChangeTotals(rows: ChatRow[]): { added: number; removed: number } 
   let removed = 0;
   for (const row of rows) {
     if (row.kind !== "tool_call") continue;
-    const parts = describeToolCallParts(row.toolName, row.toolInput);
+    const parts = describeToolCallParts(row.toolName, row.toolInput, row.result?.content);
     added += parts.added;
     removed += parts.removed;
   }

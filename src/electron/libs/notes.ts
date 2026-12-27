@@ -120,13 +120,41 @@ function joinNoteSections(preamble: string, sections: NoteSection[]): string {
   return parts.join("\n\n").trimEnd() + "\n";
 }
 
+/** Counts added/removed lines between two note revisions (LCS, capped for huge notes). */
+function lineChangeCounts(before: string, after: string): { added: number; removed: number } {
+  const toLines = (text: string) => {
+    const normalized = text.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+    return normalized ? normalized.split("\n") : [];
+  };
+  const a = toLines(before);
+  const b = toLines(after);
+  if (a.length * b.length > 120_000) {
+    return { added: b.length, removed: a.length };
+  }
+  const dp = new Array<number>((a.length + 1) * (b.length + 1)).fill(0);
+  const width = b.length + 1;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      dp[i * width + j] =
+        a[i - 1] === b[j - 1]
+          ? (dp[(i - 1) * width + (j - 1)] ?? 0) + 1
+          : Math.max(dp[(i - 1) * width + j] ?? 0, dp[i * width + (j - 1)] ?? 0);
+    }
+  }
+  const lcs = dp[a.length * width + b.length] ?? 0;
+  return { added: b.length - lcs, removed: a.length - lcs };
+}
+
 export type NotesUpdate = {
   operation?: string;
   section?: string;
   text?: string;
   confirm_replace_all?: boolean;
 };
-export function updateNotes(conversationId: string, args: NotesUpdate): { ok: boolean; content?: string; headings?: string[]; error?: string } {
+export function updateNotes(
+  conversationId: string,
+  args: NotesUpdate,
+): { ok: boolean; content?: string; headings?: string[]; error?: string; added?: number; removed?: number } {
   const operation = String(args.operation || "").trim().toLowerCase();
   const current = getNotes(conversationId);
   const parsed = splitNoteSections(current);
@@ -169,9 +197,16 @@ export function updateNotes(conversationId: string, args: NotesUpdate): { ok: bo
   } else {
     return { ok: false, error: `Unknown operation: ${operation}. Use read, replace_section, append_section, append, replace_all.`, headings };
   }
+  const change = lineChangeCounts(current, next);
   const saved = setNotes(conversationId, next);
   if (!saved.ok) return { ok: false, error: saved.error, headings };
-  return { ok: true, content: next, headings: splitNoteSections(next).sections.map((s) => s.title) };
+  return {
+    ok: true,
+    content: next,
+    headings: splitNoteSections(next).sections.map((s) => s.title),
+    added: change.added,
+    removed: change.removed,
+  };
 }
 
 export type { NotesPins };
@@ -183,7 +218,7 @@ export type { NotesPins };
  * setNotes tool that did not exist). Registered per conversation, because the
  * notes are per conversation.
  */
-export function notesTool(conversationId: string) {
+export function notesTool(conversationId: string, onChange?: (text: string) => void) {
   return {
     label: "Chat notes",
     name: "setNotes",
@@ -213,21 +248,32 @@ export function notesTool(conversationId: string) {
       required: ["operation"],
     },
     execute: async (_toolCallId: string, args: unknown) => {
-      const result = updateNotes(conversationId, (args as NotesUpdate | null) ?? {});
+      const change = (args as NotesUpdate | null) ?? {};
+      const result = updateNotes(conversationId, change);
       if (!result.ok) {
         return {
           content: [{ type: "text" as const, text: result.error ?? "Could not update the notes." }],
           isError: true,
         };
       }
+      const operation = String(change.operation ?? "").trim().toLowerCase();
+      if (operation !== "read" && result.content !== undefined) {
+        try {
+          onChange?.(result.content);
+        } catch {
+          // A UI notification must never fail the tool call.
+        }
+      }
       const headings = result.headings?.length ? `\nSections: ${result.headings.join(", ")}` : "\nSections: (none)";
+      const diff =
+        operation === "read" ? "" : ` (+${result.added ?? 0} -${result.removed ?? 0} lines)`;
       return {
         content: [
           {
             type: "text" as const,
-            text: result.content !== undefined && (args as NotesUpdate)?.operation === "read"
+            text: result.content !== undefined && operation === "read"
               ? result.content || "The notes are empty."
-              : `Notes updated.${headings}\n${result.content ?? ""}`.trim(),
+              : `Notes updated${diff}.${headings}\n${result.content ?? ""}`.trim(),
           },
         ],
       };

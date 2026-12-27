@@ -807,6 +807,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           })),
         }));
         break;
+      case "notes.updated": {
+        set((state) => ({
+          notes: { ...state.notes, [event.conversationId]: event.text },
+        }));
+        break;
+      }
       case "supervisor.updated": {
         set((state) => {
           const supervisors = { ...state.supervisors };
