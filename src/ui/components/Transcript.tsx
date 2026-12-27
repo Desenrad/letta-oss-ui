@@ -38,6 +38,17 @@ const UserMessage = ({ row }: { row: ChatTextRow }) => {
   // text: show them as inline photos / openable cards instead of raw paths.
   const { text, attachments } = parseAttachments(row.text);
   const stamp = formatStamp(row.at);
+  if (row.supervisorAuto) {
+    const label = row.supervisorAuto.mode === "research" ? "Research supervisor" : "Long-run supervisor";
+    return (
+      <div className="flex w-full justify-center py-0.5">
+        <span className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-accent/5 px-3 py-1 text-[10px] text-muted">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+          {label} continued{row.supervisorAuto.turn ? ` - turn ${row.supervisorAuto.turn}` : ""}
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="flex w-full flex-col items-end gap-1">
       <div className="flex w-fit max-w-[68%] flex-col items-end gap-1">

@@ -34,6 +34,8 @@ import type {
   ModelOption,
   ProviderSummary,
   SettingsUpdate,
+  SupervisorMode,
+  SupervisorState,
 } from "./types";
 
 const api = window.bridge;
@@ -275,7 +277,18 @@ type AppState = {
   /** Per-final-output turn stats, keyed `${conversationId}:${rowKey}`, persisted. */
   messageStats: Record<string, { tokens: number; seconds: number; tps?: number }>;
   recordTurnSpeed: (conversationId: string, tokens: number, seconds: number) => void;
-  send: (text: string, outbound?: string, attachments?: string[]) => Promise<void>;
+  send: (
+    text: string,
+    outbound?: string,
+    attachments?: string[],
+    supervisor?: SupervisorMode,
+  ) => Promise<void>;
+  /** Harness-level long research/task supervisor state per chat. */
+  supervisors: Record<string, SupervisorState>;
+  refreshSupervisor: (conversationId: string) => Promise<void>;
+  stopSupervisor: (conversationId: string) => Promise<void>;
+  resumeSupervisor: (conversationId: string) => Promise<void>;
+  dismissSupervisor: (conversationId: string) => Promise<void>;
   stop: () => void;
   respondApproval: (requestId: string, decision: ApprovalDecision) => void;
   /** Remember a tool for the rest of the session, and allow this call. */
@@ -392,6 +405,7 @@ export function isCriticalTool(toolName: string): boolean {
 
 const CLEARED = {
   compacting: {},
+  supervisors: {},
   agents: [],
   subagents: [],
   agentsLoaded: false,
@@ -790,6 +804,15 @@ export const useAppStore = create<AppState>((set, get) => ({
           })),
         }));
         break;
+      case "supervisor.updated": {
+        set((state) => {
+          const supervisors = { ...state.supervisors };
+          if (event.state) supervisors[event.conversationId] = event.state;
+          else delete supervisors[event.conversationId];
+          return { supervisors };
+        });
+        break;
+      }
       case "turn.rows": {
         const now = Date.now();
         const beforeRows = get().chats[event.conversationId]?.rows ?? [];
@@ -1500,7 +1523,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   // Creates the conversation/optimistic row when needed, attaches media notes
   // and preset blocks, queues mid-turn sends, reconciles streamed rows and
   // restores the draft on failure.
-  send: async (rawText, outboundText, attachments) => {
+  send: async (rawText, outboundText, attachments, supervisor) => {
     const text = rawText.trim();
     const state = get();
     const { agentId, activeId } = state;
@@ -1515,6 +1538,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       .filter((preset) => preset !== undefined);
     const block = presetBlock(selected);
     const usedPresets = selected.length > 0;
+    const supervisorMode: SupervisorMode | undefined =
+      supervisor ??
+      (selected.some((preset) => preset.name === "Deep Research")
+        ? "research"
+        : selected.some((preset) => preset.name === "Long Haul")
+          ? "long"
+          : undefined);
     // The bubble shows what was typed; the agent can be given a grounded version.
     const styled = withStyle((outboundText ?? text).trim());
     const payload = block ? `${styled}\n\n${block}` : styled;
@@ -1615,6 +1645,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         cwd,
         searchMode: get().searchMode,
         ...(model ? { model } : {}),
+        ...(supervisorMode ? { supervisor: supervisorMode } : {}),
+        ...(supervisorMode ? { displayText: text } : {}),
       });
       if (quoted) set({ references: [] });
       set((current) => ({
@@ -2042,6 +2074,55 @@ export const useAppStore = create<AppState>((set, get) => ({
         return { compacting: next };
       });
     }
+  },
+
+  refreshSupervisor: async (conversationId) => {
+    try {
+      const state = await api.getSupervisorState(conversationId);
+      set((current) => {
+        const supervisors = { ...current.supervisors };
+        if (state) supervisors[conversationId] = state;
+        else delete supervisors[conversationId];
+        return { supervisors };
+      });
+    } catch {
+      // state is advisory; a failed read leaves the current banner alone
+    }
+  },
+
+  stopSupervisor: async (conversationId) => {
+    try {
+      await api.stopSupervisor(conversationId);
+    } catch {
+      // event/turn state will still reflect the stop
+    }
+    await get().refreshSupervisor(conversationId).catch(() => undefined);
+  },
+
+  resumeSupervisor: async (conversationId) => {
+    try {
+      const state = await api.resumeSupervisor(conversationId);
+      if (state) {
+        set((current) => ({
+          supervisors: { ...current.supervisors, [conversationId]: state },
+        }));
+      }
+    } catch {
+      // leave paused; the user can retry
+    }
+  },
+
+  dismissSupervisor: async (conversationId) => {
+    try {
+      await api.dismissSupervisor(conversationId);
+    } catch {
+      // best effort
+    }
+    set((current) => {
+      const supervisors = { ...current.supervisors };
+      delete supervisors[conversationId];
+      return { supervisors };
+    });
   },
 
   loadProviders: async () => {

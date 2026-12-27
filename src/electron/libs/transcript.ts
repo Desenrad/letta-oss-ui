@@ -39,6 +39,8 @@ const REPLY_STYLE_SUFFIX = /\n\nReply style:\n[\s\S]*$/;
  * chips in the composer instead.
  */
 const PRESET_BLOCK = /\n*<harness-preset>[\s\S]*?<\/harness-preset>/g;
+const SUPERVISOR_START = /\n*<supervisor-start\b[^>]*>[\s\S]*?<\/supervisor-start>/g;
+const SUPERVISOR_CONTINUATION = /\n*<supervisor-continuation\b[^>]*>[\s\S]*?<\/supervisor-continuation>/g;
 
 /** The chat's notes, re-sent with every turn (see runtime.ts withNotes). */
 const CHAT_NOTES = /\n*<chat-notes>[\s\S]*?<\/chat-notes>/g;
@@ -112,6 +114,8 @@ function userText(text: string): string {
   const cleaned = text
     .replace(SYSTEM_REMINDER, "")
     .replace(PRESET_BLOCK, "")
+    .replace(SUPERVISOR_START, "")
+    .replace(SUPERVISOR_CONTINUATION, "")
     .replace(VOICE_MODE_PREFIX, "")
     .replace(CHAT_NOTES, "")
     .replace(CHAT_MEDIA, "")
@@ -140,6 +144,17 @@ function clip(text: string): string {
   if (text.length <= MAX_TOOL_OUTPUT_CHARS) return text;
   const hidden = text.length - MAX_TOOL_OUTPUT_CHARS;
   return `${text.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n... ${hidden.toLocaleString()} more characters`;
+}
+
+/** Supervisor continuation metadata hidden inside an auto-injected user turn. */
+export function supervisorAutoFromText(text: string): { mode?: string; turn?: number } | null {
+  const match = /<supervisor-continuation\b([^>]*)>/.exec(text);
+  if (!match) return null;
+  const attrs = match[1] ?? "";
+  const mode = /mode="([^"]+)"/.exec(attrs)?.[1];
+  const turnRaw = /turn="(\d+)"/.exec(attrs)?.[1];
+  const turn = turnRaw ? Number(turnRaw) : undefined;
+  return { ...(mode ? { mode } : {}), ...(turn && Number.isFinite(turn) ? { turn } : {}) };
 }
 
 /** Preset names recorded in a user message's <harness-preset> block. */
@@ -186,6 +201,9 @@ export function toChatRow(row: TranscriptRow, at?: number): ChatRow {
     ...(row.kind === "user" ? { raw: row.text } : {}),
     ...(row.kind === "user" && presetNamesFromText(row.text).length > 0
       ? { presets: presetNamesFromText(row.text) }
+      : {}),
+    ...(row.kind === "user" && supervisorAutoFromText(row.text)
+      ? { supervisorAuto: supervisorAutoFromText(row.text)! }
       : {}),
     ...(row.otid ? { otid: row.otid } : {}),
     ...(stamp ? { at: stamp } : {}),

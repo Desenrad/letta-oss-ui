@@ -21,6 +21,7 @@ import { DeveloperInspector } from "./DeveloperInspector";
 import { ModelPicker } from "./ModelPicker";
 import { NotesPane } from "./NotesPane";
 import { TranscriptRow } from "./Transcript";
+import { SupervisorBar } from "./SupervisorBar";
 import { ArrowDownIcon, CloseIcon, Spinner } from "./icons";
 
 const FOLLOW_THRESHOLD = 80;
@@ -880,6 +881,8 @@ export function ChatView() {
         </div>
         </div>
       </header>
+
+      <SupervisorBar conversationId={activeId} />
 
       {!isSubagent && subagentReplies.length > 0 ? (
         <div className="shrink-0 border-b border-border bg-surface/95">

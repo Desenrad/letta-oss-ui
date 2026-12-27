@@ -36,6 +36,7 @@ import type {
   ConversationSummary,
   HistoryResult,
   SendMessageInput,
+  SupervisorState,
 } from "../types.js";
 import { startAppServer, type AppServerHandle } from "./app-server.js";
 import { serverBackend, setControlTarget } from "./control.js";
@@ -63,6 +64,20 @@ export { listImportableAgents };
 import { recordUsage } from "./usage.js";
 import { fetchPageText, webSearch, configureSearch } from "./search.js";
 import { getNotes, notesTool } from "./notes.js";
+import {
+  buildStartBlock,
+  configureSupervisorHooks,
+  continuationPrompt,
+  dismissSupervisor as dismissSupervisorRun,
+  getActiveSupervisor,
+  getSupervisorStateFor,
+  handleSupervisorTurnFinished,
+  loadSupervisorState,
+  markSupervisorFailed,
+  resumeSupervisor as resumeSupervisorRun,
+  startSupervisor,
+  stopSupervisor as stopSupervisorRun,
+} from "./supervisor.js";
 import { getSearchConfig } from "./settings.js";
 import { execFile, execFileSync } from "node:child_process";
 
@@ -106,7 +121,7 @@ export const webTools = [
         .join("\n");
       // A list of landing pages is not research. Pull the text of the most
       // relevant result so the model has something to actually read.
-      const page = await fetchPageText(hits[0]?.url ?? "", 2_500);
+      const page = await fetchPageText(hits[0]?.url ?? "", 4_000);
       return {
         content: [
           {
@@ -133,7 +148,7 @@ export const webTools = [
     },
     execute: async (_toolCallId: string, args: unknown) => {
       const url = String((args as { url?: unknown } | null)?.url ?? "").trim();
-      const text = url ? await fetchPageText(url, 4_000) : "";
+      const text = url ? await fetchPageText(url, 12_000) : "";
       if (!text) {
         return {
           content: [{ type: "text" as const, text: `Could not read ${url || "that URL"}.` }],
@@ -217,6 +232,7 @@ type PendingApproval = {
 
 type Turn = {
   conversationId: string;
+  cwd?: string;
   session: LettaCodeSession;
   accumulator: TranscriptAccumulator;
   /** Last version of each row sent to the renderer, for identity diffing. */
@@ -1545,6 +1561,17 @@ function finishTurn(turn: Turn, error?: string, costUsd?: number): void {
     ...(error && !turn.interrupted ? { error } : {}),
     ...(usageCost !== undefined && usageCost > 0 ? { costUsd: usageCost } : {}),
   });
+  // Let the long-run supervisor evaluate this turn and decide whether to
+  // auto-continue. It runs after the UI's turn.finished transition.
+  try {
+    const supervisorRows = turn.accumulator.rows().map((row) => toChatRow(row));
+    handleSupervisorTurnFinished(turn.conversationId, supervisorRows, {
+      cancelled: turn.cancelled,
+      ...(error && !turn.interrupted ? { error } : {}),
+    });
+  } catch {
+    // supervisor failures must never break the normal turn lifecycle
+  }
 
   const conversation = conversations.get(turn.conversationId);
   if (conversation) {
@@ -1843,7 +1870,10 @@ async function ensureLlamaCppProviderFor(model: string | undefined): Promise<voi
   }
 }
 
-export async function sendMessage(input: SendMessageInput): Promise<ConversationSummary> {
+export async function sendMessage(
+  input: SendMessageInput,
+  options?: { fromSupervisor?: boolean },
+): Promise<ConversationSummary> {
   const sdk = await ensureClient();
   const text = input.text.trim();
   if (!text) throw new Error("Message is empty.");
@@ -1892,6 +1922,10 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
     );
   }
 
+  const configuredWindow = getSettings().contextWindowLimit;
+  if (!input.conversationId && configuredWindow && configuredWindow > 0) {
+    await updateConversationContext(conversation.id, configuredWindow).catch(() => undefined);
+  }
   rememberCwd(conversation.id, input.cwd);
   // Messages the runtime queued for this chat (a post-compaction memory
   // reminder) ride in front of the user's text: they describe what just
@@ -1911,6 +1945,17 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
 
   const memoryDisabled = getMemoryDisabled();
   const searchMode = input.searchMode ?? "off";
+  let outboundText = text;
+  if (input.supervisor && !options?.fromSupervisor) {
+    const state = startSupervisor({
+      conversationId: conversation.id,
+      mode: input.supervisor,
+      goal: input.displayText?.trim() || text,
+      cwd: input.cwd,
+      searchMode,
+    });
+    outboundText = `${text}\n\n${buildStartBlock(state)}`;
+  }
   let effectiveModel = normalizeModelHandle(input.model ?? conversation.model ?? getSettings().lastModel);
   if (effectiveModel && !effectiveModel.includes("/")) {
     try {
@@ -1929,6 +1974,7 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   await ensureLlamaCppProviderFor(effectiveModel);
   const turn: Turn = {
     conversationId: conversation.id,
+    cwd: input.cwd,
     agentId: input.agentId ?? conversation.agentId ?? getSettings().agentId ?? undefined,
     accumulator: createTranscriptAccumulator(),
     sent: new Map(),
@@ -1992,9 +2038,87 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
   };
   turns.set(conversation.id, turn);
   emit({ type: "turn.started", conversationId: conversation.id });
-  void runTurn(turn, [...queued, text].join("\n\n"), input.otid, searchMode);
+  void runTurn(turn, [...queued, outboundText].join("\n\n"), input.otid, searchMode);
 
   return conversation;
+}
+
+async function resolveConversationCwd(conversationId: string): Promise<string> {
+  const known = conversations.get(conversationId);
+  if (known?.cwd) return known.cwd;
+  try {
+    const sdk = await ensureClient();
+    const retrieved = toConversationSummary(await sdk.conversations.retrieve(conversationId));
+    conversations.set(conversationId, retrieved);
+    return retrieved.cwd ?? process.cwd();
+  } catch {
+    return process.cwd();
+  }
+}
+
+async function runSupervisorContinuation(conversationId: string): Promise<void> {
+  if (turns.has(conversationId)) return;
+  const cwd = await resolveConversationCwd(conversationId);
+  const active = getActiveSupervisor(conversationId) ?? loadSupervisorState(conversationId, cwd);
+  if (!active) return;
+  const prompt = continuationPrompt(conversationId);
+  if (!prompt) return;
+  const conversation =
+    conversations.get(conversationId) ??
+    (() => {
+      return undefined;
+    })();
+  let agentId = conversation?.agentId ?? getSettings().agentId;
+  if (!agentId) {
+    try {
+      const sdk = await ensureClient();
+      const retrieved = toConversationSummary(await sdk.conversations.retrieve(conversationId));
+      conversations.set(conversationId, retrieved);
+      agentId = retrieved.agentId;
+    } catch {
+      // handled below
+    }
+  }
+  if (!agentId) {
+    markSupervisorFailed(conversationId, "Could not resolve the agent for the continuation turn.");
+    return;
+  }
+  try {
+    await sendMessage(
+      {
+        agentId,
+        conversationId,
+        text: prompt,
+        otid: randomUUID(),
+        cwd,
+        ...(conversation?.model ? { model: conversation.model } : {}),
+        searchMode: active.searchMode ?? "auto",
+      },
+      { fromSupervisor: true },
+    );
+  } catch (error) {
+    markSupervisorFailed(conversationId, `Could not start continuation turn: ${describeError(error)}`);
+  }
+}
+
+export async function getSupervisorState(conversationId: string): Promise<SupervisorState | null> {
+  const cwd = await resolveConversationCwd(conversationId);
+  return getSupervisorStateFor(conversationId, cwd);
+}
+
+export async function stopSupervisor(conversationId: string): Promise<void> {
+  const cwd = await resolveConversationCwd(conversationId);
+  stopSupervisorRun(conversationId, cwd);
+  if (turns.has(conversationId)) await stopTurn(conversationId);
+}
+
+export async function resumeSupervisor(conversationId: string): Promise<SupervisorState | null> {
+  const cwd = await resolveConversationCwd(conversationId);
+  return resumeSupervisorRun(conversationId, cwd);
+}
+
+export async function dismissSupervisor(conversationId: string): Promise<void> {
+  dismissSupervisorRun(conversationId);
 }
 
 export async function stopTurn(conversationId: string): Promise<void> {
@@ -2037,3 +2161,15 @@ export function applyPermissionMode(): void {
     void turn.session.changeDeviceState({ permissionMode }).catch(() => undefined);
   }
 }
+
+// The long-run supervisor lives beside the runtime so it can auto-continue
+// turns without relying on legacy Stop hooks or prompt-only persistence.
+configureSupervisorHooks({
+  emit: (conversationId, state) => {
+    if (conversationId) emit({ type: "supervisor.updated", conversationId, state });
+  },
+  continueRun: (conversationId) => {
+    void runSupervisorContinuation(conversationId);
+  },
+  isTurnActive: (conversationId) => turns.has(conversationId),
+});

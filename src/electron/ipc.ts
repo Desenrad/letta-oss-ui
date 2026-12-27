@@ -30,6 +30,10 @@ import {
   getAgentToolset,
   setAgentToolset,
   getDreamStatus,
+  getSupervisorState,
+  stopSupervisor,
+  resumeSupervisor,
+  dismissSupervisor,
   listConversations,
   loadHistory,
   updateConversationContext as updateConversationContextRequest,
@@ -299,6 +303,10 @@ const handlers: Handlers = {
   compactConversation: async (conversationId: string): Promise<{ ok: boolean; error?: string }> =>
     compactConversationRequest(conversationId),
   runDream: async (agentId: string, conversationId: string, args?: string) => runDreamRequest(agentId, conversationId, args),
+  getSupervisorState: async (conversationId: string) => getSupervisorState(conversationId),
+  stopSupervisor: async (conversationId: string) => stopSupervisor(conversationId),
+  resumeSupervisor: async (conversationId: string) => resumeSupervisor(conversationId),
+  dismissSupervisor: async (conversationId: string) => dismissSupervisor(conversationId),
   updateConversationContext: async (
     conversationId: string,
     contextWindowLimit: number,

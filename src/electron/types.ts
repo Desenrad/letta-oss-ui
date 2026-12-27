@@ -413,6 +413,53 @@ export type DreamStatus = {
   running: boolean;
 };
 
+export type SupervisorMode = "research" | "long";
+
+export type SupervisorStatus =
+  | "running"
+  | "continuing"
+  | "completed"
+  | "stopped"
+  | "stalled"
+  | "blocked"
+  | "paused"
+  | "failed";
+
+export type SupervisorVerifier = {
+  ok: boolean;
+  reasons: string[];
+  checks: Array<{ name: string; ok: boolean; detail: string }>;
+};
+
+export type SupervisorState = {
+  conversationId: string;
+  mode: SupervisorMode;
+  status: SupervisorStatus;
+  goal: string;
+  cwd: string;
+  searchMode?: "auto" | "always" | "off";
+  workspace: string;
+  planPath: string;
+  progressPath: string;
+  deliverablePath?: string;
+  startedAt: number;
+  updatedAt: number;
+  turnsCompleted: number;
+  maxTurns: number;
+  maxMinutes: number;
+  message: string;
+  planDone: number;
+  planTotal: number;
+  planItems?: Array<{ text: string; done: boolean }>;
+  verifier?: SupervisorVerifier;
+  research?: { queries: string[]; pages: string[]; urls: string[] };
+  noProgress?: number;
+  nextTurnAt?: number;
+  lastError?: string;
+  lastFingerprint?: string;
+  lastArtifactHash?: string;
+};
+
 export type AgentToolsetStatus = {
   preference: string;
   current: string | null;
@@ -522,6 +569,8 @@ export type ChatTextRow = {
   raw?: string;
   /** Preset names selected for this user message, parsed from the harness block. */
   presets?: string[];
+  /** Auto-continuation injected by the long-run supervisor (not typed by the user). */
+  supervisorAuto?: { mode?: string; turn?: number };
   /** Server message id, for copying chat + message id and Inspect. */
   messageId?: string;
 };
@@ -592,6 +641,10 @@ export type SendMessageInput = {
   /** Web search policy for this turn; off by default (agent tells user when a web lookup is needed). */
   searchMode?: "auto" | "always" | "off";
   model?: string;
+  /** Harness-level long-run supervisor to start with this message. */
+  supervisor?: SupervisorMode;
+  /** User-visible prompt without reply style/preset harness blocks, for run state. */
+  displayText?: string;
 };
 
 /** What the in-app viewer gets for one attached local file. */
@@ -625,6 +678,7 @@ export type AppEvent =
       ts?: number;
     }
   | { type: "turn.finished"; conversationId: string; error?: string; cancelled?: boolean; costUsd?: number }
+  | { type: "supervisor.updated"; conversationId: string; state: SupervisorState | null }
   | { type: "approval.requested"; conversationId: string; request: ApprovalRequest }
   | { type: "approval.resolved"; conversationId: string; requestId: string }
   | { type: "conversation.updated"; conversation: ConversationSummary }
@@ -805,6 +859,11 @@ export type AppRequests = {
   setReasoningEffort(agentId: string, level: string): { ok: boolean; error?: string };
   applyReasoningLevel(): Promise<{ ok: boolean; detail?: string; error?: string }>;
   applyContextWindow(): Promise<{ ok: boolean; detail?: string; error?: string }>;
+  /** Harness-level long research/task supervisor state. */
+  getSupervisorState(conversationId: string): Promise<SupervisorState | null>;
+  stopSupervisor(conversationId: string): Promise<void>;
+  resumeSupervisor(conversationId: string): Promise<SupervisorState | null>;
+  dismissSupervisor(conversationId: string): Promise<void>;
   /** Summarize earlier messages and shrink the conversation context. */
   compactConversation(conversationId: string): { ok: boolean; error?: string };
   /** Update the backend conversation's context window (e.g. Strata 256K). */

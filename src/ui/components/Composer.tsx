@@ -959,6 +959,8 @@ export function Composer({
     { name: "/compact", description: "Summarize earlier messages and shrink the conversation context" },
     { name: "/dream", description: "Start a Dream reflection pass, optionally with a preference/instruction" },
     { name: "/remember", description: "Ask the agent to save something from this chat into memory" },
+    { name: "/research", description: "Start a harness-supervised long research run" },
+    { name: "/longrun", description: "Start a harness-supervised long task run" },
     { name: "/help", description: "Show available slash commands" },
   ];
   const slashQuery = draft.startsWith("/") && !draft.includes("\n") ? draft.trim().toLowerCase() : "";
@@ -1022,11 +1024,25 @@ export function Composer({
       await send(visible, outbound);
       return;
     }
+    if (name === "/research" || name === "/longrun") {
+      const task = raw.trim().slice(name.length).trim();
+      if (!task) {
+        setDraft("");
+        useAppStore
+          .getState()
+          .setNotice(`Usage: ${name} <what to research or build>`, "info");
+        return;
+      }
+      setDraft("");
+      setAttached([]);
+      await send(task, task, undefined, name === "/research" ? "research" : "long");
+      return;
+    }
     if (name === "/help") {
       setDraft("");
       useAppStore
         .getState()
-        .setNotice("Available commands: /compact (summarize and shrink context), /dream [preference] (start a reflection pass), /remember <text> (save to memory), /help", "info");
+        .setNotice("Available commands: /compact, /dream [preference], /remember <text>, /research <task>, /longrun <task>, /help", "info");
       return;
     }
   };
@@ -1034,7 +1050,14 @@ export function Composer({
     const trimmedDraft = draft.trim();
     if (trimmedDraft.startsWith("/")) {
       const name = trimmedDraft.split(/\s+/)[0]?.toLowerCase() ?? "";
-      if (name === "/compact" || name === "/dream" || name === "/remember" || name === "/help") {
+      if (
+        name === "/compact" ||
+        name === "/dream" ||
+        name === "/remember" ||
+        name === "/research" ||
+        name === "/longrun" ||
+        name === "/help"
+      ) {
         await runSlashCommand(trimmedDraft);
         return;
       }
