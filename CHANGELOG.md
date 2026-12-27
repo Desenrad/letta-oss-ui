@@ -553,6 +553,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Strata memory map mode (research phase 1) + sticky turn-end line when scrolled up
 - Memory Map Mode selector adds Strata time-column visualizer using real git history (recency/staleness/edits/search/folder/time scrub/open file); memoryLog reads preview local backend path. Latest turn checkmark/totals dock above composer while scrolled up.
 
+### Orbital map wall/particles + human anchor + toolbar/header alignment
+- Camera wall 3x farther with path clamp preserving view angle; wrapped near-camera dust/planet field for fast flight; human.md anchored beside persona; toolbar no-scroll with map overlay toggles and visible Full screen; file/map header heights aligned at 50px.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

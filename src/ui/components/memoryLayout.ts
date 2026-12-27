@@ -321,6 +321,20 @@ export function layoutMemory(
     });
     if (!isPersona) radii.set(centerPath, fileRadius(relevant.has(centerPath), weightOf(persona)));
   }
+  // Human core memory is the second central anchor, alongside persona.md.
+  const humanAnchorPosition: Vec3 = { x: 2.8 * radiusScale, y: 0, z: 0 };
+  if (humanPath && humanFile) {
+    pushNode({
+      path: humanPath,
+      label: labelOf(humanPath),
+      folder: folderOf(humanPath),
+      relevant: true,
+      position: { ...humanAnchorPosition },
+      weight: weightOf(humanFile),
+      kind: "file",
+      radius: Math.max(0.62, fileRadius(true, weightOf(humanFile))),
+    });
+  }
 
   // Folder hubs around the persona.
   const folderNodes: Array<{ folder: string; path: string; count: number; position: Vec3 }> = [];
@@ -350,7 +364,7 @@ export function layoutMemory(
   const bucketFiles = new Map<string, MemoryFile[]>();
   const filesByTop = new Map<string, MemoryFile[]>();
   for (const file of files) {
-    if (file.path === centerPath || !relevant.has(file.path)) continue;
+    if (file.path === centerPath || file.path === humanPath || !relevant.has(file.path)) continue;
     const top = memoryBucketTop(file.path);
     filesByTop.set(top, [...(filesByTop.get(top) ?? []), file]);
   }
@@ -445,7 +459,12 @@ export function layoutMemory(
   }
   for (const folder of topFolders) {
     const hub = hubPositions.get(folder)!;
-    const members = files.filter((file) => memoryBucketTop(file.path) === folder && file.path !== centerPath);
+    const members = files.filter(
+      (file) =>
+        memoryBucketTop(file.path) === folder &&
+        file.path !== centerPath &&
+        file.path !== humanPath,
+    );
     for (const file of members) {
       if (relevant.has(file.path)) continue;
       orphans.push(file);
@@ -484,6 +503,10 @@ export function layoutMemory(
     allEdges.push({ from, to });
   };
   const hierarchy: MemoryEdge[] = [];
+  if (centerPath && humanPath) {
+    addEdge(centerPath, humanPath);
+    hierarchy.push({ from: centerPath, to: humanPath });
+  }
   if (centerPath) {
     for (const folder of folderNodes) {
       const key = `${centerPath}->${folder.path}`;
@@ -501,7 +524,13 @@ export function layoutMemory(
     }
     // Direct lines from the persona to every core system file (human, rules, etc.)
     for (const file of files) {
-      if (file.path === centerPath || memoryBucketTop(file.path) !== "system") continue;
+      if (
+        file.path === centerPath ||
+        file.path === humanPath ||
+        memoryBucketTop(file.path) !== "system"
+      ) {
+        continue;
+      }
       addEdge(centerPath, file.path);
       hierarchy.push({ from: centerPath, to: file.path });
     }
@@ -581,7 +610,7 @@ export function layoutMemory(
   // Relax positions: linked files pull toward each other, anchors pull back,
   // and every pair of rendered circles is pushed apart so nothing overlaps.
   const movable = [...positions.keys()].filter((path) => {
-    if (path === centerPath) return false;
+    if (path === centerPath || path === humanPath) return false;
     const node = nodesByPath.get(path);
     return !(node?.kind === "file" && !node.relevant);
   });
@@ -595,7 +624,7 @@ export function layoutMemory(
   };
   const pullEdges = allEdges.filter((edge) => !edge.from.startsWith("folder:") && !edge.to.startsWith("folder:"));
   const clampToAnchor = (path: string, strength: number) => {
-    if (path === centerPath) return;
+    if (path === centerPath || path === humanPath) return;
     const point = positions.get(path);
     const anchor = anchorFor(path);
     if (!point || !anchor) return;
@@ -608,7 +637,10 @@ export function layoutMemory(
     for (const edge of pullEdges) {
       const a = positions.get(edge.from);
       const b = positions.get(edge.to);
-      if (!a || !b || edge.from === centerPath || edge.to === centerPath) continue;
+      if (!a || !b) continue;
+      const aFixed = edge.from === centerPath || edge.from === humanPath;
+      const bFixed = edge.to === centerPath || edge.to === humanPath;
+      if (aFixed && bFixed) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dz = b.z - a.z;
@@ -616,12 +648,12 @@ export function layoutMemory(
       const target = 7;
       const pull = Math.min(0.8, (distance - target) * 0.012);
       if (pull <= 0) continue;
-      if (edge.from !== centerPath) {
+      if (!aFixed) {
         a.x += (dx / distance) * pull;
         a.y += (dy / distance) * pull;
         a.z += (dz / distance) * pull;
       }
-      if (edge.to !== centerPath) {
+      if (!bFixed) {
         b.x -= (dx / distance) * pull;
         b.y -= (dy / distance) * pull;
         b.z -= (dz / distance) * pull;
@@ -669,6 +701,7 @@ export function layoutMemory(
     if (style === "orbital") for (const point of positions.values()) point.y *= 0.35;
     // Keep persona exactly centered (if it is a persona, not a regular file).
     if (centerPath && nodesByPath.get(centerPath)?.kind === "persona") positions.set(centerPath, { x: 0, y: 0, z: 0 });
+    if (humanPath) positions.set(humanPath, { ...humanAnchorPosition });
   }
 
   // Orphans: outer shell, far from the meaningful cluster, still linked to hub.
@@ -724,11 +757,11 @@ export function layoutMemory(
         const nx = dx / distance;
         const ny = dy / distance;
         const nz = dz / distance;
-        if (aPath === centerPath) {
+        if (aPath === centerPath || aPath === humanPath) {
           b.x += nx * push;
           b.y += ny * push;
           b.z += nz * push;
-        } else if (bPath === centerPath) {
+        } else if (bPath === centerPath || bPath === humanPath) {
           a.x -= nx * push;
           a.y -= ny * push;
           a.z -= nz * push;
@@ -745,9 +778,11 @@ export function layoutMemory(
     }
     if (style === "orbital") for (const point of positions.values()) point.y *= 0.35;
     if (centerPath && nodesByPath.get(centerPath)?.kind === "persona") positions.set(centerPath, { x: 0, y: 0, z: 0 });
+    if (humanPath) positions.set(humanPath, { ...humanAnchorPosition });
     if (!moved) break;
   }
   if (centerPath && nodesByPath.get(centerPath)?.kind === "persona") positions.set(centerPath, { x: 0, y: 0, z: 0 });
+  if (humanPath) positions.set(humanPath, { ...humanAnchorPosition });
   // Flatten residual vertical drift only for the flat orbital plane.
   if (style === "orbital") for (const point of positions.values()) point.y = Math.max(-1.5, Math.min(1.5, point.y));
 

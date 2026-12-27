@@ -149,13 +149,13 @@ export function MemoryMap({
 
   return (
     <div className="flex h-full w-full flex-col">
-      <div className="flex h-[50px] shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-border px-3 text-xs">
+      <div className="flex h-[50px] shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap border-b border-border px-3 text-xs">
         <label className="inline-flex shrink-0 items-center gap-1 text-muted">
           <span>Mode</span>
           <select
             value={mapMode}
             onChange={(event) => setMapMode(event.target.value as "orbital" | "strata")}
-            className="field h-7 w-auto min-w-[150px] py-0 text-xs"
+            className="field h-7 w-auto min-w-[142px] py-0 text-xs"
             title="Map visualizer"
           >
             <option value="orbital">Orbital 3D map</option>
@@ -163,8 +163,67 @@ export function MemoryMap({
           </select>
         </label>
         {mapMode === "orbital" ? (
+          <>
+            <label className="inline-flex shrink-0 items-center gap-1 text-muted">
+              <span>Style</span>
+              <select
+                value={layoutStyle}
+                onChange={(event) => setLayoutStyle(event.target.value as MemoryLayoutStyle)}
+                className="field h-7 w-auto min-w-[136px] py-0 text-xs"
+                title="Placement preset"
+              >
+                <option value="orbital">Solar orbits (flat)</option>
+                <option value="sphere">3D sphere shells</option>
+                <option value="clusters">Folder clusters (3D)</option>
+              </select>
+            </label>
+            <label className="inline-flex shrink-0 items-center gap-1 text-muted">
+              <span>Look</span>
+              <select
+                value={orbTheme}
+                onChange={(event) => setOrbTheme(event.target.value as OrbTheme)}
+                className="field h-7 w-auto min-w-[124px] py-0 text-xs"
+                title="Orb shader style"
+              >
+                <option value="cosmic">Cosmic orbs</option>
+                <option value="iridescent">Iridescent orbs</option>
+              </select>
+            </label>
+          </>
+        ) : null}
+        {mapMode === "orbital" && stats ? (
+          <span className="hidden shrink-0 text-[10px] tabular-nums text-muted-light lg:inline" title="Live renderer rate and visible memory dots">
+            {stats.fps} fps / {stats.nodes} dots
+          </span>
+        ) : null}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {onToggleExpand ? (
+            <button
+              type="button"
+              className="chip h-7"
+              onClick={onToggleExpand}
+              title={expanded ? "Return to split view" : "Full-window memory map"}
+            >
+              {expanded ? "Exit full" : "Full screen"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {mapMode === "orbital" && editing ? (
+        <div className="shrink-0 border-b border-border bg-surface-secondary/40 px-3 py-1.5 text-[11px] text-muted">
+          Drag groups to move them around the map. Positions are saved automatically; Reset restores the default layout.
+        </div>
+      ) : null}
+
+      <div className="relative min-h-0 flex-1" style={{ backgroundColor: "var(--color-surface)" }}>
+        {mapMode === "strata" ? (
+          <MemoryStrata files={files} commits={commits} onOpen={onOpen} />
+        ) : (
+          <>
+        <div className="pointer-events-auto absolute left-3 top-3 z-30 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface/85 p-1.5 text-[11px] shadow-card backdrop-blur">
           <label
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-muted transition-colors hover:text-ink-800"
+            className="inline-flex cursor-pointer items-center gap-1.5 px-1 text-muted transition-colors hover:text-ink-800"
             title="Files not linked or mentioned by any other memory file (orphans). Hidden/shown in place without resetting the view."
           >
             <input
@@ -174,40 +233,6 @@ export function MemoryMap({
               onChange={(event) => setShowOrphans(event.target.checked)}
             />
             <span>Unreferenced</span>
-          </label>
-        ) : null}
-        {mapMode === "orbital" && stats ? (
-          <span className="shrink-0 text-[10px] tabular-nums text-muted-light" title="Live renderer rate and visible memory dots">
-            {stats.fps} fps / {stats.nodes} dots
-          </span>
-        ) : null}
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          {mapMode === "orbital" ? (
-            <>
-          <label className="inline-flex items-center gap-1 text-muted">
-            <span>Style</span>
-            <select
-              value={layoutStyle}
-              onChange={(event) => setLayoutStyle(event.target.value as MemoryLayoutStyle)}
-              className="field h-7 w-auto min-w-[142px] py-0 text-xs"
-              title="Placement preset"
-            >
-              <option value="orbital">Solar orbits (flat)</option>
-              <option value="sphere">3D sphere shells</option>
-              <option value="clusters">Folder clusters (3D)</option>
-            </select>
-          </label>
-          <label className="inline-flex items-center gap-1 text-muted">
-            <span>Look</span>
-            <select
-              value={orbTheme}
-              onChange={(event) => setOrbTheme(event.target.value as OrbTheme)}
-              className="field h-7 w-auto min-w-[136px] py-0 text-xs"
-              title="Orb shader style"
-            >
-              <option value="cosmic">Cosmic orbs</option>
-              <option value="iridescent">Iridescent orbs</option>
-            </select>
           </label>
           <button
             type="button"
@@ -254,7 +279,6 @@ export function MemoryMap({
                 }
                 if (resetTimerRef.current !== undefined) window.clearTimeout(resetTimerRef.current);
                 setResetArmed(false);
-                // Keep a backup so an accidental Reset can be undone.
                 if (Object.keys(offsets).length > 0) setBackupOffsets(offsets);
                 setOffsets({});
                 setOffsetsVersion((value) => value + 1);
@@ -269,32 +293,7 @@ export function MemoryMap({
               {resetArmed ? "Confirm reset" : "Reset"}
             </button>
           ) : null}
-            </>
-          ) : null}
-          {onToggleExpand ? (
-            <button
-              type="button"
-              className="chip h-7"
-              onClick={onToggleExpand}
-              title={expanded ? "Return to split view" : "Full-window memory map"}
-            >
-              {expanded ? "Exit full" : "Full screen"}
-            </button>
-          ) : null}
         </div>
-      </div>
-
-      {mapMode === "orbital" && editing ? (
-        <div className="shrink-0 border-b border-border bg-surface-secondary/40 px-3 py-1.5 text-[11px] text-muted">
-          Drag groups to move them around the map. Positions are saved automatically; Reset restores the default layout.
-        </div>
-      ) : null}
-
-      <div className="relative min-h-0 flex-1" style={{ backgroundColor: "var(--color-surface)" }}>
-        {mapMode === "strata" ? (
-          <MemoryStrata files={files} commits={commits} onOpen={onOpen} />
-        ) : (
-          <>
         <MemoryMap3D
           files={files}
           onOpen={onOpen}

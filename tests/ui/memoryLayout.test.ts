@@ -66,6 +66,15 @@ describe("layoutMemory", () => {
     expect(folders.get("notes")).toBe(1);
   });
 
+  it("places the human core anchor beside the persona at the center", () => {
+    const layout = layoutMemory(files);
+    const persona = layout.nodes.find((node) => node.path === "system/persona.md")!;
+    const human = layout.nodes.find((node) => node.path === "system/human/miro.md")!;
+    expect(persona.position).toEqual({ x: 0, y: 0, z: 0 });
+    expect(Math.hypot(human.position.x, human.position.y, human.position.z)).toBeLessThan(6);
+    expect(layout.edges).toContainEqual({ from: "system/persona.md", to: "system/human/miro.md" });
+  });
+
   it("keeps the persona at the center and connects every file through a folder hub", () => {
     const layout = layoutMemory(files);
     const persona = layout.nodes.find((node) => node.path === "system/persona.md")!;

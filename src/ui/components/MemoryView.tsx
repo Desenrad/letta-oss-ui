@@ -627,11 +627,11 @@ export function MemoryView() {
             </div>
           ) : (
             <>
-              <div className="flex items-center gap-2 border-b border-border px-5 py-2.5">
-                <div className="min-w-0 flex-1">
+              <div className="flex h-[50px] shrink-0 items-center gap-2 border-b border-border px-5">
+                <div className="min-w-0 flex-1 leading-tight">
                   <div className="truncate font-mono text-sm text-ink-900">{file.path}</div>
                   {file.description && (
-                    <div className="truncate text-xs text-muted">{file.description}</div>
+                    <div className="truncate text-[11px] leading-tight text-muted">{file.description}</div>
                   )}
                 </div>
                 {mode.kind === "view" && file.kind === "markdown" && (

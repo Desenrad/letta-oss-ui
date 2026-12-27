@@ -217,7 +217,7 @@ export function MemoryMap3D({
       controls.enableDamping = true;
       controls.dampingFactor = 0.12;
       controls.minDistance = 2;
-      controls.maxDistance = framing * 4;
+      controls.maxDistance = framing * 12;
       if (cameraRestoreRef.current) {
         const saved = cameraRestoreRef.current;
         camera.position.set(saved.p[0], saved.p[1], saved.p[2]);
@@ -799,6 +799,148 @@ export function MemoryMap3D({
       starPoints.renderOrder = -30;
       scene.add(starPoints);
 
+      // ---- Fly-through space field -----------------------------------------
+      // Thousands of dust motes and planet sprites live in a box that is wrapped
+      // around the camera in the vertex shader. Each particle is drawn only at
+      // its nearest periodic image and only inside a far radius, so flying fast
+      // gives a dense space-simulator rush of planets and dust passing by while
+      // keeping the draw cost flat.
+      const FLIGHT_DUST = 3600;
+      const FLIGHT_PLANETS = 140;
+      const FLIGHT_TOTAL = FLIGHT_DUST + FLIGHT_PLANETS;
+      const FLIGHT_BOX = 900;
+      const FLIGHT_FAR = 400;
+      let flightSeed = 0x9e3779b9;
+      const flightRand = () => {
+        flightSeed = (Math.imul(flightSeed, 1664525) + 1013904223) >>> 0;
+        return flightSeed / 4294967296;
+      };
+      const flightPositions = new Float32Array(FLIGHT_TOTAL * 3);
+      const flightSizes = new Float32Array(FLIGHT_TOTAL);
+      const flightKinds = new Float32Array(FLIGHT_TOTAL);
+      const flightColors = new Float32Array(FLIGHT_TOTAL * 3);
+      const dustPalette = [
+        [0.82, 0.92, 1.0],
+        [0.62, 0.86, 1.0],
+        [1.0, 0.9, 0.72],
+        [0.78, 1.0, 0.94],
+        [0.92, 0.84, 1.0],
+      ];
+      const planetPalette = [
+        [0.78, 0.65, 0.48],
+        [0.48, 0.62, 0.78],
+        [0.72, 0.48, 0.4],
+        [0.45, 0.7, 0.64],
+        [0.68, 0.58, 0.82],
+        [0.82, 0.74, 0.52],
+        [0.58, 0.66, 0.74],
+      ];
+      for (let i = 0; i < FLIGHT_TOTAL; i += 1) {
+        flightPositions[i * 3] = (flightRand() - 0.5) * FLIGHT_BOX;
+        flightPositions[i * 3 + 1] = (flightRand() - 0.5) * FLIGHT_BOX * 0.72;
+        flightPositions[i * 3 + 2] = (flightRand() - 0.5) * FLIGHT_BOX;
+        if (i < FLIGHT_PLANETS) {
+          flightKinds[i] = flightRand() < 0.22 ? 2 : 1;
+          flightSizes[i] = 0.55 + flightRand() * 2.6;
+          const palette = planetPalette[Math.floor(flightRand() * planetPalette.length)]!;
+          flightColors[i * 3] = palette[0]!;
+          flightColors[i * 3 + 1] = palette[1]!;
+          flightColors[i * 3 + 2] = palette[2]!;
+        } else {
+          flightKinds[i] = 0;
+          flightSizes[i] = 0.018 + flightRand() * 0.09;
+          const palette = dustPalette[Math.floor(flightRand() * dustPalette.length)]!;
+          flightColors[i * 3] = palette[0]!;
+          flightColors[i * 3 + 1] = palette[1]!;
+          flightColors[i * 3 + 2] = palette[2]!;
+        }
+      }
+      const flightGeometry = new THREE.BufferGeometry();
+      flightGeometry.setAttribute("position", new THREE.BufferAttribute(flightPositions, 3));
+      flightGeometry.setAttribute("aSize", new THREE.BufferAttribute(flightSizes, 1));
+      flightGeometry.setAttribute("aKind", new THREE.BufferAttribute(flightKinds, 1));
+      flightGeometry.setAttribute("aColor", new THREE.BufferAttribute(flightColors, 3));
+      const flightMaterial = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        blending: THREE.NormalBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uOpacity: { value: 1 },
+          uBox: { value: FLIGHT_BOX },
+          uFar: { value: FLIGHT_FAR },
+          uProjectionScale: { value: 600 },
+        },
+        vertexShader: `
+          attribute float aSize;
+          attribute float aKind;
+          attribute vec3 aColor;
+          uniform float uTime;
+          uniform float uBox;
+          uniform float uFar;
+          uniform float uProjectionScale;
+          varying vec3 vColor;
+          varying float vKind;
+          varying float vFade;
+          void main() {
+            vec3 rel = mod(position - cameraPosition + vec3(uBox * 0.5), vec3(uBox)) - vec3(uBox * 0.5);
+            vec3 world = cameraPosition + rel;
+            vec4 mv = viewMatrix * vec4(world, 1.0);
+            float dist = length(rel);
+            float visible = smoothstep(uFar, uFar * 0.62, dist) * smoothstep(2.0, 4.5, dist);
+            if (mv.z > -0.35 || visible <= 0.001) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+              gl_PointSize = 0.0;
+              return;
+            }
+            float px = (aSize * 2.0 * uProjectionScale) / max(0.5, -mv.z);
+            gl_PointSize = clamp(px, aKind < 0.5 ? 1.0 : 2.2, 96.0);
+            vColor = aColor;
+            vKind = aKind;
+            vFade = visible;
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uOpacity;
+          varying vec3 vColor;
+          varying float vKind;
+          varying float vFade;
+          void main() {
+            vec2 p = gl_PointCoord - 0.5;
+            float d = length(p) * 2.0;
+            if (vKind < 0.5) {
+              if (d > 1.0) discard;
+              float core = pow(max(0.0, 1.0 - d), 2.2);
+              float twinkle = 0.72 + 0.28 * sin(uTime * 3.0 + (vColor.r + vColor.g * 2.0 + vColor.b * 3.0) * 80.0);
+              gl_FragColor = vec4(vColor * (0.7 + 0.5 * core), core * twinkle * vFade * uOpacity);
+              return;
+            }
+            float ringValue = length(vec2(p.x / 0.52, p.y / 0.17));
+            bool inRing = vKind > 1.5 && ringValue > 0.7 && ringValue < 1.08;
+            if (d > 1.0 && !inRing) discard;
+            float z = sqrt(max(0.0, 1.0 - d * d));
+            vec3 n = vec3(p.x * 2.0, -p.y * 2.0, z);
+            float shade = 0.32 + 0.76 * max(0.0, dot(n, normalize(vec3(-0.55, 0.65, 0.55))));
+            float rim = pow(1.0 - z, 2.2) * 0.32;
+            vec3 col = vColor * (shade + rim);
+            float alpha = d < 1.0 ? smoothstep(1.0, 0.9, d) * vFade * uOpacity : 0.0;
+            if (inRing) {
+              float ringAlpha = smoothstep(1.08, 0.98, ringValue) * smoothstep(0.7, 0.8, ringValue);
+              col = mix(col, vec3(0.95, 0.85, 0.66), ringAlpha * 0.85);
+              alpha = max(alpha, ringAlpha * vFade * uOpacity * 0.9);
+            }
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+      });
+      const flightPoints = new THREE.Points(flightGeometry, flightMaterial);
+      flightPoints.frustumCulled = false;
+      flightPoints.renderOrder = -18;
+      scene.add(flightPoints);
+
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
       const canvas = renderer.domElement;
@@ -1009,6 +1151,8 @@ export function MemoryMap3D({
 
       const projected = new THREE.Vector3();
       const cameraForward = new THREE.Vector3();
+      const frameStartPos = new THREE.Vector3();
+      const frameDelta = new THREE.Vector3();
       const lockPivot = () => {
         camera.getWorldDirection(cameraForward);
         controls.target.copy(camera.position).addScaledVector(cameraForward, PIVOT_DISTANCE);
@@ -1089,6 +1233,12 @@ export function MemoryMap3D({
         updateParticles(dt);
         diskMaterial.uniforms.uTime.value = nowMs / 1000;
         accretionDisk.rotation.y = nowMs * 0.000012;
+        flightMaterial.uniforms.uTime.value = nowMs / 1000;
+        flightMaterial.uniforms.uOpacity.value = Math.min(1, app.starOpacity * 0.95 + 0.08);
+        flightMaterial.uniforms.uProjectionScale.value =
+          (element.clientHeight || height) /
+          (2 * Math.tan((camera.fov * Math.PI) / 360));
+        frameStartPos.copy(camera.position);
         if (Math.abs(zoomVelocity) > 0.01) {
           camera.getWorldDirection(cameraForward);
           camera.position.addScaledVector(cameraForward, zoomVelocity * dt);
@@ -1117,9 +1267,26 @@ export function MemoryMap3D({
         lockPivot();
         controls.update();
         lockPivot();
+        // Invisible outer wall: 3x the old limit. When the camera reaches it,
+        // stop along the flight path instead of radially snapping the position,
+        // so hitting the wall never rotates or slides the view angle.
+        const wallRadius = framing * 9;
         const cameraDistance = camera.position.length();
         if (cameraDistance < 3) camera.position.setLength(3);
-        else if (cameraDistance > framing * 3) camera.position.setLength(framing * 3);
+        else if (cameraDistance > wallRadius) {
+          frameDelta.subVectors(camera.position, frameStartPos);
+          const a = frameDelta.lengthSq();
+          const b = 2 * frameStartPos.dot(frameDelta);
+          const c = frameStartPos.lengthSq() - wallRadius * wallRadius;
+          const discriminant = b * b - 4 * a * c;
+          let t = 0;
+          if (a > 1e-8 && discriminant >= 0) {
+            const root = (-b + Math.sqrt(discriminant)) / (2 * a);
+            t = Math.max(0, Math.min(1, root));
+          }
+          camera.position.copy(frameStartPos).addScaledVector(frameDelta, t);
+          lockPivot();
+        }
         if (activeDrag) {
           const { entries, basePositions, baseBucket, delta, bucket } = activeDrag;
           const k = 1 - Math.exp(-13 * dt);
@@ -1282,6 +1449,9 @@ export function MemoryMap3D({
         scene.remove(starPoints);
         starGeometry.dispose();
         starMaterial.dispose();
+        scene.remove(flightPoints);
+        flightGeometry.dispose();
+        flightMaterial.dispose();
         for (const bucketLabel of bucketLabelElements.values()) bucketLabel.remove();
         scene.remove(orbMesh);
         orbMaterial.dispose();
