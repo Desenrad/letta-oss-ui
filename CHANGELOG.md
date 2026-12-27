@@ -544,6 +544,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Harness long-run/research supervisor (auto-continue, gates, caps, UI, /research /longrun)
 - Runtime-level supervisor persists PLAN/PROGRESS/state files, verifies plan/deliverable/research gates, auto-continues across turns, detects stalls/no-progress, caps turns/time, and exposes status bar, Stop/Resume/Dismiss, compact continuation cards, and /research /longrun commands.
 
+### Merge supervisor run timings and accumulate file-change counts live
+- Auto-continued supervisor turns stay in one turn group with continuous elapsed time and one cumulative footer; running status adds -removed/+added line counts as edits stream; no-progress detector no longer fooled by harness PROGRESS log.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

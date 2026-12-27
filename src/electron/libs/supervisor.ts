@@ -235,18 +235,18 @@ function collectTurnEvidence(
 }
 
 function artifactHash(state: SupervisorState): string {
+  // PROGRESS.md is appended by the harness after every turn, so it cannot be
+  // part of the progress signal; PLAN.md and the deliverable reflect agent work.
   const plan = readTextIfExists(state.planPath) ?? "";
-  const progress = readTextIfExists(state.progressPath) ?? "";
   const deliverable = readTextIfExists(state.deliverablePath) ?? "";
-  return hashText(`${plan}\n---\n${progress}\n---\n${deliverable}`);
+  return hashText(`${plan}\n---\n${deliverable}`);
 }
 
 function turnFingerprint(rows: ChatRow[]): string {
   const calls = rows
     .filter((row): row is ChatToolRow => row.kind === "tool_call")
     .map((row) => `${row.toolName}:${stableValue(row.toolInput).slice(0, 300)}:${(row.result?.content ?? "").slice(0, 160)}`);
-  const texts = rows.filter((row) => row.kind === "assistant").map((row) => `${"text" in row ? row.text.length : 0}`);
-  return hashText(`${calls.join("|")}\n${texts.join(",")}`);
+  return hashText(calls.join("|"));
 }
 
 function parseAgentStatus(text: string): "continue" | "complete" | "blocked" | null {
@@ -499,6 +499,7 @@ export function startSupervisor(input: {
     "utf8",
   );
   states.set(input.conversationId, state);
+  state.lastArtifactHash = artifactHash(state);
   saveState(state);
   notify(publicState(state));
   return state;
@@ -652,13 +653,14 @@ export function handleSupervisorTurnFinished(
   state.planDone = plan.done;
   state.planTotal = plan.total;
 
+  const toolProgress =
+    evidence.toolCalls > 0 && (!previousFingerprint || fingerprint !== previousFingerprint);
   const madeProgress =
-    !previousFingerprint ||
-    fingerprint !== previousFingerprint ||
     currentArtifact !== previousArtifact ||
     evidence.addedQueries > 0 ||
     evidence.addedPages > 0 ||
-    evidence.addedUrls > 0;
+    evidence.addedUrls > 0 ||
+    toolProgress;
   state.noProgress = madeProgress ? 0 : (state.noProgress ?? 0) + 1;
   state.lastFingerprint = fingerprint;
   state.lastArtifactHash = currentArtifact;

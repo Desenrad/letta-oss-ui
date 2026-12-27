@@ -434,7 +434,10 @@ export function ChatView() {
       }
     };
     for (const row of visibleRows) {
-      if (row.kind === "user") {
+      // Supervisor auto-continuations are not a new user turn: keep them on
+      // the same spline/turn group so the run's elapsed time and change totals
+      // stay merged with no artificial seam.
+      if (row.kind === "user" && !row.supervisorAuto) {
         flush();
         groups.push({ key: row.key, user: row });
       } else {
@@ -446,6 +449,7 @@ export function ChatView() {
   }, [visibleRows]);
 
   const running = activeId ? chat.running : pendingFirstMessage !== null;
+  const liveChanges = groupChangeTotals(turnGroups[turnGroups.length - 1]?.agents ?? []);
   // Tasks the agent made this conversation: TaskCreate/TaskUpdate (Claude
   // toolset) or UpdatePlan (Codex/Letta toolsets, which local models use).
   const tasks = useMemo(() => {
@@ -981,13 +985,16 @@ export function ChatView() {
               const agents = group.agents ?? [];
               const isLastGroup = group.key === turnGroups[turnGroups.length - 1]?.key;
               const runningGroup = running && isLastGroup;
-              const recovered = !runningGroup ? recoverGroupStats(agents) : null;
+              const mergedRun = agents.some((row) => row.kind === "user" && row.supervisorAuto);
+              const recovered = !runningGroup || mergedRun ? recoverGroupStats(agents) : null;
               const terminalStats =
-                isLastGroup && chat.lastTurn
-                  ? chat.lastTurn
-                  : recovered && recovered.tokens > 0
-                    ? recovered
-                    : null;
+                mergedRun && recovered
+                  ? recovered
+                  : isLastGroup && chat.lastTurn
+                    ? chat.lastTurn
+                    : recovered && recovered.tokens > 0
+                      ? recovered
+                      : null;
               const changes = groupChangeTotals(agents);
               return (
                 <div
@@ -1083,6 +1090,19 @@ export function ChatView() {
                     title="Measured generation speed for the running turn (generated tokens over active streaming time; prefill and tool waits excluded)"
                   >
                     ~{liveTps} tok/s
+                  </span>
+                ) : null}
+                {liveChanges.removed > 0 || liveChanges.added > 0 ? (
+                  <span
+                    className="inline-flex items-center gap-1 tabular-nums text-xs"
+                    title="File line changes so far in this turn/run; updates as files are written or edited"
+                  >
+                    {liveChanges.removed > 0 ? (
+                      <span className="text-error">-{liveChanges.removed}</span>
+                    ) : null}
+                    {liveChanges.added > 0 ? (
+                      <span className="text-success">+{liveChanges.added}</span>
+                    ) : null}
                   </span>
                 ) : null}
               </div>

@@ -794,9 +794,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           // The search row belongs to the message that was just sent; once its
           // turn is running the conversation's own rows are the record.
           webSearch: null,
-          ...patchChat(state, event.conversationId, () => ({
+          ...patchChat(state, event.conversationId, (existing) => ({
             running: true,
-            startedAt: Date.now(),
+            // Supervisor continuations are one seamless run: keep the original
+            // start so the live elapsed time and cumulative footer do not reset.
+            startedAt:
+              event.autoContinuation && existing.startedAt ? existing.startedAt : Date.now(),
             error: null,
             activity: "Starting",
             lastTurnCancelled: false,
@@ -809,6 +812,31 @@ export const useAppStore = create<AppState>((set, get) => ({
           const supervisors = { ...state.supervisors };
           if (event.state) supervisors[event.conversationId] = event.state;
           else delete supervisors[event.conversationId];
+          const chat = state.chats[event.conversationId];
+          if (!chat || !event.state) return { supervisors };
+          const active = event.state.status === "running" || event.state.status === "continuing";
+          if (active) {
+            // Keep the chat visually running through the short gap between
+            // supervisor turns, so no artificial "turn ended" footer flashes.
+            return {
+              supervisors,
+              ...patchChat(state, event.conversationId, (existing) => ({
+                running: true,
+                startedAt: existing.startedAt ?? event.state!.startedAt,
+                error: null,
+              })),
+            };
+          }
+          if (["completed", "stopped", "stalled", "blocked", "failed", "paused"].includes(event.state.status)) {
+            return {
+              supervisors,
+              ...patchChat(state, event.conversationId, () => ({
+                running: false,
+                activity: null,
+                approvals: [],
+              })),
+            };
+          }
           return { supervisors };
         });
         break;
@@ -946,6 +974,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           get().modelOverrides[event.conversationId] ??
           get().settings?.lastModel ??
           get().conversations.find((item) => item.id === event.conversationId)?.model;
+        const supervisorActive = ["running", "continuing"].includes(
+          get().supervisors[event.conversationId]?.status ?? "",
+        );
         const finishedLastTurn = finishedTurn ?? chat?.lastTurn;
         if (finishedLastTurn) {
           saveLastTurn(event.conversationId, {
@@ -962,7 +993,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           })(),
           ...patchChat(state, event.conversationId, () => ({
             running: false,
-            startedAt: undefined,
+            startedAt: supervisorActive ? chat?.startedAt : undefined,
             liveTps: undefined,
             lastTurn: finishedTurn ?? chat?.lastTurn,
             lastTurnCancelled: Boolean(event.cancelled || event.error),

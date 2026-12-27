@@ -664,7 +664,7 @@ export type FilePreviewResult = {
 /** Main -> renderer push events. */
 export type AppEvent =
   | { type: "connection"; state: ConnectionState }
-  | { type: "turn.started"; conversationId: string }
+  | { type: "turn.started"; conversationId: string; autoContinuation?: boolean }
   | { type: "turn.rows"; conversationId: string; rows: ChatRow[] }
   | { type: "turn.rows.removed"; conversationId: string; keys: string[] }
   | { type: "turn.activity"; conversationId: string; activity: string | null }

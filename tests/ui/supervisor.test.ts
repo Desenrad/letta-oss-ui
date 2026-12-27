@@ -130,6 +130,19 @@ describe("supervisor turn decisions", () => {
     dismissSupervisor("conv-c");
   });
 
+
+  it("stalls after two turns with no tool, evidence or artifact progress", () => {
+    const dir = tempDir();
+    configureSupervisorHooks({ emit: () => undefined, continueRun: () => undefined, isTurnActive: () => false });
+    startSupervisor({ conversationId: "conv-e", mode: "long", goal: "Build a complete artifact", cwd: dir });
+    const textOnly = [{ kind: "assistant", key: "a1", text: "Still thinking. SUPERVISOR_STATUS: continue" }] as never;
+    handleSupervisorTurnFinished("conv-e", textOnly, {});
+    handleSupervisorTurnFinished("conv-e", textOnly, {});
+    const saved = JSON.parse(readFileSync(join(dir, ".letta", "runs", "conv-e", "state.json"), "utf8"));
+    expect(saved.status).toBe("stalled");
+    dismissSupervisor("conv-e");
+  });
+
   it("stalls on repeated identical tool actions", () => {
     const dir = tempDir();
     configureSupervisorHooks({ emit: () => undefined, continueRun: () => undefined, isTurnActive: () => false });

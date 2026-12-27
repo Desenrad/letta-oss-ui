@@ -250,6 +250,8 @@ type Turn = {
   finished: boolean;
   /** The conversation's first turn, after which the chat gets its real name. */
   firstTurn: boolean;
+  /** Automatic supervisor continuation turn (no user seam). */
+  autoContinuation?: boolean;
   /** Something already came back this turn: a later send is a continuation, not a boot. */
   responded: boolean;
   /** Effective model handle for usage accounting. */
@@ -1986,6 +1988,7 @@ export async function sendMessage(
     interrupted: false,
     finished: false,
     firstTurn: !input.conversationId,
+    autoContinuation: Boolean(options?.fromSupervisor),
     responded: false,
     model: effectiveModel,
     session: sdk.resumeSession(conversation.id, {
@@ -2037,7 +2040,11 @@ export async function sendMessage(
     }),
   };
   turns.set(conversation.id, turn);
-  emit({ type: "turn.started", conversationId: conversation.id });
+  emit({
+    type: "turn.started",
+    conversationId: conversation.id,
+    ...(turn.autoContinuation ? { autoContinuation: true } : {}),
+  });
   void runTurn(turn, [...queued, outboundText].join("\n\n"), input.otid, searchMode);
 
   return conversation;
