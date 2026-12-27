@@ -606,6 +606,37 @@ export function ChatView() {
     return candidates.some((row) => row.kind !== "user" && row.kind !== "compaction");
   }, [chat.rows]);
   const warmupHint = running && !turnHasOutput && elapsed >= 10;
+  // When the user scrolls up, keep the latest completed turn's end marker and
+  // totals docked above the composer instead of losing them above the viewport.
+  const stickyTurn = useMemo(() => {
+    if (turnGroups.length === 0) return null;
+    let index = turnGroups.length - 1;
+    if (running && index >= 0) index -= 1;
+    while (index >= 0 && !(turnGroups[index]?.agents?.length)) index -= 1;
+    if (index < 0) return null;
+    const group = turnGroups[index]!;
+    const agents = group.agents ?? [];
+    const isLast = index === turnGroups.length - 1;
+    const mergedRun = agents.some((row) => row.kind === "user" && row.supervisorAuto);
+    const recovered = recoverGroupStats(agents);
+    const stats =
+      mergedRun && recovered
+        ? recovered
+        : isLast && chat.lastTurn
+          ? chat.lastTurn
+          : recovered.tokens > 0
+            ? recovered
+            : null;
+    const changes = groupChangeTotals(agents);
+    if (
+      (!stats || (!stats.tokens && !stats.seconds)) &&
+      changes.added === 0 &&
+      changes.removed === 0
+    ) {
+      return null;
+    }
+    return { stats, changes, cancelled: isLast && Boolean(chat.lastTurnCancelled) };
+  }, [turnGroups, running, chat.lastTurn, chat.lastTurnCancelled]);
   const subagentReplies = useMemo(
     () =>
       isSubagent
@@ -1130,7 +1161,7 @@ export function ChatView() {
         )}
       </div>
 
-      {!following && visibleRows.length > 0 && (
+      {!following && visibleRows.length > 0 && !stickyTurn && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[180px] z-30 flex justify-center">
           <button
             type="button"
@@ -1264,6 +1295,46 @@ export function ChatView() {
               />
             </div>
           )}
+          {!following && stickyTurn ? (
+            <div className="pointer-events-auto mx-auto mb-1.5 w-full max-w-[1400px] px-6">
+              <button
+                type="button"
+                onClick={follow}
+                className="ml-auto flex items-center gap-1.5 rounded-full border border-border bg-surface/95 px-3 py-1 text-[11px] text-ink-800 shadow-card backdrop-blur transition-colors hover:bg-surface-tertiary"
+                title="Jump to latest - latest turn end check and totals"
+                aria-label="Jump to latest and show turn end stats"
+              >
+                <span
+                  className={`inline-grid h-[17px] w-[17px] shrink-0 place-items-center rounded-full border bg-[#090e16] text-[10px] leading-none ${
+                    stickyTurn.cancelled
+                      ? "border-error/65 text-error shadow-[0_0_9px_rgba(255,107,107,0.35)]"
+                      : "border-accent/40 text-accent shadow-[0_0_9px_rgba(154,245,220,0.35)]"
+                  }`}
+                  aria-hidden="true"
+                >
+                  {stickyTurn.cancelled ? "\u2717" : "\u2713"}
+                </span>
+                {stickyTurn.stats && (stickyTurn.stats.tokens || stickyTurn.stats.seconds) ? (
+                  <span className="inline-flex items-center gap-1 tabular-nums text-[11px] text-muted">
+                    {stickyTurn.stats.seconds ? `${formatDuration(stickyTurn.stats.seconds)} - ` : ""}
+                    Turn tok - {Math.round(stickyTurn.stats.tokens ?? 0).toLocaleString()}
+                  </span>
+                ) : null}
+                {(stickyTurn.changes.added > 0 || stickyTurn.changes.removed > 0) &&
+                stickyTurn.stats &&
+                (stickyTurn.stats.tokens || stickyTurn.stats.seconds)
+                  ? <span className="text-muted-light">-</span>
+                  : null}
+                {stickyTurn.changes.removed > 0 ? (
+                  <span className="tabular-nums text-[11px] text-error">-{stickyTurn.changes.removed}</span>
+                ) : null}
+                {stickyTurn.changes.added > 0 ? (
+                  <span className="tabular-nums text-[11px] text-success">+{stickyTurn.changes.added}</span>
+                ) : null}
+                <ArrowDownIcon className="h-3 w-3 text-muted" />
+              </button>
+            </div>
+          ) : null}
           <div className="pointer-events-auto">
             <Composer disabled={!ready || isSubagent} disabledReason={isSubagent ? "Sub-agent transcript (view only)" : undefined} />
           </div>

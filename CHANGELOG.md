@@ -550,6 +550,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Bake deep-research skill into the harness
 - App startup seeds canonical deep-research skill + script into ~/.letta/skills with a revision marker, preserving user edits and backing up unknown copies; packaged builds include bundled-skills.
 
+### Strata memory map mode (research phase 1) + sticky turn-end line when scrolled up
+- Memory Map Mode selector adds Strata time-column visualizer using real git history (recency/staleness/edits/search/folder/time scrub/open file); memoryLog reads preview local backend path. Latest turn checkmark/totals dock above composer while scrolled up.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

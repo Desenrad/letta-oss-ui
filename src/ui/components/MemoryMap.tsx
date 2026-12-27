@@ -8,6 +8,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { DEFAULT_MAP_APPEARANCE, MemoryMap3D, type BucketOffsets, type MapAppearance } from "./MemoryMap3D";
+import { MemoryStrata } from "./MemoryStrata";
+import type { MemoryCommit } from "../types";
 import type { MemoryLayoutStyle } from "./memoryLayout";
 
 const EMPTY_MEMORY_FILES: never[] = [];
@@ -57,11 +59,16 @@ export function MemoryMap({
   onToggleExpand?: () => void;
 }) {
   const allFiles = useAppStore((state) => state.memory?.files ?? EMPTY_MEMORY_FILES);
+  const agentId = useAppStore((state) => state.agentId);
   // MEMORY.md files are folder indexes, not content; keep them out of the graph.
   const files = useMemo(
     () => allFiles.filter((file) => !/(^|\/)MEMORY\.md$/i.test(file.path)),
     [allFiles],
   );
+  const [mapMode, setMapMode] = useState<"orbital" | "strata">(() =>
+    readStored<"orbital" | "strata">("oss-ui.map.mode", "orbital", ["orbital", "strata"]),
+  );
+  const [commits, setCommits] = useState<MemoryCommit[]>([]);
   const [showOrphans, setShowOrphans] = useState(() => readStored<boolean>(ORPHANS_KEY, false));
   const [layoutStyle, setLayoutStyle] = useState<MemoryLayoutStyle>(() =>
     readStored<MemoryLayoutStyle>("oss-ui.map.style", "clusters", ["orbital", "sphere", "clusters"]),
@@ -86,6 +93,22 @@ export function MemoryMap({
   const [showColors, setShowColors] = useState(false);
   const [stats, setStats] = useState<{ fps: number; nodes: number } | null>(null);
 
+  useEffect(() => saveStored("oss-ui.map.mode", mapMode), [mapMode]);
+  useEffect(() => {
+    if (mapMode !== "strata" || !agentId) return;
+    let cancelled = false;
+    window.bridge
+      .listMemoryLog(agentId, 300)
+      .then((log) => {
+        if (!cancelled) setCommits(Array.isArray(log) ? log : []);
+      })
+      .catch(() => {
+        if (!cancelled) setCommits([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mapMode, agentId, files.length]);
   useEffect(() => saveStored(ORPHANS_KEY, showOrphans), [showOrphans]);
   useEffect(() => saveStored("oss-ui.map.style", layoutStyle), [layoutStyle]);
   useEffect(() => saveStored("oss-ui.map.look", orbTheme), [orbTheme]);
@@ -127,24 +150,40 @@ export function MemoryMap({
   return (
     <div className="flex h-full w-full flex-col">
       <div className="flex h-[50px] shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-border px-3 text-xs">
-        <label
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-muted transition-colors hover:text-ink-800"
-          title="Files not linked or mentioned by any other memory file (orphans). Hidden/shown in place without resetting the view."
-        >
-          <input
-            type="checkbox"
-            className="accent-[var(--color-accent)]"
-            checked={showOrphans}
-            onChange={(event) => setShowOrphans(event.target.checked)}
-          />
-          <span>Unreferenced</span>
+        <label className="inline-flex shrink-0 items-center gap-1 text-muted">
+          <span>Mode</span>
+          <select
+            value={mapMode}
+            onChange={(event) => setMapMode(event.target.value as "orbital" | "strata")}
+            className="field h-7 w-auto min-w-[150px] py-0 text-xs"
+            title="Map visualizer"
+          >
+            <option value="orbital">Orbital 3D map</option>
+            <option value="strata">Strata (time column)</option>
+          </select>
         </label>
-        {stats ? (
+        {mapMode === "orbital" ? (
+          <label
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-muted transition-colors hover:text-ink-800"
+            title="Files not linked or mentioned by any other memory file (orphans). Hidden/shown in place without resetting the view."
+          >
+            <input
+              type="checkbox"
+              className="accent-[var(--color-accent)]"
+              checked={showOrphans}
+              onChange={(event) => setShowOrphans(event.target.checked)}
+            />
+            <span>Unreferenced</span>
+          </label>
+        ) : null}
+        {mapMode === "orbital" && stats ? (
           <span className="shrink-0 text-[10px] tabular-nums text-muted-light" title="Live renderer rate and visible memory dots">
             {stats.fps} fps / {stats.nodes} dots
           </span>
         ) : null}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {mapMode === "orbital" ? (
+            <>
           <label className="inline-flex items-center gap-1 text-muted">
             <span>Style</span>
             <select
@@ -230,6 +269,8 @@ export function MemoryMap({
               {resetArmed ? "Confirm reset" : "Reset"}
             </button>
           ) : null}
+            </>
+          ) : null}
           {onToggleExpand ? (
             <button
               type="button"
@@ -243,13 +284,17 @@ export function MemoryMap({
         </div>
       </div>
 
-      {editing ? (
+      {mapMode === "orbital" && editing ? (
         <div className="shrink-0 border-b border-border bg-surface-secondary/40 px-3 py-1.5 text-[11px] text-muted">
           Drag groups to move them around the map. Positions are saved automatically; Reset restores the default layout.
         </div>
       ) : null}
 
       <div className="relative min-h-0 flex-1" style={{ backgroundColor: "var(--color-surface)" }}>
+        {mapMode === "strata" ? (
+          <MemoryStrata files={files} commits={commits} onOpen={onOpen} />
+        ) : (
+          <>
         <MemoryMap3D
           files={files}
           onOpen={onOpen}
@@ -365,6 +410,8 @@ export function MemoryMap({
             </div>
           </div>
         ) : null}
+          </>
+        )}
       </div>
     </div>
   );

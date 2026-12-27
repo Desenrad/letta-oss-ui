@@ -26,11 +26,20 @@ function git(dir: string, args: string[]): Promise<string> {
  */
 function memoryDirs(agentId: string): string[] {
   const home = homedir();
-  return [
+  const dirs: string[] = [];
+  const localRoot = process.env.LETTA_LOCAL_BACKEND_DIR?.trim();
+  if (localRoot) {
+    dirs.push(
+      join(localRoot, "memfs", agentId, "memory"),
+      join(localRoot, "memfs", agentId),
+    );
+  }
+  dirs.push(
     join(home, ".letta", "agents", agentId, "memory"),
     join(home, ".letta", "lc-local-backend", "memfs", agentId, "memory"),
     join(home, ".letta", "lc-local-backend", "memfs", agentId),
-  ];
+  );
+  return dirs;
 }
 
 export async function listMemoryLog(agentId: string, limit = 100): Promise<MemoryCommit[]> {
