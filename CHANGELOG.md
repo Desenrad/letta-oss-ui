@@ -571,6 +571,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### CPU Die large-memory performance and camera controls
 - Adaptive bank grids, pixel-footprint LOD, batched chips and traces, capped decor/bloom during drag, sampled pulses, and right-drag pan with wider zoom/pitch so 600+ chip memories stay interactive and readable.
 
+### CPU Die subfolder buckets, board clipping, full orbital tilt
+- Subfolder buckets/labels/colors for large folders; contents clipped to CPU border; pitch orbit unlocked to +/-1.45 rad.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

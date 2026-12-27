@@ -78,13 +78,14 @@ function formatWhen(timestamp: number | null): string {
 }
 
 function chipMatches(chip: CpuChip, query: string, folder: string): boolean {
-  if (folder !== "all" && chip.folder !== folder) return false;
+  if (folder !== "all" && chip.bucket !== folder && chip.folder !== folder) return false;
   const q = query.trim().toLowerCase();
   if (!q) return true;
   return (
     chip.path.toLowerCase().includes(q) ||
     chip.description.toLowerCase().includes(q) ||
     chip.folder.toLowerCase().includes(q) ||
+    chip.bucket.toLowerCase().includes(q) ||
     chip.kind.toLowerCase().includes(q)
   );
 }
@@ -550,6 +551,14 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         ctx.stroke();
       }
 
+      // Everything drawn on the CPU (package, banks, traces, chips, glows) is
+      // clipped to the board silhouette so tall chiplets never break out of the
+      // CPU border when viewed at a narrow angle.
+      ctx.save();
+      ctx.beginPath();
+      topCorners.forEach((corner, index) => (index === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
+      ctx.closePath();
+      ctx.clip();
       // Central processor socket: the reasoning core (persona + human)
       const pkg = model.centerPackage;
       const quadAt = (cx: number, cz: number, w: number, d: number, y: number) => [
@@ -642,8 +651,9 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         const header = project(bank.x - bank.w / 2 + 3, bank.z - bank.d / 2 + 9, 1.0);
         ctx.font = "8px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = rgba(bank.color, 0.88);
+        const bankLabel = bank.folder.replace(/\//g, " / ").toUpperCase();
         ctx.fillText(
-          `DIMM${bankIndex + 1} // ${bank.folder.toUpperCase()} [${bank.count}]${bank.count >= 12 ? " THRM" : ""}`,
+          `DIMM${bankIndex + 1} // ${bankLabel} [${bank.count}]${bank.count >= 12 ? " THRM" : ""}`,
           header.sx,
           header.sy,
         );
@@ -1189,6 +1199,14 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+      ctx.restore();
+      // Redraw the board rim on top of the clipped contents.
+      ctx.beginPath();
+      topCorners.forEach((corner, index) => (index === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
+      ctx.closePath();
+      ctx.strokeStyle = "rgba(99,230,214,0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
 
       // Quarter-resolution bloom: bright-pass + blur + additive composite.
       // Feature-tested; auto-disables if frame times stay slow.
@@ -1309,7 +1327,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         camera.panZ += -x1c * sin + z1c * cos;
       } else {
         camera.yaw += dx * 0.008;
-        camera.pitch = Math.min(1.35, Math.max(0.45, camera.pitch - dy * 0.006));
+        camera.pitch = Math.min(1.45, Math.max(-1.45, camera.pitch - dy * 0.006));
       }
       if (reducedRef.current) drawRef.current?.();
       return;
@@ -1361,10 +1379,10 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         camera.yaw += 0.12;
         break;
       case "ArrowUp":
-        camera.pitch = Math.min(1.35, camera.pitch + 0.07);
+        camera.pitch = Math.min(1.45, camera.pitch + 0.07);
         break;
       case "ArrowDown":
-        camera.pitch = Math.max(0.45, camera.pitch - 0.07);
+        camera.pitch = Math.max(-1.45, camera.pitch - 0.07);
         break;
       case "+":
       case "=":

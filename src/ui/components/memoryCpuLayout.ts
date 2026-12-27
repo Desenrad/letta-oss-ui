@@ -14,6 +14,8 @@ export type CpuChip = {
   path: string;
   label: string;
   folder: string;
+  /** Bank bucket key (top folder or top/subfolder for large folders). */
+  bucket: string;
   kind: CpuChipKind;
   description: string;
   sizeKb: number;
@@ -85,7 +87,7 @@ const BANK_PAD = 7;
 const BANK_GAP = 12;
 const CENTER_W = 96;
 const CENTER_D = 64;
-const BOARD_MARGIN = 15;
+const BOARD_MARGIN = 20;
 
 function hash(value: string): number {
   let h = 2166136261;
@@ -189,17 +191,69 @@ export function buildCpuModel(
   const anchorPaths = new Set([personaFile?.path, humanFile?.path].filter((path): path is string => Boolean(path)));
   const rest = normalized.filter((file) => !anchorPaths.has(file.path));
 
-  const folderNames = [...new Set(rest.map((file) => cpuFolderOf(file.path)))].sort((a, b) => {
-    if (a === "system") return -1;
-    if (b === "system") return 1;
-    return a.localeCompare(b);
+  // Bucket large top-level folders by their immediate subfolder so a 500-file
+  // reference vault becomes readable modules (reference/lessons,
+  // reference/projects, reference/research, ...) instead of one giant block.
+  // Small subfolders stay in their top folder; skills remain one bank because
+  // they are mostly many tiny skill folders.
+  const subCounts = new Map<string, number>();
+  for (const file of rest) {
+    const parts = file.path.split("/");
+    if (parts.length >= 3) {
+      const key = `${parts[0]}/${parts[1]}`;
+      subCounts.set(key, (subCounts.get(key) ?? 0) + 1);
+    }
+  }
+  // Per top folder, keep at most 8 large sub-buckets (largest first) so a
+  // folder with dozens of subdirectories cannot explode into dozens of banks.
+  const splitSubs = new Map<string, Set<string>>();
+  const subsByTop = new Map<string, Array<[string, number]>>();
+  for (const [sub, count] of subCounts) {
+    if (count < 10) continue;
+    const top = sub.split("/")[0] ?? sub;
+    const list = subsByTop.get(top) ?? [];
+    list.push([sub, count]);
+    subsByTop.set(top, list);
+  }
+  for (const [top, list] of subsByTop) {
+    list.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    splitSubs.set(top, new Set(list.slice(0, 8).map(([sub]) => sub)));
+  }
+  const bucketOf = (file: MemoryFile): string => {
+    const top = cpuFolderOf(file.path);
+    if (top === "skills" || top === "system") return top;
+    const parts = file.path.split("/");
+    if (parts.length >= 3) {
+      const sub = `${parts[0]}/${parts[1]}`;
+      if (splitSubs.get(top)?.has(sub)) return sub;
+    }
+    return top;
+  };
+  const bucketNames = [...new Set(rest.map(bucketOf))].sort((a, b) => {
+    const topA = a.split("/")[0] ?? a;
+    const topB = b.split("/")[0] ?? b;
+    if (topA === "system") return -1;
+    if (topB === "system") return 1;
+    return topA.localeCompare(topB) || a.localeCompare(b);
   });
-  const colorFor = new Map(
-    folderNames.map((name) => [
-      name,
-      CPU_FOLDER_COLORS[Math.floor(hash(`color:${name}`) * CPU_FOLDER_COLORS.length) % CPU_FOLDER_COLORS.length]!,
-    ]),
-  );
+  const colorFor = new Map<string, string>();
+  const usedColors = new Set<string>();
+  for (const name of bucketNames) {
+    let index = Math.floor(hash(`color:${name}`) * CPU_FOLDER_COLORS.length) % CPU_FOLDER_COLORS.length;
+    let tries = 0;
+    while (usedColors.has(CPU_FOLDER_COLORS[index]!) && tries < CPU_FOLDER_COLORS.length) {
+      index = (index + 1) % CPU_FOLDER_COLORS.length;
+      tries += 1;
+    }
+    const color = CPU_FOLDER_COLORS[index]!;
+    usedColors.add(color);
+    colorFor.set(name, color);
+  }
+  const bucketCounts = new Map<string, number>();
+  for (const file of rest) {
+    const bucket = bucketOf(file);
+    bucketCounts.set(bucket, (bucketCounts.get(bucket) ?? 0) + 1);
+  }
 
   const maxContent = Math.max(1, ...normalized.map((file) => file.content.length));
   const weightOf = (file: MemoryFile) => Math.min(1, Math.sqrt(file.content.length / maxContent));
@@ -218,6 +272,7 @@ export function buildCpuModel(
   const chips: CpuChip[] = [];
   const pushChip = (file: MemoryFile, placement: { x: number; z: number; w: number; d: number; height: number }, anchor: boolean) => {
     const folder = anchor ? "core" : cpuFolderOf(file.path);
+    const bucket = anchor ? "core" : bucketOf(file);
     const kind = kindOf(file, anchor);
     const fresh = freshnessOf(file);
     const weight = weightOf(file);
@@ -233,6 +288,7 @@ export function buildCpuModel(
       path: file.path,
       label: file.path.split("/").pop() ?? file.path,
       folder,
+      bucket,
       kind,
       description,
       sizeKb,
@@ -246,7 +302,7 @@ export function buildCpuModel(
       w: placement.w,
       d: placement.d,
       height: placement.height,
-      color: anchor ? "#ffd166" : (colorFor.get(folder) ?? "#63e6d6"),
+      color: anchor ? "#ffd166" : (colorFor.get(bucket) ?? "#63e6d6"),
       seed: Math.floor(hash(file.path) * 100000),
       anchor,
     });
@@ -280,9 +336,9 @@ export function buildCpuModel(
     x: number;
     z: number;
   };
-  const bankDrafts: BankDraft[] = folderNames
+  const bankDrafts: BankDraft[] = bucketNames
     .map((folder): BankDraft | null => {
-      const list = rest.filter((file) => cpuFolderOf(file.path) === folder);
+      const list = rest.filter((file) => bucketOf(file) === folder);
       if (list.length === 0) return null;
       // Adaptive near-square grid: a 500-file folder used to become a 3-column,
       // 2,400-unit-tall tower; now it stays a compact square bank that fits in
@@ -440,7 +496,7 @@ export function buildCpuModel(
         0.22,
       );
     }
-    for (const chip of chips.filter((item) => !item.anchor && item.folder === bank.folder)) {
+    for (const chip of chips.filter((item) => !item.anchor && item.bucket === bank.folder)) {
       addTrace(
         `bank:${bank.folder}->${chip.path}`,
         "hierarchy",
