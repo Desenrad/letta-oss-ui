@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MemoryCommit, MemoryFile } from "../types";
-import { buildCpuModel, projectCpuPoint, type CpuChip } from "./memoryCpuLayout";
+import { buildCpuModel, pcbRoute, projectCpuPoint, type CpuBank, type CpuChip } from "./memoryCpuLayout";
 
 type Props = {
   files: MemoryFile[];
@@ -121,11 +121,14 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
   const drawRef = useRef<(() => void) | null>(null);
   const viewUnitRef = useRef(1);
   const hitRef = useRef<Array<{ chip: CpuChip; sx: number; sy: number; radius: number }>>([]);
+  const bankHitRef = useRef<Array<{ bank: CpuBank; poly: Array<{ sx: number; sy: number }> }>>([]);
+  const focusRef = useRef<string | null>(null);
 
   const [query, setQuery] = useState("");
   const [folder, setFolder] = useState("all");
   const [autoOrbit, setAutoOrbit] = useState(true);
   const [glowOn, setGlowOn] = useState(true);
+  const [focusBank, setFocusBank] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -134,6 +137,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
   autoRef.current = autoOrbit;
   glowRef.current = glowOn;
   selectedRef.current = selected;
+  focusRef.current = focusBank;
 
   const center = useMemo(
     () => ({
@@ -177,10 +181,11 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
     let raf = 0;
     let visible = true;
     let lastNow = performance.now();
+    let viewZoomSmoothed = 1;
 
     const boardExtentX = (model.bounds.maxX - model.bounds.minX) / 2;
     const boardExtentZ = (model.bounds.maxZ - model.bounds.minZ) / 2;
-    const farExtent = Math.max(boardExtentX, boardExtentZ, 72);
+    const farExtent = Math.max(Math.hypot(boardExtentX, boardExtentZ), 72);
     const tourTargets = [
       { x: center.x, z: center.z },
       ...model.banks.map((bank) => ({ x: bank.x, z: bank.z })),
@@ -217,14 +222,28 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       const camera = cameraRef.current;
       const nowSeconds = nowMs / 1000;
       const dense = model.chips.length > 140 || model.traces.length > 260;
+      const requestedFocus = focusRef.current;
+      const focusedBank = requestedFocus
+        ? (model.banks.find((bank) => bank.folder === requestedFocus) ?? null)
+        : null;
+      const focusedBankName = focusedBank ? requestedFocus : null;
       const smooth = (value: number) => {
         const x = Math.max(0, Math.min(1, value));
         return x * x * (3 - 2 * x);
       };
-      let tourZoom = 1;
+      const unit = (Math.min(width, height) * 0.4) / farExtent;
+      let targetViewZoom = 1;
       let targetFocusX = 0;
       let targetFocusZ = 0;
-      if (autoRef.current && !reducedRef.current && dragRef.current === null && tourTargets.length > 0) {
+      if (focusedBank && !autoRef.current) {
+        targetFocusX = focusedBank.x - center.x;
+        targetFocusZ = focusedBank.z - center.z;
+        const minDim = Math.min(width, height);
+        targetViewZoom = Math.max(
+          1.1,
+          Math.min(5.4, (minDim * 0.82) / Math.max(1, unit * Math.max(focusedBank.w, focusedBank.d))),
+        );
+      } else if (autoRef.current && !reducedRef.current && dragRef.current === null && tourTargets.length > 0) {
         const beatSeconds = 22;
         const cycle = tourTargets.length * beatSeconds;
         const cycleT = ((nowSeconds % cycle) + cycle) % cycle;
@@ -237,17 +256,18 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         const stop = tourTargets[beat % tourTargets.length]!;
         targetFocusX = (stop.x - center.x) * targetScale;
         targetFocusZ = (stop.z - center.z) * targetScale;
-        tourZoom = 1 + 0.62 * targetScale;
+        targetViewZoom = 1 + 0.62 * targetScale;
         camera.yaw += dt * 0.04;
       }
       const followEase = 1 - Math.exp(-dt * 3.4);
       camera.focusX += (targetFocusX - camera.focusX) * followEase;
       camera.focusZ += (targetFocusZ - camera.focusZ) * followEase;
-      const unit = (Math.min(width, height) * 0.4) / farExtent;
+      if (reducedRef.current) viewZoomSmoothed = targetViewZoom;
+      else viewZoomSmoothed += (targetViewZoom - viewZoomSmoothed) * (1 - Math.exp(-dt * 4.2));
       const proj = {
         yaw: camera.yaw,
         pitch: camera.pitch,
-        zoom: camera.zoom * tourZoom,
+        zoom: camera.zoom * viewZoomSmoothed,
         unit,
         cx: width / 2,
         cy: height / 2,
@@ -627,33 +647,52 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       ctx.fillText("U1 // SOC // MEMORY CORE", pkgTitle.sx - 62, pkgTitle.sy + 2);
 
       // Folder banks: DIMM-style modules with gold edge fingers and a key notch.
+      bankHitRef.current = [];
       model.banks.forEach((bank, bankIndex) => {
+        const isFocused = focusedBankName === bank.folder;
+        const dimBank = focusedBankName && !isFocused ? 0.28 : 1;
         const corners = quadAt(bank.x, bank.z, bank.w, bank.d, 0.55);
-        fillQuad(corners, "rgba(6,18,26,0.55)", rgba(bank.color, 0.36), 1);
+        bankHitRef.current.push({ bank, poly: corners.map((corner) => ({ sx: corner.sx, sy: corner.sy })) });
+        ctx.globalAlpha = dimBank;
+        // module substrate pad + top plate
+        fillQuad(
+          quadAt(bank.x, bank.z, bank.w + 4, bank.d + 4, 0.2),
+          "rgba(3,11,16,0.82)",
+          "rgba(99,230,214,0.16)",
+          0.8,
+        );
+        fillQuad(
+          corners,
+          isFocused ? rgba(bank.color, 0.1) : "rgba(6,18,26,0.6)",
+          isFocused ? "rgba(255,255,255,0.65)" : rgba(bank.color, 0.42),
+          isFocused ? 1.6 : 1,
+        );
         fillQuad(quadAt(bank.x, bank.z, bank.w - 4, bank.d - 4, 0.68), rgba(bank.color, 0.035), undefined);
-        // gold edge fingers along the inner edge facing the CPU
-        const innerX = bank.x - Math.sign(bank.x || 1) * (bank.w / 2 - 1.5);
-        ctx.fillStyle = "rgba(255,209,102,0.62)";
-        const fingerStep = Math.max(4.4, bank.d / 22);
-        for (let z = bank.z - bank.d / 2 + 6; z <= bank.z + bank.d / 2 - 6; z += fingerStep) {
-          if (Math.abs(z - bank.z) < 3.2) continue;
-          const a = project(innerX, z, 0.8);
-          const b = project(innerX + Math.sign(bank.x || 1) * 2.4, z, 0.8);
-          const h = Math.max(1.4, 1.6 * a.scale);
-          ctx.fillRect(a.sx, a.sy - h / 2, b.sx - a.sx, h);
+        if (!focusedBankName || isFocused) {
+          // gold edge fingers along the inner edge facing the CPU
+          const innerX = bank.x - Math.sign(bank.x || 1) * (bank.w / 2 - 1.5);
+          ctx.fillStyle = "rgba(255,209,102,0.62)";
+          const fingerStep = Math.max(4.4, bank.d / 22);
+          for (let z = bank.z - bank.d / 2 + 6; z <= bank.z + bank.d / 2 - 6; z += fingerStep) {
+            if (Math.abs(z - bank.z) < 3.2) continue;
+            const a = project(innerX, z, 0.8);
+            const b = project(innerX + Math.sign(bank.x || 1) * 2.4, z, 0.8);
+            const h = Math.max(1.4, 1.6 * a.scale);
+            ctx.fillRect(a.sx, a.sy - h / 2, b.sx - a.sx, h);
+          }
+          // key notch in the center of the connector edge
+          const notch = project(innerX, bank.z, 0.85);
+          ctx.fillStyle = "#08111a";
+          ctx.beginPath();
+          ctx.arc(notch.sx, notch.sy, Math.max(1.6, 2.1 * notch.scale), 0, Math.PI * 2);
+          ctx.fill();
         }
-        // key notch in the center of the connector edge
-        const notch = project(innerX, bank.z, 0.85);
-        ctx.fillStyle = "#08111a";
-        ctx.beginPath();
-        ctx.arc(notch.sx, notch.sy, Math.max(1.6, 2.1 * notch.scale), 0, Math.PI * 2);
-        ctx.fill();
         const header = project(bank.x - bank.w / 2 + 3, bank.z - bank.d / 2 + 9, 1.0);
         ctx.font = "8px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = rgba(bank.color, 0.88);
+        ctx.fillStyle = rgba(bank.color, 0.9);
         const bankLabel = bank.folder.replace(/\//g, " / ").toUpperCase();
         ctx.fillText(
-          `DIMM${bankIndex + 1} // ${bankLabel} [${bank.count}]${bank.count >= 12 ? " THRM" : ""}`,
+          `DIMM${bankIndex + 1} // ${bankLabel} [${bank.count}]${bank.count >= 12 ? " THRM" : ""}${isFocused ? " // FOCUS" : ""}`,
           header.sx,
           header.sy,
         );
@@ -667,216 +706,164 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         ctx.strokeStyle = rgba(bank.color, 0.35);
         ctx.lineWidth = 1;
         ctx.stroke();
+        ctx.globalAlpha = 1;
       });
 
-      // Copper traces and signal packets. Small graphs get full detail
-      // (differential pairs, teardrops, via rings). Dense graphs batch every
-      // hierarchy trace per color and every reference into a single path,
-      // then animate only a sampled set of packets so 1,500+ traces stay fast.
-      if (dense) {
-        const hierarchyByColor = new Map<string, Array<Array<{ sx: number; sy: number; scale: number }>>>();
-        const referencePaths: Array<Array<{ sx: number; sy: number; scale: number }>> = [];
-        const pulsePool: Array<{ trace: (typeof model.traces)[number]; pts: Array<{ sx: number; sy: number; scale: number }> }> = [];
-        const pulseStep = Math.max(1, Math.ceil(model.traces.length / 42));
-        model.traces.forEach((trace, index) => {
-          const pts = trace.points.map((point) => project(point.x, point.z, 0.6));
-          if (pts.length < 2) return;
-          if (trace.kind === "reference") {
-            referencePaths.push(pts);
-          } else {
-            const list = hierarchyByColor.get(trace.color) ?? [];
-            list.push(pts);
-            hierarchyByColor.set(trace.color, list);
-          }
-          if (index % pulseStep === 0) pulsePool.push({ trace, pts });
-        });
-        const addBatch = (pts: Array<{ sx: number; sy: number; scale: number }>) => {
-          pts.forEach((point, i) => (i === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
-        };
-        for (const [color, list] of hierarchyByColor) {
-          ctx.beginPath();
-          for (const pts of list) addBatch(pts);
-          ctx.strokeStyle = rgba(color, 0.08);
-          ctx.lineWidth = 3.4;
-          ctx.stroke();
-          ctx.strokeStyle = rgba(color, 0.42);
-          ctx.lineWidth = 0.95;
-          ctx.stroke();
+      // Traces by semantic level:
+      // overview -> clean core buses + aggregated bucket-to-bucket reference
+      // buses (thickness = link count); focus -> one bank's chip fanout and
+      // internal references. This avoids 1,500 crossed chip-to-chip lines.
+      const bankByBucket = new Map(model.banks.map((bank) => [bank.folder, bank]));
+      const chipBucketByPath = new Map(model.chips.map((chip) => [chip.path, chip.bucket]));
+      const strokePolyline = (
+        pts: Array<{ sx: number; sy: number; scale: number }>,
+        prefix: string,
+        color: string,
+        width: number,
+        alpha: number,
+      ) => {
+        if (pts.length < 2) return;
+        ctx.beginPath();
+        pts.forEach((point, i) => (i === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
+        ctx.strokeStyle = rgba(color, 0.12 * alpha);
+        ctx.lineWidth = width * 2.8;
+        ctx.stroke();
+        ctx.strokeStyle = rgba(color, 0.72 * alpha);
+        ctx.lineWidth = width;
+        ctx.stroke();
+        if (prefix) void prefix;
+      };
+      const strokePulse = (
+        pts: Array<{ sx: number; sy: number; scale: number }>,
+        progress: number,
+        color: string,
+        radius: number,
+      ) => {
+        if (pts.length < 2) return;
+        const lengths: number[] = [];
+        let total = 0;
+        for (let i = 1; i < pts.length; i += 1) {
+          const d = Math.hypot(pts[i]!.sx - pts[i - 1]!.sx, pts[i]!.sy - pts[i - 1]!.sy);
+          lengths.push(d);
+          total += d;
         }
-        if (referencePaths.length > 0) {
-          ctx.beginPath();
-          for (const pts of referencePaths) addBatch(pts);
-          ctx.strokeStyle = "rgba(255,94,219,0.09)";
-          ctx.lineWidth = 2.4;
-          ctx.stroke();
-          ctx.strokeStyle = "rgba(255,94,219,0.34)";
-          ctx.lineWidth = 0.72;
-          ctx.stroke();
-        }
-        for (const { trace, pts } of pulsePool) {
-          const lengths: number[] = [];
-          let total = 0;
-          for (let i = 1; i < pts.length; i += 1) {
-            const d = Math.hypot(pts[i]!.sx - pts[i - 1]!.sx, pts[i]!.sy - pts[i - 1]!.sy);
-            lengths.push(d);
-            total += d;
+        if (total <= 4) return;
+        let remaining = (((progress % 1) + 1) % 1) * total;
+        for (let i = 0; i < lengths.length; i += 1) {
+          const seg = lengths[i]!;
+          if (remaining <= seg || i === lengths.length - 1) {
+            const t = seg > 0 ? Math.min(1, remaining / seg) : 0;
+            const a = pts[i]!;
+            const b = pts[i + 1]!;
+            const px = a.sx + (b.sx - a.sx) * t;
+            const py = a.sy + (b.sy - a.sy) * t;
+            ctx.beginPath();
+            ctx.arc(px, py, Math.max(1.2, radius * a.scale), 0, Math.PI * 2);
+            ctx.fillStyle = "#ffffff";
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(px, py, Math.max(2.6, radius * 2 * a.scale), 0, Math.PI * 2);
+            ctx.strokeStyle = rgba(color, 0.45);
+            ctx.lineWidth = 0.9;
+            ctx.stroke();
+            break;
           }
-          if (total <= 4) continue;
+          remaining -= seg;
+        }
+      };
+
+      // Aggregated reference buses between bucket banks.
+      model.bucketLinks.forEach((link, index) => {
+        const a = bankByBucket.get(link.from);
+        const b = bankByBucket.get(link.to);
+        if (!a || !b) return;
+        const pts = pcbRoute(
+          a.port.x,
+          a.port.z,
+          b.port.x,
+          b.port.z,
+          Math.floor(hashValue(`${link.from}|${link.to}`) * 10),
+        ).map((point) => project(point.x, point.z, 0.9));
+        const connected =
+          !focusedBankName || link.from === focusedBankName || link.to === focusedBankName;
+        if (!connected) ctx.globalAlpha = 0.16;
+        const width = 1 + Math.min(4.2, Math.log2(1 + link.count) * 0.95);
+        strokePolyline(pts, "", "#ff5edb", width, connected ? 1 : 0.5);
+        if (connected) {
+          const progress = reducedRef.current
+            ? ((index * 0.37) % 1)
+            : ((nowSeconds * 0.16 + index * 0.19) % 1);
+          strokePulse(pts, progress, "#ff5edb", 1.6);
+        }
+        if (link.count >= 3) {
+          const mid = pts[Math.floor(pts.length / 2)]!;
+          ctx.font = "7px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = "rgba(255,150,230,0.78)";
+          ctx.fillText(`x${link.count}`, mid.sx + 4, mid.sy - 4);
+        }
+        ctx.globalAlpha = 1;
+      });
+
+      // Core die link + trunk buses from the core to each bucket bank.
+      model.traces.forEach((trace, index) => {
+        if (trace.level !== "core" && trace.level !== "trunk") return;
+        const highlight =
+          trace.level === "core" ||
+          !focusedBankName ||
+          trace.bankKey === focusedBankName;
+        const pts = trace.points.map((point) => project(point.x, point.z, 0.65));
+        if (!highlight) ctx.globalAlpha = 0.2;
+        strokePolyline(
+          pts,
+          trace.id,
+          trace.color,
+          Math.max(0.9, trace.width * (trace.level === "core" ? 1.25 : 1)),
+          highlight ? 1 : 0.45,
+        );
+        if (highlight) {
           const progress = reducedRef.current
             ? trace.phase
-            : (((nowSeconds * trace.speed * 0.42 + trace.phase) % 1) + 1) % 1;
-          let remaining = progress * total;
-          for (let i = 0; i < lengths.length; i += 1) {
-            const seg = lengths[i]!;
-            if (remaining <= seg || i === lengths.length - 1) {
-              const t = seg > 0 ? Math.min(1, remaining / seg) : 0;
-              const a = pts[i]!;
-              const b = pts[i + 1]!;
-              const px = a.sx + (b.sx - a.sx) * t;
-              const py = a.sy + (b.sy - a.sy) * t;
-              ctx.beginPath();
-              ctx.arc(px, py, Math.max(1.2, 1.7 * a.scale), 0, Math.PI * 2);
-              ctx.fillStyle = "rgba(255,255,255,0.92)";
-              ctx.fill();
-              break;
-            }
-            remaining -= seg;
-          }
+            : ((nowSeconds * trace.speed * 0.4 + trace.phase + index * 0.13) % 1);
+          strokePulse(pts, progress, trace.color, 1.5);
         }
-      } else {
-        // Copper traces and animated signal packets. Reference links are routed
-        // as magenta differential pairs; hierarchy/core are wider single traces
-        // with teardrop feet at endpoints and via rings at bends.
-        const offsetPolyline = (pts: Array<{ sx: number; sy: number; scale: number }>, offset: number) =>
-          pts.map((point, index) => {
-            const prev = pts[Math.max(0, index - 1)]!;
-            const next = pts[Math.min(pts.length - 1, index + 1)]!;
-            const dx = next.sx - prev.sx;
-            const dy = next.sy - prev.sy;
-            const len = Math.hypot(dx, dy) || 1;
-            return {
-              sx: point.sx - (dy / len) * offset,
-              sy: point.sy + (dx / len) * offset,
-              scale: point.scale,
-            };
-          });
-        const drawTeardrop = (
-          p: { sx: number; sy: number },
-          q: { sx: number; sy: number },
-          width: number,
-          color: string,
-        ) => {
-          const dx = q.sx - p.sx;
-          const dy = q.sy - p.sy;
-          const len = Math.hypot(dx, dy) || 1;
-          const ux = dx / len;
-          const uy = dy / len;
-          const nx = -uy;
-          const ny = ux;
-          const base = Math.max(4, width * 3.4);
-          ctx.beginPath();
-          ctx.moveTo(p.sx, p.sy);
-          ctx.lineTo(p.sx + ux * base + nx * width, p.sy + uy * base + ny * width);
-          ctx.lineTo(p.sx + ux * base - nx * width, p.sy + uy * base - ny * width);
-          ctx.closePath();
-          ctx.fillStyle = color;
-          ctx.fill();
-        };
-        for (const trace of model.traces) {
-          const pts = trace.points.map((point) => project(point.x, point.z, 0.6));
-          if (pts.length < 2) continue;
-          const isReference = trace.kind === "reference";
-          const width = Math.max(0.8, trace.width * (trace.kind === "core" ? 1.35 : 1));
-          if (isReference) {
-            // Differential pair: two parallel lanes.
-            for (const offset of [-1.8, 1.8]) {
-              const lane = offsetPolyline(pts, offset);
-              ctx.beginPath();
-              lane.forEach((point, index) => (index === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
-              ctx.strokeStyle = rgba(trace.color, 0.16);
-              ctx.lineWidth = width * 2.2;
-              ctx.stroke();
-              ctx.strokeStyle = rgba(trace.color, 0.78);
-              ctx.lineWidth = width * 0.85;
-              ctx.stroke();
-            }
-            // tiny termination pads at both ends
-            for (const endPt of [pts[0]!, pts[pts.length - 1]!]) {
-              ctx.beginPath();
-              ctx.arc(endPt.sx, endPt.sy, Math.max(1.5, width * 1.9), 0, Math.PI * 2);
-              ctx.fillStyle = rgba(trace.color, 0.9);
-              ctx.fill();
-            }
-          } else {
-            ctx.beginPath();
-            pts.forEach((point, index) => (index === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
-            ctx.strokeStyle = rgba(trace.color, 0.16);
-            ctx.lineWidth = width * 3.0;
-            ctx.stroke();
-            ctx.strokeStyle = rgba(trace.color, 0.74);
-            ctx.lineWidth = width;
-            ctx.stroke();
-            // teardrop feet where a trace meets its pads/chips
-            drawTeardrop(pts[0]!, pts[1]!, Math.max(1.4, width * 1.7), rgba(trace.color, 0.55));
-            drawTeardrop(
-              pts[pts.length - 1]!,
-              pts[pts.length - 2]!,
-              Math.max(1.4, width * 1.7),
-              rgba(trace.color, 0.55),
-            );
-            for (const point of pts.slice(1, -1)) {
-              ctx.beginPath();
-              ctx.arc(point.sx, point.sy, Math.max(2, width * 2.0), 0, Math.PI * 2);
-              ctx.fillStyle = "#08111a";
-              ctx.fill();
-              ctx.strokeStyle = "rgba(255,209,102,0.55)";
-              ctx.lineWidth = 1.1;
-              ctx.stroke();
-              ctx.beginPath();
-              ctx.arc(point.sx, point.sy, Math.max(0.7, width * 0.7), 0, Math.PI * 2);
-              ctx.fillStyle = "rgba(4,12,18,0.9)";
-              ctx.fill();
-            }
-          }
-          // Traveling packets: two phase-offset pulses per trace.
-          const lengths: number[] = [];
-          let total = 0;
-          for (let i = 1; i < pts.length; i += 1) {
-            const d = Math.hypot(pts[i]!.sx - pts[i - 1]!.sx, pts[i]!.sy - pts[i - 1]!.sy);
-            lengths.push(d);
-            total += d;
-          }
-          if (total > 4) {
-            for (let packet = 0; packet < 2; packet += 1) {
-              const progress = reducedRef.current
-                ? trace.phase
-                : (((nowSeconds * trace.speed * 0.42 + trace.phase + packet * 0.5) % 1) + 1) % 1;
-              let remaining = progress * total;
-              for (let i = 0; i < lengths.length; i += 1) {
-                const seg = lengths[i]!;
-                if (remaining <= seg || i === lengths.length - 1) {
-                  const t = seg > 0 ? Math.min(1, remaining / seg) : 0;
-                  const a = pts[i]!;
-                  const b = pts[i + 1]!;
-                  const px = a.sx + (b.sx - a.sx) * t;
-                  const py = a.sy + (b.sy - a.sy) * t;
-                  ctx.beginPath();
-                  ctx.arc(px, py, Math.max(1.8, 2.4 * a.scale), 0, Math.PI * 2);
-                  ctx.fillStyle = "#ffffff";
-                  ctx.fill();
-                  ctx.beginPath();
-                  ctx.arc(px, py, Math.max(3.4, 4.5 * a.scale), 0, Math.PI * 2);
-                  ctx.strokeStyle = rgba(trace.color, 0.5);
-                  ctx.lineWidth = 1;
-                  ctx.stroke();
-                  break;
-                }
-                remaining -= seg;
-              }
-            }
-          }
-        }
+        ctx.globalAlpha = 1;
+      });
 
+      if (focusedBankName && focusedBank) {
+        // Bank-to-chip fanout inside the focused module, batched into one path.
+        const bankChipTraces = model.traces.filter(
+          (trace) => trace.level === "chip" && trace.bankKey === focusedBankName,
+        );
+        if (bankChipTraces.length > 0) {
+          ctx.beginPath();
+          for (const trace of bankChipTraces) {
+            const pts = trace.points.map((point) => project(point.x, point.z, 0.6));
+            pts.forEach((point, i) => (i === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
+          }
+          ctx.strokeStyle = rgba(focusedBank.color, 0.26);
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        }
+        // Internal reference links (both ends in the focused bucket).
+        const internalRefs = model.traces.filter(
+          (trace) =>
+            trace.level === "reference" &&
+            chipBucketByPath.get(trace.fromPath ?? "") === focusedBankName &&
+            chipBucketByPath.get(trace.toPath ?? "") === focusedBankName,
+        );
+        if (internalRefs.length > 0) {
+          ctx.beginPath();
+          for (const trace of internalRefs) {
+            const pts = trace.points.map((point) => project(point.x, point.z, 0.7));
+            pts.forEach((point, i) => (i === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
+          }
+          ctx.strokeStyle = "rgba(255,94,219,0.14)";
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(255,94,219,0.42)";
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+        }
       }
 
       // Chiplets (memory files), far to near, with pixel-size LOD tiers:
@@ -917,8 +904,10 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         "rgba(1,5,9,0.98)",
         "rgba(7,20,27,0.95)",
       ];
+      const localDense = focusedBank ? focusedBank.count > 140 : dense;
       for (const entry of projectedChips) {
         const { chip, index, scale, sx, sy } = entry;
+        if (focusedBankName && chip.bucket !== focusedBankName && !chip.anchor) continue;
         const matched = chipMatches(chip, queryRef.current, folderRef.current);
         const selectedNow = selectedRef.current === chip.path;
         const hoveredNow = hoverRef.current === chip.path;
@@ -926,15 +915,25 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         const dim = searching ? (matched ? 1 : 0.14) : 1;
         const pxPerWorld = scale * unit;
         const chipPx = Math.max(chip.w, chip.d) * pxPerWorld;
-        const forced = selectedNow || hoveredNow || Boolean(queryRef.current.trim() && matched);
-        const hero = forced || chip.anchor || chipPx >= (dense ? 64 : 34);
-        const standard = hero || chipPx >= (dense ? 34 : 16);
+        const queryMatch = Boolean(queryRef.current.trim() && matched);
+        const forced =
+          selectedNow ||
+          hoveredNow ||
+          (queryMatch && (Boolean(focusedBankName) || model.chips.length <= 140));
+        const overviewPlain =
+          !focusedBankName &&
+          dense &&
+          !chip.anchor &&
+          !forced &&
+          camera.zoom * viewZoomSmoothed < 1.7;
+        const hero = forced || chip.anchor || (!overviewPlain && chipPx >= (localDense ? 64 : 34));
+        const standard = hero || (!overviewPlain && chipPx >= (localDense ? 34 : 16));
         const showLabel =
           forced ||
-          (hero && chipPx >= (dense ? 42 : 28)) ||
+          (hero && chipPx >= (localDense ? 42 : 28)) ||
           (chip.anchor && chipPx >= 20);
-        const showTag = hero && (forced || chipPx >= (dense ? 54 : 26));
-        const showDesignator = hero && (forced || chipPx >= (dense ? 80 : 44));
+        const showTag = hero && (forced || chipPx >= (localDense ? 54 : 26));
+        const showDesignator = hero && (forced || chipPx >= (localDense ? 80 : 44));
         const thermal = chip.sizeKb >= 12 || chip.editCount >= 10;
         const halfW = chip.w / 2;
         const halfD = chip.d / 2;
@@ -1297,6 +1296,31 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
     return best?.chip ?? null;
   };
 
+  const hitTestBank = (clientX: number, clientY: number): CpuBank | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    for (let i = bankHitRef.current.length - 1; i >= 0; i -= 1) {
+      const entry = bankHitRef.current[i]!;
+      let inside = false;
+      const poly = entry.poly;
+      for (let a = 0, b = poly.length - 1; a < poly.length; b = a, a += 1) {
+        const pa = poly[a]!;
+        const pb = poly[b]!;
+        if (
+          pa.sy > y !== pb.sy > y &&
+          x < ((pb.sx - pa.sx) * (y - pa.sy)) / (pb.sy - pa.sy || 1e-6) + pa.sx
+        ) {
+          inside = !inside;
+        }
+      }
+      if (inside) return entry.bank;
+    }
+    return null;
+  };
+
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
@@ -1349,11 +1373,26 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       setAutoOrbit(false);
       return;
     }
+    const focused = focusRef.current;
     const hit = hitTest(event.clientX, event.clientY);
-    const next = hit?.path ?? null;
-    if (next !== selectedRef.current) {
-      selectedRef.current = next;
-      setSelected(next);
+    if (hit) {
+      if (!focused && hit.bucket !== "core") {
+        // Overview: clicking a chip module zooms into that bucket.
+        setFocus(hit.bucket);
+        return;
+      }
+      selectedRef.current = hit.path;
+      setSelected(hit.path);
+    } else {
+      const bank = hitTestBank(event.clientX, event.clientY);
+      if (bank) {
+        setFocus(bank.folder);
+        return;
+      }
+      if (focused) {
+        setFocus(null);
+        return;
+      }
     }
     if (reducedRef.current) drawRef.current?.();
   };
@@ -1396,6 +1435,8 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         cameraRef.current = { ...INITIAL_CAMERA };
         selectedRef.current = null;
         setSelected(null);
+        focusRef.current = null;
+        setFocusBank(null);
         break;
       case "Enter": {
         const path = selectedRef.current ?? hoverRef.current;
@@ -1411,10 +1452,25 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
     }
   };
 
+  const setFocus = (bucket: string | null) => {
+    focusRef.current = bucket;
+    setFocusBank(bucket);
+    selectedRef.current = null;
+    setSelected(null);
+    const camera = cameraRef.current;
+    camera.panX = 0;
+    camera.panZ = 0;
+    camera.zoom = 1;
+    if (bucket) setAutoOrbit(false);
+    drawRef.current?.();
+  };
+
   const resetView = () => {
     cameraRef.current = { ...INITIAL_CAMERA };
     selectedRef.current = null;
     setSelected(null);
+    focusRef.current = null;
+    setFocusBank(null);
     drawRef.current?.();
   };
 
@@ -1459,7 +1515,12 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           />
           <select
             value={folder}
-            onChange={(event) => setFolder(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value;
+              setFolder(value);
+              if (value === "all") setFocus(null);
+              else if (value !== "core") setFocus(value);
+            }}
             aria-label="Filter chip bank"
             className="h-7 rounded-md border border-cyan-300/15 bg-[#06111c] px-1.5 text-[11px] text-slate-200 outline-none focus:border-cyan-300/60"
           >
@@ -1499,6 +1560,19 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           >
             {glowOn ? "Glow: on" : "Glow: off"}
           </button>
+          {focusBank ? (
+            <button
+              type="button"
+              onClick={() => {
+                setFolder("all");
+                setFocus(null);
+              }}
+              className="h-7 rounded-md border border-fuchsia-300/40 bg-fuchsia-400/10 px-2 text-[10px] font-medium text-fuchsia-200 hover:bg-fuchsia-400/20"
+              title="Back to the full CPU board"
+            >
+              Back to CPU
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={resetView}
@@ -1508,8 +1582,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
             Reset view
           </button>
           <span className="px-1 text-[10px] tabular-nums text-cyan-100/60">
-            {visibleCount}/{model.stats.total} chips · {model.stats.links} traces · {model.stats.references} links
-          </span>
+            {focusBank ? `FOCUS ${focusBank} - ` : ""}{visibleCount}/{model.stats.total} chips | {model.banks.length} banks | {model.bucketLinks.length} buses</span>
         </div>
         <div className="pointer-events-auto flex max-w-[44%] flex-wrap justify-end gap-1 rounded-xl border border-cyan-300/15 bg-[#050d16]/80 p-1.5 text-[10px] text-slate-300 shadow-lg backdrop-blur">
           {model.banks.map((bank) => (
@@ -1552,7 +1625,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       ) : null}
 
       <div className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-lg border border-cyan-300/15 bg-[#050d16]/80 px-2.5 py-1.5 text-[10px] text-slate-400 backdrop-blur">
-        <span className="text-cyan-200/80">CPU DIE</span> - drag orbit, right-drag pan, wheel zoom, click select</div>
+        <span className="text-cyan-200/80">CPU DIE</span> - drag orbit, right-drag pan, wheel zoom, click bank to focus</div>
     </div>
   );
 }

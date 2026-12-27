@@ -574,6 +574,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### CPU Die subfolder buckets, board clipping, full orbital tilt
 - Subfolder buckets/labels/colors for large folders; contents clipped to CPU border; pitch orbit unlocked to +/-1.45 rad.
 
+### CPU Die semantic zoom + orthographic redesign
+- Orthographic projection removes trapezoid distortion; overview aggregates chips into bucket modules and reference links into counted buses; click/filter a bucket to focus and inspect its chips/traces.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

@@ -147,15 +147,14 @@ describe("CPU die memory layout", () => {
     }
   });
 
-  it("projects board points with finite perspective scaling", () => {
-    const near = projectCpuPoint(
-      { x: 20, z: 40, y: 2 },
-      { yaw: -0.5, pitch: 0.9, zoom: 1, unit: 2, cx: 400, cy: 300 },
-      { x: 0, z: 0 },
-    );
+  it("projects board points orthographically with uniform scale", () => {
+    const camera = { yaw: -0.5, pitch: 0.9, zoom: 2, unit: 2, cx: 400, cy: 300 };
+    const near = projectCpuPoint({ x: 20, z: -40, y: 2 }, camera, { x: 0, z: 0 });
+    const far = projectCpuPoint({ x: 20, z: 40, y: 2 }, camera, { x: 0, z: 0 });
     expect(Number.isFinite(near.sx)).toBe(true);
     expect(Number.isFinite(near.sy)).toBe(true);
-    expect(near.scale).toBeGreaterThan(0);
-    expect(near.depth).toBeGreaterThan(120);
+    expect(near.scale).toBe(2);
+    expect(far.scale).toBe(2);
+    expect(near.depth).not.toBe(far.depth);
   });
 });

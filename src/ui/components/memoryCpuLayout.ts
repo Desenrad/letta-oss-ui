@@ -51,6 +51,11 @@ export type CpuBank = {
 export type CpuTrace = {
   id: string;
   kind: CpuTraceKind;
+  /** Rendering tier: core link, core-to-bank trunk, bank-to-chip, or reference. */
+  level: "core" | "trunk" | "chip" | "reference";
+  bankKey?: string;
+  fromPath?: string;
+  toPath?: string;
   points: Array<{ x: number; z: number }>;
   color: string;
   width: number;
@@ -62,6 +67,8 @@ export type CpuModel = {
   chips: CpuChip[];
   banks: CpuBank[];
   traces: CpuTrace[];
+  /** Reference-link counts aggregated between bucket banks (for overview buses). */
+  bucketLinks: Array<{ from: string; to: string; count: number }>;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   centerPackage: { x: number; z: number; w: number; d: number };
   stats: { total: number; anchors: number; links: number; references: number; stale: number; edits: number };
@@ -447,6 +454,7 @@ export function buildCpuModel(
     color: string,
     width: number,
     speed = 0.24,
+    meta: Partial<Pick<CpuTrace, "level" | "bankKey" | "fromPath" | "toPath">> = {},
   ) => {
     if (seenTraces.has(id)) return;
     const points = pcbRoute(from.x, from.z, to.x, to.z, Math.floor(hash(id) * 10));
@@ -455,6 +463,8 @@ export function buildCpuModel(
     traces.push({
       id,
       kind,
+      level: meta.level ?? (kind === "reference" ? "reference" : kind === "core" ? "core" : "trunk"),
+      ...meta,
       points,
       color,
       width,
@@ -467,7 +477,9 @@ export function buildCpuModel(
   const humanChip = humanFile ? chipByPath.get(humanFile.path) : undefined;
   const centerChip = personaChip ?? humanChip ?? chips.find((chip) => chip.anchor);
   if (personaChip && humanChip && personaChip !== humanChip) {
-    addTrace("core:persona-human", "core", personaChip, humanChip, "#ffd166", 2.3, 0.2);
+    addTrace("core:persona-human", "core", personaChip, humanChip, "#ffd166", 2.3, 0.2, {
+      level: "core",
+    });
   }
   for (const bank of banks) {
     if (centerChip) {
@@ -479,6 +491,7 @@ export function buildCpuModel(
         bank.color,
         1.35,
         0.2,
+        { level: "trunk", bankKey: bank.folder },
       );
     }
     if (
@@ -494,6 +507,7 @@ export function buildCpuModel(
         bank.color,
         1.1,
         0.22,
+        { level: "trunk", bankKey: bank.folder },
       );
     }
     for (const chip of chips.filter((item) => !item.anchor && item.bucket === bank.folder)) {
@@ -505,27 +519,45 @@ export function buildCpuModel(
         bank.color,
         0.85,
         0.26,
+        { level: "chip", bankKey: bank.folder },
       );
     }
   }
 
   const explicit = options.edges ?? memoryEdges(normalized);
   let referenceCount = 0;
+  const bucketLinkCounts = new Map<string, number>();
   for (const edge of explicit) {
     const from = chipByPath.get(normPath(edge.from));
     const to = chipByPath.get(normPath(edge.to));
     if (!from || !to || from.path === to.path) continue;
     const id = `ref:${from.path}->${to.path}`;
     if (seenTraces.has(`hierarchy:${from.path}->${to.path}`)) continue;
-    addTrace(id, "reference", from, to, "#ff5edb", 0.75, 0.32);
+    addTrace(id, "reference", from, to, "#ff5edb", 0.75, 0.32, {
+      level: "reference",
+      fromPath: from.path,
+      toPath: to.path,
+    });
     referenceCount += 1;
+    if (from.bucket !== to.bucket) {
+      const [a, b] = from.bucket < to.bucket ? [from.bucket, to.bucket] : [to.bucket, from.bucket];
+      const key = `${a}|${b}`;
+      bucketLinkCounts.set(key, (bucketLinkCounts.get(key) ?? 0) + 1);
+    }
   }
+  const bucketLinks = [...bucketLinkCounts.entries()]
+    .map(([key, count]) => {
+      const [from, to] = key.split("|");
+      return { from: from ?? "", to: to ?? "", count };
+    })
+    .sort((a, b) => b.count - a.count || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
 
   const stale = chips.filter((chip) => chip.stale >= 0.6).length;
   return {
     chips,
     banks,
     traces,
+    bucketLinks,
     bounds,
     centerPackage: { x: centerX, z: centerZ, w: CENTER_W, d: CENTER_D },
     stats: {
@@ -557,16 +589,14 @@ export function projectCpuPoint(
   const sp = Math.sin(camera.pitch);
   const y2 = y * cp - z1 * sp;
   const z2 = y * sp + z1 * cp;
-  // Coordinates are board units (~100), so keep the perspective camera far
-  // enough away to stay stable and orthographic-looking while still giving
-  // chiplets parallax and depth.
-  const CAMERA_DISTANCE = 240;
-  const depth = z2 + CAMERA_DISTANCE;
-  const scale = (camera.zoom * CAMERA_DISTANCE) / Math.max(120, depth);
+  // Orthographic axonometric projection: parallel edges stay parallel and
+  // chips keep the same size across the board, so a large die never warps
+  // into a trapezoid at narrow viewing angles.
+  const scale = camera.zoom;
   return {
-    sx: camera.cx + x1 * scale * camera.unit,
-    sy: camera.cy - y2 * scale * camera.unit,
-    depth,
+    sx: camera.cx + x1 * camera.unit * scale,
+    sy: camera.cy - y2 * camera.unit * scale,
+    depth: z2,
     scale,
   };
 }
