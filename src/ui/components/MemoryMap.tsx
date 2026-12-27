@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../store";
 import { DEFAULT_MAP_APPEARANCE, MemoryMap3D, type BucketOffsets, type MapAppearance } from "./MemoryMap3D";
 import { MemoryStrata } from "./MemoryStrata";
+import { MemoryCpu } from "./MemoryCpu";
 import type { MemoryCommit } from "../types";
 import type { MemoryLayoutStyle } from "./memoryLayout";
 
@@ -65,8 +66,8 @@ export function MemoryMap({
     () => allFiles.filter((file) => !/(^|\/)MEMORY\.md$/i.test(file.path)),
     [allFiles],
   );
-  const [mapMode, setMapMode] = useState<"orbital" | "strata">(() =>
-    readStored<"orbital" | "strata">("oss-ui.map.mode", "orbital", ["orbital", "strata"]),
+  const [mapMode, setMapMode] = useState<"orbital" | "strata" | "cpu">(() =>
+    readStored<"orbital" | "strata" | "cpu">("oss-ui.map.mode", "cpu", ["orbital", "strata", "cpu"]),
   );
   const [commits, setCommits] = useState<MemoryCommit[]>([]);
   const [showOrphans, setShowOrphans] = useState(() => readStored<boolean>(ORPHANS_KEY, false));
@@ -95,7 +96,7 @@ export function MemoryMap({
 
   useEffect(() => saveStored("oss-ui.map.mode", mapMode), [mapMode]);
   useEffect(() => {
-    if (mapMode !== "strata" || !agentId) return;
+    if (mapMode === "orbital" || !agentId) return;
     let cancelled = false;
     window.bridge
       .listMemoryLog(agentId, 300)
@@ -154,11 +155,12 @@ export function MemoryMap({
           <span>Mode</span>
           <select
             value={mapMode}
-            onChange={(event) => setMapMode(event.target.value as "orbital" | "strata")}
-            className="field h-7 w-auto min-w-[142px] py-0 text-xs"
+            onChange={(event) => setMapMode(event.target.value as "orbital" | "strata" | "cpu")}
+            className="field h-7 w-auto min-w-[166px] py-0 text-xs"
             title="Map visualizer"
           >
             <option value="orbital">Orbital 3D map</option>
+            <option value="cpu">CPU Die (cyberpunk)</option>
             <option value="strata">Strata (time column)</option>
           </select>
         </label>
@@ -219,6 +221,8 @@ export function MemoryMap({
       <div className="relative min-h-0 flex-1" style={{ backgroundColor: "var(--color-surface)" }}>
         {mapMode === "strata" ? (
           <MemoryStrata files={files} commits={commits} onOpen={onOpen} />
+        ) : mapMode === "cpu" ? (
+          <MemoryCpu files={files} commits={commits} onOpen={onOpen} />
         ) : (
           <>
         <div className="pointer-events-auto absolute left-3 top-3 z-30 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface/85 p-1.5 text-[11px] shadow-card backdrop-blur">

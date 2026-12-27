@@ -556,6 +556,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Orbital map wall/particles + human anchor + toolbar/header alignment
 - Camera wall 3x farther with path clamp preserving view angle; wrapped near-camera dust/planet field for fast flight; human.md anchored beside persona; toolbar no-scroll with map overlay toggles and visible Full screen; file/map header heights aligned at 50px.
 
+### CPU Die cyberpunk memory visualizer (new map mode)
+- New Silicon/CPU map: memory files as chiplets on a routed PCB with central persona/human SOC dies, folder banks, 45-degree traces + moving signal pulses, neon scan sweep, loop auto-orbit, search/filter/detail/open.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 
