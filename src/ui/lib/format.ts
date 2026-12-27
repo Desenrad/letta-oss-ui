@@ -410,41 +410,52 @@ function inputPath(input: Record<string, unknown>): string {
   return "";
 }
 
+const CODE_FILE_EXTENSIONS = new Set([
+  "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "css", "scss", "less",
+  "html", "htm", "xml", "vue", "svelte", "json", "jsonc", "yml", "yaml",
+  "py", "pyi", "rb", "php", "go", "rs", "java", "kt", "kts", "swift", "dart",
+  "c", "h", "cc", "cpp", "cxx", "hpp", "cs", "fs", "vb", "lua", "pl", "r",
+  "sh", "bash", "zsh", "fish", "ps1", "psm1", "bat", "cmd", "sql", "graphql",
+  "proto", "tf", "dockerfile", "makefile", "cmake", "gradle",
+]);
+
+/** True for source/config files where -/+ change counts are meaningful. */
+export function isCodePath(path: string): boolean {
+  const name = path.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+  if (name === "dockerfile" || name === "makefile" || name === "cmakelists.txt") return true;
+  const ext = name.includes(".") ? name.split(".").pop() ?? "" : "";
+  return CODE_FILE_EXTENSIONS.has(ext);
+}
+
 export function describeToolCallParts(
   name: string,
   input: Record<string, unknown>,
-  resultContent?: string,
+  _resultContent?: string,
 ): ToolCallParts {
   const short = name.toLowerCase();
+  const plain = { added: 0, removed: 0 };
   if (short === "setnotes" || short === "set_notes" || short === "notes") {
     const operation = typeof input.operation === "string" ? input.operation.trim().toLowerCase() : "";
     const section =
       typeof input.section === "string" ? input.section.replace(/^#+\s*/, "").trim() : "";
     const target = shortenPreview(section || operation || "notes", 60);
-    if (operation === "read") return { label: "Notes", target, added: 0, removed: 0 };
-    const text = typeof input.text === "string" ? input.text : "";
-    let added = textLineCount(text);
-    let removed = 0;
-    const match = resultContent ? /Notes updated \(\+(\d+) -(\d+) lines?\)/.exec(resultContent) : null;
-    if (match) {
-      added = Number(match[1]);
-      removed = Number(match[2]);
-    }
-    return { label: "Notes", target, added, removed };
+    // Notepad files are prose, not code: never show -/+ change counts here.
+    return { label: "Notes", target, ...plain };
   }
   const path = inputPath(input);
   const fileChange = extractToolFileChange(name, input);
   if (fileChange) {
+    const showCounts = !path || isCodePath(path);
     return {
       label: fileChange.label,
       target: fileChange.target,
-      added: textLineCount(fileChange.addedText),
-      removed: textLineCount(fileChange.removedText),
+      added: showCounts ? textLineCount(fileChange.addedText) : 0,
+      removed: showCounts ? textLineCount(fileChange.removedText) : 0,
     };
   }
   const size = changeSize(input);
-  const counts = { added: size?.added ?? 0, removed: size?.removed ?? 0 };
-  const plain = { added: 0, removed: 0 };
+  const changed = { added: size?.added ?? 0, removed: size?.removed ?? 0 };
+  const counts = path && !isCodePath(path) ? plain : changed;
 
   if ((short.includes("delete") || short.includes("remove") || short.includes("unlink")) && path) {
     return { label: "Delete", target: baseName(path), ...plain };

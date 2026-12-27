@@ -273,15 +273,13 @@ export function notesTool(conversationId: string, onChange?: (text: string) => v
         }
       }
       const headings = result.headings?.length ? `\nSections: ${result.headings.join(", ")}` : "\nSections: (none)";
-      const diff =
-        operation === "read" ? "" : ` (+${result.added ?? 0} -${result.removed ?? 0} lines)`;
       return {
         content: [
           {
             type: "text" as const,
             text: result.content !== undefined && operation === "read"
               ? result.content || "The notes are empty."
-              : `Notes updated${diff}.${headings}\n${result.content ?? ""}`.trim(),
+              : `Notes updated.${headings}\n${result.content ?? ""}`.trim(),
           },
         ],
       };

@@ -113,7 +113,7 @@ describe("notes tool", () => {
         section: "Research",
         text: "one\ntwo",
       });
-    expect(textOf(result)).toContain("Notes updated (+3 -0 lines).");
+    expect(textOf(result)).toContain("Notes updated.");
     expect(pushed).toContain("## Research");
     expect(pushed).toContain("two");
   });

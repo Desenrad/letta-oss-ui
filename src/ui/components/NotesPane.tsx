@@ -34,20 +34,39 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
   // deciding from the initial empty text left the pane stuck in raw Markdown.
   const [view, setView] = useState<"preview" | "edit">("preview");
   const [lastSaved, setLastSaved] = useState({ conversationId, text });
-  const [flash, setFlash] = useState<{ id: number; added: number[]; removed: number[] } | null>(null);
-  const [showCounts, setShowCounts] = useState(false);
+  const [flash, setFlash] = useState<{ added: number[]; removed: number[] } | null>(null);
+  const [flashActive, setFlashActive] = useState(true);
   const previousTextRef = useRef(text);
+  const glowTimerRef = useRef<number | null>(null);
+  const cleanupTimerRef = useRef<number | null>(null);
   useEffect(() => {
     const previous = previousTextRef.current;
     if (previous === text) return;
     previousTextRef.current = text;
     const diff = diffLineHighlights(previous, text);
     if (diff.added.length === 0 && diff.removed.length === 0) return;
-    setFlash({ id: Date.now(), added: diff.added, removed: diff.removed });
-    setShowCounts(true);
-    const timer = window.setTimeout(() => setShowCounts(false), 1800);
-    return () => window.clearTimeout(timer);
+    setFlash({ added: diff.added, removed: diff.removed });
+    // One glow for the first change: hold 5 seconds, then fade for 0.85s.
+    // Further writes during that window update the changed blocks but do not
+    // restart the timer or replay the glow.
+    if (glowTimerRef.current === null && cleanupTimerRef.current === null) {
+      setFlashActive(true);
+      glowTimerRef.current = window.setTimeout(() => {
+        glowTimerRef.current = null;
+        setFlashActive(false);
+        cleanupTimerRef.current = window.setTimeout(() => {
+          cleanupTimerRef.current = null;
+          setFlash(null);
+        }, 850);
+      }, 5_000);
+    }
   }, [text]);
+  useEffect(() => {
+    return () => {
+      if (glowTimerRef.current !== null) window.clearTimeout(glowTimerRef.current);
+      if (cleanupTimerRef.current !== null) window.clearTimeout(cleanupTimerRef.current);
+    };
+  }, []);
   if (lastSaved.conversationId !== conversationId || lastSaved.text !== text) {
     setLastSaved({ conversationId, text });
     setDraft(text);
@@ -82,12 +101,6 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
           <span className="min-w-0 flex-1 truncate text-[10px] text-muted-light" title="Projects and unfinished tasks in this chat. One section per project; sent with every turn.">
             projects &amp; tasks
           </span>
-          {showCounts && flash ? (
-            <span className="flex shrink-0 items-center gap-1 text-[10px] tabular-nums" aria-live="polite">
-              {flash.removed.length > 0 ? <span className="text-error">-{flash.removed.length}</span> : null}
-              {flash.added.length > 0 ? <span className="text-success">+{flash.added.length}</span> : null}
-            </span>
-          ) : null}
           <div className="flex items-center rounded-md border border-border bg-surface-secondary p-0.5 text-[10px]">
             <button
               type="button"
@@ -117,10 +130,13 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
           </button>
         </header>
         {view === "preview" ? (
-          <div className="notes-preview min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[13px] leading-relaxed text-ink-800">
+          <div
+            className={`notes-preview min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[13px] leading-relaxed text-ink-800 ${
+              flashActive && flash ? "notes-flash-on" : ""
+            }`}
+          >
             {draft.trim() ? (
               <MDContent
-                key={`notes-preview-${flash?.id ?? 0}`}
                 text={obsidianToMarkdown(draft)}
                 diff={flash ? { added: flash.added, removed: flash.removed } : undefined}
               />

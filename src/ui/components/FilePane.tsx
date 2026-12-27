@@ -14,6 +14,7 @@ import { useAppStore } from "../store";
 import { CloseIcon } from "./icons";
 import { SplitHandle } from "./SplitHandle";
 import { diffLineHighlights, type LineDiffHighlights } from "../lib/textDiff";
+import { isCodePath } from "../lib/format";
 
 const CODE_LANGUAGES: Record<string, string> = {
   ts: "typescript",
@@ -84,9 +85,10 @@ export function FilePane() {
   const [edited, setEdited] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
   const [changeMarks, setChangeMarks] = useState<LineDiffHighlights | null>(null);
+  const [flashActive, setFlashActive] = useState(false);
   const [ghostsVisible, setGhostsVisible] = useState(false);
-  const [flashId, setFlashId] = useState(0);
-  const ghostTimerRef = useRef<number | null>(null);
+  const glowTimerRef = useRef<number | null>(null);
+  const cleanupTimerRef = useRef<number | null>(null);
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -135,12 +137,26 @@ export function FilePane() {
         const diff = diffLineHighlights(current.text, read.text);
         setChangeMarks(diff);
         setGhostsVisible(diff.ghosts.length > 0);
-        setFlashId(Date.now());
-        if (ghostTimerRef.current !== null) window.clearTimeout(ghostTimerRef.current);
-        ghostTimerRef.current = window.setTimeout(() => {
-          setGhostsVisible(false);
-          ghostTimerRef.current = null;
-        }, 1150);
+        // Show the glow once for the first change, hold it for 5 seconds, then
+        // fade it out. Further writes during that window update the marked
+        // lines but never restart the timer.
+        if (
+          (diff.added.length > 0 || diff.removed.length > 0) &&
+          glowTimerRef.current === null &&
+          cleanupTimerRef.current === null
+        ) {
+          setFlashActive(true);
+          glowTimerRef.current = window.setTimeout(() => {
+            glowTimerRef.current = null;
+            setFlashActive(false);
+            cleanupTimerRef.current = window.setTimeout(() => {
+              cleanupTimerRef.current = null;
+              setChangeMarks(null);
+              setFlashActive(false);
+              setGhostsVisible(false);
+            }, 850);
+          }, 5_000);
+        }
         setPaneText(read.text);
         setEdited(null);
         setStatus("updated from disk");
@@ -151,7 +167,8 @@ export function FilePane() {
 
   useEffect(() => {
     return () => {
-      if (ghostTimerRef.current !== null) window.clearTimeout(ghostTimerRef.current);
+      if (glowTimerRef.current !== null) window.clearTimeout(glowTimerRef.current);
+      if (cleanupTimerRef.current !== null) window.clearTimeout(cleanupTimerRef.current);
     };
   }, []);
 
@@ -294,22 +311,25 @@ export function FilePane() {
           <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink-800" title={pane.path}>
             {name}
           </span>
-          {changeMarks && (changeMarks.added.length > 0 || changeMarks.removed.length > 0) ? (
+          {isCodePath(path) &&
+          changeMarks &&
+          (changeMarks.added.length > 0 || changeMarks.removed.length > 0) ? (
             <button
               type="button"
-              className="flex shrink-0 items-center gap-1 text-[10px] hover:underline"
-              title="Clear change markers"
+              className="shrink-0 text-[10px] text-muted hover:underline"
+              title="Clear change highlight"
               onClick={() => {
                 setChangeMarks(null);
+                setFlashActive(false);
                 setGhostsVisible(false);
+                if (glowTimerRef.current !== null) window.clearTimeout(glowTimerRef.current);
+                if (cleanupTimerRef.current !== null) window.clearTimeout(cleanupTimerRef.current);
+                glowTimerRef.current = null;
+                cleanupTimerRef.current = null;
               }}
             >
-              {changeMarks.removed.length > 0 ? (
-                <span className="tabular-nums text-error">-{changeMarks.removed.length}</span>
-              ) : null}
-              {changeMarks.added.length > 0 ? (
-                <span className="tabular-nums text-success">+{changeMarks.added.length}</span>
-              ) : null}
+              {changeMarks.added.length + changeMarks.removed.length} changed line
+              {changeMarks.added.length + changeMarks.removed.length === 1 ? "" : "s"}
             </button>
           ) : null}
           {status ? <span className="shrink-0 text-[10px] text-muted">{status}</span> : null}
@@ -400,6 +420,7 @@ export function FilePane() {
               setSelection(null);
               setStatus("editing…");
               setChangeMarks(null);
+              setFlashActive(false);
               setGhostsVisible(false);
             }}
             onContextMenu={(event) => {
@@ -429,30 +450,29 @@ export function FilePane() {
             {lines.map((line, index) => {
               const added = changeMarks?.added.includes(index) ?? false;
               const removedMarker = changeMarks?.removed.includes(index) ?? false;
-              const diffAttr = added ? "add" : removedMarker ? "remove" : undefined;
               const ghostsHere = ghostsVisible
                 ? (changeMarks?.ghosts ?? []).filter((ghost) => ghost.at === index)
                 : [];
               const lineClass = `file-pane-line relative whitespace-pre-wrap break-words ${
                 added ? "diff-added" : removedMarker ? "diff-removed" : ""
-              } ${diffAttr ? "diff-flash" : ""} ${
+              } ${added || removedMarker ? (flashActive ? "diff-on" : "") : ""} ${
                 pane.line === index + 1 ? "bg-accent/20 ring-1 ring-accent/50" : ""
               }`;
               return (
-                <Fragment key={`${index}:${flashId}`}>
+                <Fragment key={index}>
                   {ghostsHere.map((ghost, ghostIndex) => (
                     <div
                       key={`ghost-${ghostIndex}`}
                       data-line=""
-                      data-diff="remove"
-                      className="file-pane-line file-pane-ghost relative whitespace-pre-wrap break-words"
+                      className={`file-pane-line file-pane-ghost relative whitespace-pre-wrap break-words ${
+                        flashActive ? "diff-on" : ""
+                      }`}
                     >
                       {ghost.text || " "}
                     </div>
                   ))}
                   <div
                     data-line={index + 1}
-                    data-diff={diffAttr}
                     className={lineClass}
                     onContextMenu={(event) => {
                       event.preventDefault();

@@ -142,23 +142,25 @@ describe("describeToolCallParts", () => {
   });
 });
 
-describe("setNotes change counts", () => {
-  it("reports added/removed lines for notes writes and zero for reads", () => {
+describe("notes and non-code change counts", () => {
+  it("never shows +/- counts on setNotes or markdown/text files", () => {
     const write = describeToolCallParts(
       "setNotes",
       { operation: "append_section", section: "## Research backlog", text: "one\ntwo\nthree" },
-      "Notes updated (+3 -0 lines).",
+      "Notes updated.",
     );
-    expect(write).toMatchObject({ label: "Notes", target: "Research backlog", added: 3, removed: 0 });
-    const fallback = describeToolCallParts("setNotes", { operation: "append", text: "a\nb" });
-    expect(fallback).toMatchObject({ label: "Notes", added: 2, removed: 0 });
+    expect(write).toMatchObject({ label: "Notes", target: "Research backlog", added: 0, removed: 0 });
     const read = describeToolCallParts("setNotes", { operation: "read" }, "The notes are empty.");
     expect(read).toMatchObject({ label: "Notes", added: 0, removed: 0 });
-    const replace = describeToolCallParts(
-      "setNotes",
-      { operation: "replace_section", section: "## A", text: "new" },
-      "Notes updated (+2 -5 lines).",
-    );
-    expect(replace).toMatchObject({ label: "Notes", target: "A", added: 2, removed: 5 });
+    const markdown = describeToolCallParts("Write", { file_path: "notes/todo.md", content: "a\nb\nc" });
+    expect(markdown).toMatchObject({ label: "Write", added: 0, removed: 0 });
+    const textFile = describeToolCallParts("Edit", {
+      file_path: "C:/tmp/log.txt",
+      old_string: "old",
+      new_string: "new",
+    });
+    expect(textFile).toMatchObject({ label: "Edit", added: 0, removed: 0 });
+    const code = describeToolCallParts("Write", { file_path: "src/a.ts", content: "a\nb\nc" });
+    expect(code).toMatchObject({ label: "Write", added: 3 });
   });
 });
