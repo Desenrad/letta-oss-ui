@@ -532,6 +532,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### /dream preference, /remember command, Long Haul preset, 1h local provider timeout
 - /dream accepts a plain preference; /remember saves user-stated memory via an agent memory turn; Long Haul preset drives extended polished sessions; local provider request timeout raised to 1h.
 
+### Context limit sync guard + Long Haul quality-first preset wording
+- Prevents context window reset while Strata loads; Long Haul no longer asks for a target duration and focuses on quality, research, iteration, and completion.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

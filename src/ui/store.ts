@@ -1405,11 +1405,25 @@ export const useAppStore = create<AppState>((set, get) => ({
         const isLocal = get().connection?.backend === "local" || get().settings?.backend === "local";
         if (isLocal) {
           const handle = selectModel(get(), conversationId) ?? "";
-          const key = handle.replace(/^[^/]+\//, "");
-          const caps = await api.getModelCapabilities();
-          const info = caps[key] ?? caps[handle];
-          const candidate = Number(info?.window ?? info?.nativeWindow ?? 0);
-          if (Number.isFinite(candidate) && candidate > 0) engineWindow = candidate;
+          // Strata models: while the engine is down/loading, capabilities can
+          // report a placeholder window instead of the served 256K context.
+          // Never overwrite a conversation's context limit from that fallback.
+          let engineReady = true;
+          if (handle.startsWith("openai-compatible/")) {
+            try {
+              const status = await api.getStrataStatus();
+              engineReady = Boolean(status?.running);
+            } catch {
+              engineReady = false;
+            }
+          }
+          if (engineReady) {
+            const key = handle.replace(/^[^/]+\//, "");
+            const caps = await api.getModelCapabilities();
+            const info = caps[key] ?? caps[handle];
+            const candidate = Number(info?.window ?? info?.nativeWindow ?? 0);
+            if (Number.isFinite(candidate) && candidate > 0) engineWindow = candidate;
+          }
         }
       } catch {
         // capabilities unavailable; keep backend reported limit
