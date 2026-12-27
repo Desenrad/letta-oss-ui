@@ -242,7 +242,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       const followEase = 1 - Math.exp(-dt * 3.4);
       camera.focusX += (targetFocusX - camera.focusX) * followEase;
       camera.focusZ += (targetFocusZ - camera.focusZ) * followEase;
-      const unit = (Math.min(width, height) * 0.46) / farExtent;
+      const unit = (Math.min(width, height) * 0.4) / farExtent;
       const proj = {
         yaw: camera.yaw,
         pitch: camera.pitch,
