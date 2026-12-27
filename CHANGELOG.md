@@ -568,6 +568,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Memory scroll fix, context 85/90 thresholds, README cleanup, upstream sync
 - Fixed Memory file viewer scrolling (missing min-h-0 on file column). Auto-compaction now starts at 85% with a 90%+ watchdog retry. README rewritten shorter/user-facing with previews on top and technical notes under Development. Merged upstream commits 6c64563 and 7dbec61.
 
+### CPU Die large-memory performance and camera controls
+- Adaptive bank grids, pixel-footprint LOD, batched chips and traces, capped decor/bloom during drag, sampled pulses, and right-drag pan with wider zoom/pitch so 600+ chip memories stay interactive and readable.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

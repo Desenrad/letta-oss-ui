@@ -284,7 +284,15 @@ export function buildCpuModel(
     .map((folder): BankDraft | null => {
       const list = rest.filter((file) => cpuFolderOf(file.path) === folder);
       if (list.length === 0) return null;
-      const cols = list.length <= 2 ? Math.max(1, list.length) : list.length <= 6 ? 2 : 3;
+      // Adaptive near-square grid: a 500-file folder used to become a 3-column,
+      // 2,400-unit-tall tower; now it stays a compact square bank that fits in
+      // one camera frame and can be read at LOD.
+      const cols =
+        list.length <= 2
+          ? Math.max(1, list.length)
+          : list.length <= 4
+            ? 2
+            : Math.min(40, Math.ceil(Math.sqrt(list.length * 0.8)));
       const rows = Math.ceil(list.length / cols);
       const w = Math.max(46, cols * CELL_W + BANK_PAD * 2);
       const d = BANK_HEADER + rows * CELL_D + BANK_PAD * 2;

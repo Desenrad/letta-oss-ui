@@ -14,9 +14,25 @@ type Props = {
   onOpen: (path: string) => void;
 };
 
-type Camera = { yaw: number; pitch: number; zoom: number; focusX: number; focusZ: number };
+type Camera = {
+  yaw: number;
+  pitch: number;
+  zoom: number;
+  focusX: number;
+  focusZ: number;
+  panX: number;
+  panZ: number;
+};
 
-const INITIAL_CAMERA: Camera = { yaw: -0.52, pitch: 0.94, zoom: 1, focusX: 0, focusZ: 0 };
+const INITIAL_CAMERA: Camera = {
+  yaw: -0.52,
+  pitch: 0.94,
+  zoom: 1,
+  focusX: 0,
+  focusZ: 0,
+  panX: 0,
+  panZ: 0,
+};
 
 function hashValue(value: string): number {
   let h = 2166136261;
@@ -93,7 +109,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cameraRef = useRef<Camera>({ ...INITIAL_CAMERA });
-  const dragRef = useRef<{ x: number; y: number; moved: number } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; moved: number; mode: "orbit" | "pan" } | null>(null);
   const hoverRef = useRef<string | null>(null);
   const selectedRef = useRef<string | null>(null);
   const queryRef = useRef("");
@@ -102,6 +118,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
   const glowRef = useRef(true);
   const reducedRef = useRef(false);
   const drawRef = useRef<(() => void) | null>(null);
+  const viewUnitRef = useRef(1);
   const hitRef = useRef<Array<{ chip: CpuChip; sx: number; sy: number; radius: number }>>([]);
 
   const [query, setQuery] = useState("");
@@ -193,11 +210,12 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       const dt = Math.min(0.08, Math.max(0, (nowMs - lastNow) / 1000));
       lastNow = nowMs;
       frameMsAvg += (dt * 1000 - frameMsAvg) * 0.05;
-      if (frameMsAvg > 34) slowFrames += 1;
+      if (frameMsAvg > 32) slowFrames += 1;
       else slowFrames = Math.max(0, slowFrames - 1);
-      if (slowFrames > 90 && !glowAutoOff) glowAutoOff = true;
+      if (slowFrames > 24 && !glowAutoOff) glowAutoOff = true;
       const camera = cameraRef.current;
       const nowSeconds = nowMs / 1000;
+      const dense = model.chips.length > 140 || model.traces.length > 260;
       const smooth = (value: number) => {
         const x = Math.max(0, Math.min(1, value));
         return x * x * (3 - 2 * x);
@@ -233,7 +251,11 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         cx: width / 2,
         cy: height / 2,
       };
-      const viewCenter = { x: center.x + camera.focusX, z: center.z + camera.focusZ };
+      viewUnitRef.current = unit;
+      const viewCenter = {
+        x: center.x + camera.focusX + camera.panX,
+        z: center.z + camera.focusZ + camera.panZ,
+      };
       const project = (x: number, z: number, y = 0) => projectCpuPoint({ x, z, y }, proj, viewCenter);
 
       // Deep cyberpunk void + horizon glow
@@ -384,7 +406,8 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         }
       };
       const marginEdges: Array<"left" | "right" | "top" | "bottom"> = ["left", "right", "top", "bottom"];
-      for (let i = 0; i < 24; i += 1) {
+      const passiveCount = dense ? 12 : 24;
+      for (let i = 0; i < passiveCount; i += 1) {
         const edge = marginEdges[i % 4]!;
         const seed = hashValue(`passive:${i}`);
         const horizontal = edge === "left" || edge === "right" ? seed > 0.4 : seed <= 0.4;
@@ -412,7 +435,8 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           drawWorldQuad(x, z + d * 0.36, w * 0.92, d * 0.24, 0.32, "#b79b5f");
         }
       }
-      for (let i = 0; i < 34; i += 1) {
+      const viaCount = dense ? 16 : 34;
+      for (let i = 0; i < viaCount; i += 1) {
         const seedX = hashValue(`via:x:${i}`);
         const seedZ = hashValue(`via:z:${i}`);
         const edge = i % 4;
@@ -601,7 +625,8 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         // gold edge fingers along the inner edge facing the CPU
         const innerX = bank.x - Math.sign(bank.x || 1) * (bank.w / 2 - 1.5);
         ctx.fillStyle = "rgba(255,209,102,0.62)";
-        for (let z = bank.z - bank.d / 2 + 6; z <= bank.z + bank.d / 2 - 6; z += 4.4) {
+        const fingerStep = Math.max(4.4, bank.d / 22);
+        for (let z = bank.z - bank.d / 2 + 6; z <= bank.z + bank.d / 2 - 6; z += fingerStep) {
           if (Math.abs(z - bank.z) < 3.2) continue;
           const a = project(innerX, z, 0.8);
           const b = project(innerX + Math.sign(bank.x || 1) * 2.4, z, 0.8);
@@ -634,142 +659,220 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         ctx.stroke();
       });
 
-      // Copper traces and animated signal packets. Reference links are routed
-      // as magenta differential pairs; hierarchy/core are wider single traces
-      // with teardrop feet at endpoints and via rings at bends.
-      const offsetPolyline = (pts: Array<{ sx: number; sy: number; scale: number }>, offset: number) =>
-        pts.map((point, index) => {
-          const prev = pts[Math.max(0, index - 1)]!;
-          const next = pts[Math.min(pts.length - 1, index + 1)]!;
-          const dx = next.sx - prev.sx;
-          const dy = next.sy - prev.sy;
-          const len = Math.hypot(dx, dy) || 1;
-          return {
-            sx: point.sx - (dy / len) * offset,
-            sy: point.sy + (dx / len) * offset,
-            scale: point.scale,
-          };
+      // Copper traces and signal packets. Small graphs get full detail
+      // (differential pairs, teardrops, via rings). Dense graphs batch every
+      // hierarchy trace per color and every reference into a single path,
+      // then animate only a sampled set of packets so 1,500+ traces stay fast.
+      if (dense) {
+        const hierarchyByColor = new Map<string, Array<Array<{ sx: number; sy: number; scale: number }>>>();
+        const referencePaths: Array<Array<{ sx: number; sy: number; scale: number }>> = [];
+        const pulsePool: Array<{ trace: (typeof model.traces)[number]; pts: Array<{ sx: number; sy: number; scale: number }> }> = [];
+        const pulseStep = Math.max(1, Math.ceil(model.traces.length / 42));
+        model.traces.forEach((trace, index) => {
+          const pts = trace.points.map((point) => project(point.x, point.z, 0.6));
+          if (pts.length < 2) return;
+          if (trace.kind === "reference") {
+            referencePaths.push(pts);
+          } else {
+            const list = hierarchyByColor.get(trace.color) ?? [];
+            list.push(pts);
+            hierarchyByColor.set(trace.color, list);
+          }
+          if (index % pulseStep === 0) pulsePool.push({ trace, pts });
         });
-      const drawTeardrop = (
-        p: { sx: number; sy: number },
-        q: { sx: number; sy: number },
-        width: number,
-        color: string,
-      ) => {
-        const dx = q.sx - p.sx;
-        const dy = q.sy - p.sy;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len;
-        const uy = dy / len;
-        const nx = -uy;
-        const ny = ux;
-        const base = Math.max(4, width * 3.4);
-        ctx.beginPath();
-        ctx.moveTo(p.sx, p.sy);
-        ctx.lineTo(p.sx + ux * base + nx * width, p.sy + uy * base + ny * width);
-        ctx.lineTo(p.sx + ux * base - nx * width, p.sy + uy * base - ny * width);
-        ctx.closePath();
-        ctx.fillStyle = color;
-        ctx.fill();
-      };
-      for (const trace of model.traces) {
-        const pts = trace.points.map((point) => project(point.x, point.z, 0.6));
-        if (pts.length < 2) continue;
-        const isReference = trace.kind === "reference";
-        const width = Math.max(0.8, trace.width * (trace.kind === "core" ? 1.35 : 1));
-        if (isReference) {
-          // Differential pair: two parallel lanes.
-          for (const offset of [-1.8, 1.8]) {
-            const lane = offsetPolyline(pts, offset);
-            ctx.beginPath();
-            lane.forEach((point, index) => (index === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
-            ctx.strokeStyle = rgba(trace.color, 0.16);
-            ctx.lineWidth = width * 2.2;
-            ctx.stroke();
-            ctx.strokeStyle = rgba(trace.color, 0.78);
-            ctx.lineWidth = width * 0.85;
-            ctx.stroke();
-          }
-          // tiny termination pads at both ends
-          for (const endPt of [pts[0]!, pts[pts.length - 1]!]) {
-            ctx.beginPath();
-            ctx.arc(endPt.sx, endPt.sy, Math.max(1.5, width * 1.9), 0, Math.PI * 2);
-            ctx.fillStyle = rgba(trace.color, 0.9);
-            ctx.fill();
-          }
-        } else {
+        const addBatch = (pts: Array<{ sx: number; sy: number; scale: number }>) => {
+          pts.forEach((point, i) => (i === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
+        };
+        for (const [color, list] of hierarchyByColor) {
           ctx.beginPath();
-          pts.forEach((point, index) => (index === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
-          ctx.strokeStyle = rgba(trace.color, 0.16);
-          ctx.lineWidth = width * 3.0;
+          for (const pts of list) addBatch(pts);
+          ctx.strokeStyle = rgba(color, 0.08);
+          ctx.lineWidth = 3.4;
           ctx.stroke();
-          ctx.strokeStyle = rgba(trace.color, 0.74);
-          ctx.lineWidth = width;
+          ctx.strokeStyle = rgba(color, 0.42);
+          ctx.lineWidth = 0.95;
           ctx.stroke();
-          // teardrop feet where a trace meets its pads/chips
-          drawTeardrop(pts[0]!, pts[1]!, Math.max(1.4, width * 1.7), rgba(trace.color, 0.55));
-          drawTeardrop(
-            pts[pts.length - 1]!,
-            pts[pts.length - 2]!,
-            Math.max(1.4, width * 1.7),
-            rgba(trace.color, 0.55),
-          );
-          for (const point of pts.slice(1, -1)) {
-            ctx.beginPath();
-            ctx.arc(point.sx, point.sy, Math.max(2, width * 2.0), 0, Math.PI * 2);
-            ctx.fillStyle = "#08111a";
-            ctx.fill();
-            ctx.strokeStyle = "rgba(255,209,102,0.55)";
-            ctx.lineWidth = 1.1;
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.arc(point.sx, point.sy, Math.max(0.7, width * 0.7), 0, Math.PI * 2);
-            ctx.fillStyle = "rgba(4,12,18,0.9)";
-            ctx.fill();
+        }
+        if (referencePaths.length > 0) {
+          ctx.beginPath();
+          for (const pts of referencePaths) addBatch(pts);
+          ctx.strokeStyle = "rgba(255,94,219,0.09)";
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(255,94,219,0.34)";
+          ctx.lineWidth = 0.72;
+          ctx.stroke();
+        }
+        for (const { trace, pts } of pulsePool) {
+          const lengths: number[] = [];
+          let total = 0;
+          for (let i = 1; i < pts.length; i += 1) {
+            const d = Math.hypot(pts[i]!.sx - pts[i - 1]!.sx, pts[i]!.sy - pts[i - 1]!.sy);
+            lengths.push(d);
+            total += d;
+          }
+          if (total <= 4) continue;
+          const progress = reducedRef.current
+            ? trace.phase
+            : (((nowSeconds * trace.speed * 0.42 + trace.phase) % 1) + 1) % 1;
+          let remaining = progress * total;
+          for (let i = 0; i < lengths.length; i += 1) {
+            const seg = lengths[i]!;
+            if (remaining <= seg || i === lengths.length - 1) {
+              const t = seg > 0 ? Math.min(1, remaining / seg) : 0;
+              const a = pts[i]!;
+              const b = pts[i + 1]!;
+              const px = a.sx + (b.sx - a.sx) * t;
+              const py = a.sy + (b.sy - a.sy) * t;
+              ctx.beginPath();
+              ctx.arc(px, py, Math.max(1.2, 1.7 * a.scale), 0, Math.PI * 2);
+              ctx.fillStyle = "rgba(255,255,255,0.92)";
+              ctx.fill();
+              break;
+            }
+            remaining -= seg;
           }
         }
-        // Traveling packets: two phase-offset pulses per trace.
-        const lengths: number[] = [];
-        let total = 0;
-        for (let i = 1; i < pts.length; i += 1) {
-          const d = Math.hypot(pts[i]!.sx - pts[i - 1]!.sx, pts[i]!.sy - pts[i - 1]!.sy);
-          lengths.push(d);
-          total += d;
-        }
-        if (total > 4) {
-          for (let packet = 0; packet < 2; packet += 1) {
-            const progress = reducedRef.current
-              ? trace.phase
-              : (((nowSeconds * trace.speed * 0.42 + trace.phase + packet * 0.5) % 1) + 1) % 1;
-            let remaining = progress * total;
-            for (let i = 0; i < lengths.length; i += 1) {
-              const seg = lengths[i]!;
-              if (remaining <= seg || i === lengths.length - 1) {
-                const t = seg > 0 ? Math.min(1, remaining / seg) : 0;
-                const a = pts[i]!;
-                const b = pts[i + 1]!;
-                const px = a.sx + (b.sx - a.sx) * t;
-                const py = a.sy + (b.sy - a.sy) * t;
-                ctx.beginPath();
-                ctx.arc(px, py, Math.max(1.8, 2.4 * a.scale), 0, Math.PI * 2);
-                ctx.fillStyle = "#ffffff";
-                ctx.fill();
-                ctx.beginPath();
-                ctx.arc(px, py, Math.max(3.4, 4.5 * a.scale), 0, Math.PI * 2);
-                ctx.strokeStyle = rgba(trace.color, 0.5);
-                ctx.lineWidth = 1;
-                ctx.stroke();
-                break;
+      } else {
+        // Copper traces and animated signal packets. Reference links are routed
+        // as magenta differential pairs; hierarchy/core are wider single traces
+        // with teardrop feet at endpoints and via rings at bends.
+        const offsetPolyline = (pts: Array<{ sx: number; sy: number; scale: number }>, offset: number) =>
+          pts.map((point, index) => {
+            const prev = pts[Math.max(0, index - 1)]!;
+            const next = pts[Math.min(pts.length - 1, index + 1)]!;
+            const dx = next.sx - prev.sx;
+            const dy = next.sy - prev.sy;
+            const len = Math.hypot(dx, dy) || 1;
+            return {
+              sx: point.sx - (dy / len) * offset,
+              sy: point.sy + (dx / len) * offset,
+              scale: point.scale,
+            };
+          });
+        const drawTeardrop = (
+          p: { sx: number; sy: number },
+          q: { sx: number; sy: number },
+          width: number,
+          color: string,
+        ) => {
+          const dx = q.sx - p.sx;
+          const dy = q.sy - p.sy;
+          const len = Math.hypot(dx, dy) || 1;
+          const ux = dx / len;
+          const uy = dy / len;
+          const nx = -uy;
+          const ny = ux;
+          const base = Math.max(4, width * 3.4);
+          ctx.beginPath();
+          ctx.moveTo(p.sx, p.sy);
+          ctx.lineTo(p.sx + ux * base + nx * width, p.sy + uy * base + ny * width);
+          ctx.lineTo(p.sx + ux * base - nx * width, p.sy + uy * base - ny * width);
+          ctx.closePath();
+          ctx.fillStyle = color;
+          ctx.fill();
+        };
+        for (const trace of model.traces) {
+          const pts = trace.points.map((point) => project(point.x, point.z, 0.6));
+          if (pts.length < 2) continue;
+          const isReference = trace.kind === "reference";
+          const width = Math.max(0.8, trace.width * (trace.kind === "core" ? 1.35 : 1));
+          if (isReference) {
+            // Differential pair: two parallel lanes.
+            for (const offset of [-1.8, 1.8]) {
+              const lane = offsetPolyline(pts, offset);
+              ctx.beginPath();
+              lane.forEach((point, index) => (index === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
+              ctx.strokeStyle = rgba(trace.color, 0.16);
+              ctx.lineWidth = width * 2.2;
+              ctx.stroke();
+              ctx.strokeStyle = rgba(trace.color, 0.78);
+              ctx.lineWidth = width * 0.85;
+              ctx.stroke();
+            }
+            // tiny termination pads at both ends
+            for (const endPt of [pts[0]!, pts[pts.length - 1]!]) {
+              ctx.beginPath();
+              ctx.arc(endPt.sx, endPt.sy, Math.max(1.5, width * 1.9), 0, Math.PI * 2);
+              ctx.fillStyle = rgba(trace.color, 0.9);
+              ctx.fill();
+            }
+          } else {
+            ctx.beginPath();
+            pts.forEach((point, index) => (index === 0 ? ctx.moveTo(point.sx, point.sy) : ctx.lineTo(point.sx, point.sy)));
+            ctx.strokeStyle = rgba(trace.color, 0.16);
+            ctx.lineWidth = width * 3.0;
+            ctx.stroke();
+            ctx.strokeStyle = rgba(trace.color, 0.74);
+            ctx.lineWidth = width;
+            ctx.stroke();
+            // teardrop feet where a trace meets its pads/chips
+            drawTeardrop(pts[0]!, pts[1]!, Math.max(1.4, width * 1.7), rgba(trace.color, 0.55));
+            drawTeardrop(
+              pts[pts.length - 1]!,
+              pts[pts.length - 2]!,
+              Math.max(1.4, width * 1.7),
+              rgba(trace.color, 0.55),
+            );
+            for (const point of pts.slice(1, -1)) {
+              ctx.beginPath();
+              ctx.arc(point.sx, point.sy, Math.max(2, width * 2.0), 0, Math.PI * 2);
+              ctx.fillStyle = "#08111a";
+              ctx.fill();
+              ctx.strokeStyle = "rgba(255,209,102,0.55)";
+              ctx.lineWidth = 1.1;
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.arc(point.sx, point.sy, Math.max(0.7, width * 0.7), 0, Math.PI * 2);
+              ctx.fillStyle = "rgba(4,12,18,0.9)";
+              ctx.fill();
+            }
+          }
+          // Traveling packets: two phase-offset pulses per trace.
+          const lengths: number[] = [];
+          let total = 0;
+          for (let i = 1; i < pts.length; i += 1) {
+            const d = Math.hypot(pts[i]!.sx - pts[i - 1]!.sx, pts[i]!.sy - pts[i - 1]!.sy);
+            lengths.push(d);
+            total += d;
+          }
+          if (total > 4) {
+            for (let packet = 0; packet < 2; packet += 1) {
+              const progress = reducedRef.current
+                ? trace.phase
+                : (((nowSeconds * trace.speed * 0.42 + trace.phase + packet * 0.5) % 1) + 1) % 1;
+              let remaining = progress * total;
+              for (let i = 0; i < lengths.length; i += 1) {
+                const seg = lengths[i]!;
+                if (remaining <= seg || i === lengths.length - 1) {
+                  const t = seg > 0 ? Math.min(1, remaining / seg) : 0;
+                  const a = pts[i]!;
+                  const b = pts[i + 1]!;
+                  const px = a.sx + (b.sx - a.sx) * t;
+                  const py = a.sy + (b.sy - a.sy) * t;
+                  ctx.beginPath();
+                  ctx.arc(px, py, Math.max(1.8, 2.4 * a.scale), 0, Math.PI * 2);
+                  ctx.fillStyle = "#ffffff";
+                  ctx.fill();
+                  ctx.beginPath();
+                  ctx.arc(px, py, Math.max(3.4, 4.5 * a.scale), 0, Math.PI * 2);
+                  ctx.strokeStyle = rgba(trace.color, 0.5);
+                  ctx.lineWidth = 1;
+                  ctx.stroke();
+                  break;
+                }
+                remaining -= seg;
               }
-              remaining -= seg;
             }
           }
         }
+
       }
 
-      // Chiplets (memory files), far to near, with LOD tiers: plain box when
-      // tiny; standard adds shading/die/pins/LED; hero adds patina, labels,
-      // revision overflow and thermal warnings.
+      // Chiplets (memory files), far to near, with pixel-size LOD tiers:
+      // plain -> batched colored quads (one path per color/alpha), standard ->
+      // simple extruded package, hero -> full package art and labels. Labels
+      // appear only for anchors, forced selection/search, or when zoomed in.
       const projectedChips = model.chips
         .map((chip, index) => {
           const basis = project(chip.x, chip.z, chip.height);
@@ -787,6 +890,17 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         })
         .sort((a, b) => b.depth - a.depth);
       hitRef.current = [];
+      type PlainBatch = { color: string; alpha: number; polys: Array<Array<{ sx: number; sy: number }>> };
+      const plainBatches = new Map<string, PlainBatch>();
+      const addPlainQuad = (color: string, alpha: number, pts: Array<{ sx: number; sy: number }>) => {
+        const key = `${color}|${alpha}`;
+        let batch = plainBatches.get(key);
+        if (!batch) {
+          batch = { color, alpha, polys: [] };
+          plainBatches.set(key, batch);
+        }
+        batch.polys.push(pts.map((p) => ({ sx: p.sx, sy: p.sy })));
+      };
       const sideShades = [
         "rgba(2,7,12,0.96)",
         "rgba(10,27,35,0.94)",
@@ -800,10 +914,17 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         const hoveredNow = hoverRef.current === chip.path;
         const searching = Boolean(queryRef.current.trim()) || folderRef.current !== "all";
         const dim = searching ? (matched ? 1 : 0.14) : 1;
-        const hero = scale >= 0.86 || selectedNow || hoveredNow || Boolean(queryRef.current && matched);
-        const standard = hero || scale >= 0.58;
+        const pxPerWorld = scale * unit;
+        const chipPx = Math.max(chip.w, chip.d) * pxPerWorld;
+        const forced = selectedNow || hoveredNow || Boolean(queryRef.current.trim() && matched);
+        const hero = forced || chip.anchor || chipPx >= (dense ? 64 : 34);
+        const standard = hero || chipPx >= (dense ? 34 : 16);
         const showLabel =
-          hero || selectedNow || hoveredNow || Boolean(queryRef.current && matched) || chip.anchor;
+          forced ||
+          (hero && chipPx >= (dense ? 42 : 28)) ||
+          (chip.anchor && chipPx >= 20);
+        const showTag = hero && (forced || chipPx >= (dense ? 54 : 26));
+        const showDesignator = hero && (forced || chipPx >= (dense ? 80 : 44));
         const thermal = chip.sizeKb >= 12 || chip.editCount >= 10;
         const halfW = chip.w / 2;
         const halfD = chip.d / 2;
@@ -820,7 +941,42 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           project(chip.x - halfW, chip.z + halfD, chip.height),
         ];
 
-        // Contact shadow grounds the package on the board.
+        if (!standard) {
+          addPlainQuad(desat(chip.color, 0.35 + chip.stale * 0.35), dim, topCorners);
+          hitRef.current.push({ chip, sx, sy, radius: Math.max(5, chipPx * 0.55) });
+          continue;
+        }
+
+        if (!hero) {
+          ctx.globalAlpha = dim;
+          for (let i = 0; i < 4; i += 1) {
+            const a = corners[i]!;
+            const b = corners[(i + 1) % 4]!;
+            const c = topCorners[(i + 1) % 4]!;
+            const d = topCorners[i]!;
+            ctx.beginPath();
+            ctx.moveTo(a.sx, a.sy);
+            ctx.lineTo(b.sx, b.sy);
+            ctx.lineTo(c.sx, c.sy);
+            ctx.lineTo(d.sx, d.sy);
+            ctx.closePath();
+            ctx.fillStyle = sideShades[i]!;
+            ctx.fill();
+          }
+          ctx.beginPath();
+          topCorners.forEach((corner, i) => (i === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
+          ctx.closePath();
+          ctx.fillStyle = desat(chip.color, 0.42 + chip.stale * 0.34);
+          ctx.fill();
+          ctx.strokeStyle = rgba(chip.color, 0.55);
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          hitRef.current.push({ chip, sx, sy, radius: Math.max(7, chipPx * 0.62) });
+          continue;
+        }
+
+        // Hero package: full detail.
         ctx.globalAlpha = dim * 0.42;
         ctx.fillStyle = "#010307";
         ctx.beginPath();
@@ -832,8 +988,6 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         });
         ctx.closePath();
         ctx.fill();
-
-        // Freshness / thermal under-glow (bloom pass turns this into light bleed).
         ctx.globalAlpha = dim;
         if (thermal) {
           const pulse = reducedRef.current ? 0.5 : 0.5 + 0.25 * Math.sin(nowSeconds * 2.4 + chip.seed);
@@ -853,8 +1007,6 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           ctx.arc(sx, sy, Math.max(16, halfW * scale * unit * 1.5), 0, Math.PI * 2);
           ctx.fill();
         }
-
-        // Package side walls with per-face directional shading.
         for (let i = 0; i < 4; i += 1) {
           const a = corners[i]!;
           const b = corners[(i + 1) % 4]!;
@@ -869,7 +1021,6 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           ctx.fillStyle = sideShades[i]!;
           ctx.fill();
         }
-        // Package top face: directional top-left lighting gradient.
         ctx.beginPath();
         topCorners.forEach((corner, i) => (i === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
         ctx.closePath();
@@ -888,9 +1039,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         ctx.strokeStyle = selectedNow || hoveredNow ? "#ffffff" : rgba(chip.color, 0.9);
         ctx.lineWidth = selectedNow ? 1.8 : hoveredNow ? 1.4 : 1;
         ctx.stroke();
-
-        // Verdigris patina on stale chips: mottled oxidation + tarnished pins.
-        if (staleMix > 0.35 && standard) {
+        if (staleMix > 0.35) {
           const patinaCount = 3 + Math.floor(hashValue(`patina:${chip.path}`) * 3);
           for (let p = 0; p < patinaCount; p += 1) {
             const seed = hashValue(`patina:${chip.path}:${p}`);
@@ -903,27 +1052,23 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
             ctx.fill();
           }
         }
-
-        if (standard) {
-          // Inner die window
-          const inset = 0.72;
-          const innerCorners = [
-            project(chip.x - halfW * inset, chip.z - halfD * inset, chip.height + 0.15),
-            project(chip.x + halfW * inset, chip.z - halfD * inset, chip.height + 0.15),
-            project(chip.x + halfW * inset, chip.z + halfD * inset, chip.height + 0.15),
-            project(chip.x - halfW * inset, chip.z + halfD * inset, chip.height + 0.15),
-          ];
-          ctx.beginPath();
-          innerCorners.forEach((corner, i) => (i === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
-          ctx.closePath();
-          ctx.fillStyle = "rgba(4,14,22,0.78)";
-          ctx.fill();
-          ctx.strokeStyle = rgba(chip.color, 0.45);
-          ctx.lineWidth = 0.7;
-          ctx.stroke();
-          // Gold package pins: tarnished when stale.
-          ctx.strokeStyle =
-            chip.stale > 0.55 ? "rgba(148,132,92,0.46)" : "rgba(255,209,102,0.68)";
+        const inset = 0.72;
+        const innerCorners = [
+          project(chip.x - halfW * inset, chip.z - halfD * inset, chip.height + 0.15),
+          project(chip.x + halfW * inset, chip.z - halfD * inset, chip.height + 0.15),
+          project(chip.x + halfW * inset, chip.z + halfD * inset, chip.height + 0.15),
+          project(chip.x - halfW * inset, chip.z + halfD * inset, chip.height + 0.15),
+        ];
+        ctx.beginPath();
+        innerCorners.forEach((corner, i) => (i === 0 ? ctx.moveTo(corner.sx, corner.sy) : ctx.lineTo(corner.sx, corner.sy)));
+        ctx.closePath();
+        ctx.fillStyle = "rgba(4,14,22,0.78)";
+        ctx.fill();
+        ctx.strokeStyle = rgba(chip.color, 0.45);
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
+        if (chipPx >= 42 || forced) {
+          ctx.strokeStyle = chip.stale > 0.55 ? "rgba(148,132,92,0.46)" : "rgba(255,209,102,0.68)";
           ctx.lineWidth = 0.9;
           for (let p = -1; p <= 1; p += 1) {
             const pz = chip.z + p * halfD * 0.5;
@@ -938,13 +1083,11 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
             ctx.lineTo(rightB.sx, rightB.sy);
             ctx.stroke();
           }
-          // Pin-1 marker
           const pinOne = project(chip.x - halfW * 0.82, chip.z - halfD * 0.82, chip.height + 0.4);
           ctx.beginPath();
           ctx.arc(pinOne.sx, pinOne.sy, Math.max(1.1, 1.4 * scale), 0, Math.PI * 2);
           ctx.fillStyle = "rgba(255,209,102,0.75)";
           ctx.fill();
-          // LED
           const led = project(chip.x - halfW * 0.68, chip.z - halfD * 0.45, chip.height + 0.35);
           ctx.beginPath();
           ctx.arc(led.sx, led.sy, Math.max(1.4, 1.9 * scale), 0, Math.PI * 2);
@@ -959,7 +1102,6 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           }
           ctx.fill();
           ctx.globalAlpha = dim;
-          // Gold revision ticks; heavy files overflow into an R{n} designator.
           const editTicks = Math.min(5, chip.editCount);
           for (let tick = 0; tick < editTicks; tick += 1) {
             const tickPt = project(
@@ -983,10 +1125,8 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
             ctx.fillText("THRM", warn.sx - 11, warn.sy);
           }
         }
-
-        // Label + kind tag + designator
         const labelPoint = project(chip.x, chip.z, chip.height + 0.1);
-        if (standard) {
+        if (showTag) {
           const tag = kindTag(chip.kind);
           ctx.font = "7px ui-monospace, SFMono-Regular, Menlo, monospace";
           const tagW = ctx.measureText(tag).width;
@@ -1015,7 +1155,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           ctx.fillText(label, labelPoint.sx, labelY);
           ctx.textAlign = "start";
         }
-        if (hero) {
+        if (showDesignator) {
           const desig = `U${index + 1}`;
           ctx.font = "6px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillStyle = "rgba(148,196,204,0.7)";
@@ -1037,10 +1177,22 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
           radius: Math.max(15, Math.hypot(halfW, halfD) * scale * unit * 0.78),
         });
       }
+      // Flush batched plain-LOD chips: one fill per color/alpha bucket.
+      for (const batch of plainBatches.values()) {
+        ctx.globalAlpha = batch.alpha;
+        ctx.fillStyle = batch.color;
+        ctx.beginPath();
+        for (const poly of batch.polys) {
+          poly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy)));
+          ctx.closePath();
+        }
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
 
       // Quarter-resolution bloom: bright-pass + blur + additive composite.
       // Feature-tested; auto-disables if frame times stay slow.
-      if (glowRef.current && !glowAutoOff && bloomSupported && bloomCtx) {
+      if (glowRef.current && !glowAutoOff && bloomSupported && bloomCtx && !dragRef.current) {
         const bw = bloomCanvas.width;
         const bh = bloomCanvas.height;
         bloomCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1129,7 +1281,12 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
 
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { x: event.clientX, y: event.clientY, moved: 0 };
+    dragRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      moved: 0,
+      mode: event.button === 2 || event.shiftKey ? "pan" : "orbit",
+    };
   };
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current;
@@ -1140,8 +1297,20 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       drag.x = event.clientX;
       drag.y = event.clientY;
       const camera = cameraRef.current;
-      camera.yaw += dx * 0.008;
-      camera.pitch = Math.min(1.25, Math.max(0.55, camera.pitch - dy * 0.006));
+      if (drag.mode === "pan") {
+        // Right-drag / Shift-drag pans the view so every bank of a large CPU
+        // can be reached while zoomed in.
+        const worldPerPx = 1 / Math.max(0.0001, viewUnitRef.current * camera.zoom * 0.95);
+        const x1c = -dx * worldPerPx;
+        const z1c = -dy * worldPerPx / Math.max(0.35, Math.sin(camera.pitch));
+        const cos = Math.cos(camera.yaw);
+        const sin = Math.sin(camera.yaw);
+        camera.panX += x1c * cos + z1c * sin;
+        camera.panZ += -x1c * sin + z1c * cos;
+      } else {
+        camera.yaw += dx * 0.008;
+        camera.pitch = Math.min(1.35, Math.max(0.45, camera.pitch - dy * 0.006));
+      }
       if (reducedRef.current) drawRef.current?.();
       return;
     }
@@ -1178,7 +1347,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
   const onWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
     event.preventDefault();
     const camera = cameraRef.current;
-    camera.zoom = Math.min(3.2, Math.max(0.55, camera.zoom - event.deltaY * 0.0013));
+    camera.zoom = Math.min(6, Math.max(0.25, camera.zoom - event.deltaY * 0.0013));
     if (reducedRef.current) drawRef.current?.();
   };
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1192,18 +1361,18 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
         camera.yaw += 0.12;
         break;
       case "ArrowUp":
-        camera.pitch = Math.min(1.25, camera.pitch + 0.07);
+        camera.pitch = Math.min(1.35, camera.pitch + 0.07);
         break;
       case "ArrowDown":
-        camera.pitch = Math.max(0.55, camera.pitch - 0.07);
+        camera.pitch = Math.max(0.45, camera.pitch - 0.07);
         break;
       case "+":
       case "=":
-        camera.zoom = Math.min(3.2, camera.zoom + 0.14);
+        camera.zoom = Math.min(6, camera.zoom + 0.14);
         break;
       case "-":
       case "_":
-        camera.zoom = Math.max(0.55, camera.zoom - 0.14);
+        camera.zoom = Math.max(0.25, camera.zoom - 0.14);
         break;
       case "Escape":
         cameraRef.current = { ...INITIAL_CAMERA };
@@ -1257,6 +1426,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
             hoverRef.current = null;
             setHovered(null);
           }}
+          onContextMenu={(event) => event.preventDefault()}
         />
       </div>
 
@@ -1364,8 +1534,7 @@ export function MemoryCpu({ files, commits, onOpen }: Props) {
       ) : null}
 
       <div className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-lg border border-cyan-300/15 bg-[#050d16]/80 px-2.5 py-1.5 text-[10px] text-slate-400 backdrop-blur">
-        <span className="text-cyan-200/80">CPU DIE</span> · drag orbit · wheel zoom · click select
-      </div>
+        <span className="text-cyan-200/80">CPU DIE</span> - drag orbit, right-drag pan, wheel zoom, click select</div>
     </div>
   );
 }

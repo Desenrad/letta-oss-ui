@@ -115,6 +115,28 @@ describe("CPU die memory layout", () => {
     }
   });
 
+
+  it("keeps a large 600-file folder as a compact near-square bank", () => {
+    const many: MemoryFile[] = [
+      file("persona.md", "core", 1000),
+      file("human.md", "human", 1000),
+      ...Array.from({ length: 600 }, (_, index) =>
+        file(`reference/sub${index % 20}/file-${index}.md`, `content ${index}`, 1200),
+      ),
+    ];
+    const model = buildCpuModel(many, [], { now: NOW });
+    const bank = model.banks.find((item) => item.folder === "reference")!;
+    expect(bank.cols).toBeGreaterThan(10);
+    expect(bank.rows).toBeLessThan(40);
+    expect(bank.w).toBeLessThan(700);
+    expect(bank.d).toBeLessThan(700);
+    const aspect = Math.max(bank.w, bank.d) / Math.min(bank.w, bank.d);
+    expect(aspect).toBeLessThan(1.8);
+    const bankChips = model.chips.filter((chip) => chip.folder === "reference");
+    expect(bankChips).toHaveLength(600);
+    expect(bankChips.every((chip) => Math.abs(chip.x - bank.x) <= bank.w / 2 && Math.abs(chip.z - bank.z) <= bank.d / 2)).toBe(true);
+  });
+
   it("projects board points with finite perspective scaling", () => {
     const near = projectCpuPoint(
       { x: 20, z: 40, y: 2 },
