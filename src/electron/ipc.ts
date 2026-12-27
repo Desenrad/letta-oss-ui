@@ -259,6 +259,43 @@ const handlers: Handlers = {
       return { ok: false, error: describeError(error) };
     }
   },
+  applyContextWindow: async (): Promise<{ ok: boolean; detail?: string; error?: string }> => {
+    const settings = getSettings();
+    const limit = settings.contextWindowLimit;
+    try {
+      if (settings.localEngine === "strata" || settings.lastModel?.startsWith("openai-compatible/")) {
+        await stopStrata();
+        const result = await ensureStrata();
+        if (!result.ok || !result.model) {
+          return { ok: false, error: result.error ?? `Strata did not restart on :${STRATA_PORT}` };
+        }
+        await connectProvider({ providerId: "openai-compatible", fields: { baseUrl: STRATA_BASE_URL } });
+        broadcast({ type: "models.changed" });
+        return {
+          ok: true,
+          detail: limit ? `Strata restarted with ${Math.round(limit / 1024)}k context` : "Strata restarted with automatic context",
+        };
+      }
+      const handle = settings.lastModel;
+      if (!handle?.startsWith("llama.cpp/")) {
+        return { ok: true, detail: limit ? `Context saved as ${Math.round(limit / 1024)}k; no local llama.cpp model needs reloading` : "Context saved as automatic fit" };
+      }
+      await unloadModel(handle);
+      const loaded = await loadModel(handle, limit);
+      if (!loaded.ok) return { ok: false, error: loaded.detail ?? `Could not reload ${handle}` };
+      try {
+        const report = await getLoadedModels();
+        const served = report.models.find((item) => item.name === loaded.model);
+        await connectLlamaCppProvider(served?.port);
+        broadcast({ type: "models.changed" });
+      } catch {
+        // best effort
+      }
+      return { ok: true, detail: `Reloaded ${loaded.model} with ${limit ? `${Math.round(limit / 1024)}k context` : "automatic context"}` };
+    } catch (error) {
+      return { ok: false, error: describeError(error) };
+    }
+  },
   compactConversation: async (conversationId: string): Promise<{ ok: boolean; error?: string }> =>
     compactConversationRequest(conversationId),
   runDream: async (agentId: string, conversationId: string, args?: string) => runDreamRequest(agentId, conversationId, args),

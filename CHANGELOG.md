@@ -538,6 +538,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Preset pills on user messages + Inspect presets; Deep Research/Long Haul coverage gates; context sync retry
 - User bubbles show selected preset pills; Inspect lists presets and raw harness block; Deep Research skill/preset enforce coverage audit and file verification; context window retries to 256K after Strata loads.
 
+### Context size change auto-restarts local model; new conversations use configured context
+- Changing context window reloads Strata/llama with the new size; new chats start with configured limit; sync retries after Strata loads and respects pinned value.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

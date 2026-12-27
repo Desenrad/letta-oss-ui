@@ -99,6 +99,14 @@ export function isStrataStarting(): boolean {
 }
 
 /** Launch the tuned Qwen4 preset on :8091, local access, no API key, no vision, no TUI. */
+/** The context size to launch Strata with; follows the pinned setting. */
+function strataContextArg(): string {
+  const limit = getSettings().contextWindowLimit;
+  if (!limit || !Number.isFinite(limit) || limit <= 0) return "256k";
+  const k = Math.round(limit / 1024);
+  return Math.abs(k * 1024 - limit) < 1 ? `${k}k` : String(Math.round(limit));
+}
+
 export function launchStrataPreset(): boolean {
   applyStrataServerReasoningBudget();
   const launched = runStrataHidden([
@@ -113,7 +121,7 @@ export function launchStrataPreset(): boolean {
     "--vision",
     "off",
     "--context",
-    "256k",
+    strataContextArg(),
     ...strataReasoningArgs(),
     "--no-tui",
   ]);

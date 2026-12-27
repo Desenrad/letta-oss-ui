@@ -1434,11 +1434,16 @@ export const useAppStore = create<AppState>((set, get) => ({
           }
           if (engineReady) {
             contextSyncRetries.delete(conversationId);
-            const key = handle.replace(/^[^/]+\//, "");
-            const caps = await api.getModelCapabilities();
-            const info = caps[key] ?? caps[handle];
-            const candidate = Number(info?.window ?? info?.nativeWindow ?? 0);
-            if (Number.isFinite(candidate) && candidate > 0) engineWindow = candidate;
+            const pinned = Number(get().settings?.contextWindowLimit ?? 0);
+            if (handle.startsWith("openai-compatible/") && Number.isFinite(pinned) && pinned > 0) {
+              engineWindow = pinned;
+            } else {
+              const key = handle.replace(/^[^/]+\//, "");
+              const caps = await api.getModelCapabilities();
+              const info = caps[key] ?? caps[handle];
+              const candidate = Number(info?.window ?? info?.nativeWindow ?? 0);
+              if (Number.isFinite(candidate) && candidate > 0) engineWindow = candidate;
+            }
           }
         }
       } catch {

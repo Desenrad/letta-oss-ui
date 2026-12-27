@@ -804,6 +804,7 @@ export type AppRequests = {
   /** Set the agent's reasoning effort: none, minimal, low, medium or high. */
   setReasoningEffort(agentId: string, level: string): { ok: boolean; error?: string };
   applyReasoningLevel(): Promise<{ ok: boolean; detail?: string; error?: string }>;
+  applyContextWindow(): Promise<{ ok: boolean; detail?: string; error?: string }>;
   /** Summarize earlier messages and shrink the conversation context. */
   compactConversation(conversationId: string): { ok: boolean; error?: string };
   /** Update the backend conversation's context window (e.g. Strata 256K). */

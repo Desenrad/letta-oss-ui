@@ -147,6 +147,7 @@ function createBridge() {
     researchBrief: vi.fn(async () => ""),
     setReasoningEffort: vi.fn(() => ({ ok: true })),
     applyReasoningLevel: vi.fn(async () => ({ ok: true })),
+    applyContextWindow: vi.fn(async () => ({ ok: true })),
     saveMapSettings: vi.fn(async () => true),
     unloadStrata: vi.fn(async () => ({ ok: true })),
     compactConversation: vi.fn(async () => ({ ok: true })),

@@ -894,26 +894,54 @@ export function Composer({
    * than letting the ring look changed when nothing has.
    */
   const setContextWindow = (next: number | null) => {
-    void saveSettings({ contextWindowLimit: next }).then(
-      () =>
+    void (async () => {
+      const state = useAppStore.getState();
+      if (activeId && state.chats[activeId]?.running) {
+        state.setNotice(
+          "Wait for the current turn to finish before changing the context window",
+          "info",
+          "The model restarts automatically to apply the new context size.",
+        );
+        return;
+      }
+      const label = next ? formatTokens(next) : "automatic fit";
+      state.setNotice(
+        `Restarting local model with ${label} context...`,
+        "info",
+        "Finishing the current model load first; this can take a minute.",
+      );
+      try {
+        await saveSettings({ contextWindowLimit: next });
+        const result = await window.bridge.applyContextWindow();
+        if (result.ok) {
+          useAppStore
+            .getState()
+            .setNotice(`Context window updated: ${label}`, "done", result.detail);
+          const latest = useAppStore.getState();
+          if (latest.activeId) {
+            const chat = latest.chats[latest.activeId];
+            await latest.loadHistory(latest.activeId, chat?.limit ?? 250);
+          }
+          void latest.refreshModels(true);
+        } else {
+          useAppStore
+            .getState()
+            .setNotice(
+              `Context window saved as ${label}, but the model reload failed`,
+              "error",
+              result.error,
+            );
+        }
+      } catch (error) {
         useAppStore
           .getState()
           .setNotice(
-            next
-              ? `Context window pinned to ${formatTokens(next)} tokens`
-              : "Context window back to the automatic fit",
-            "done",
-            "Applies the next time the model is loaded.",
-          ),
-      (error: unknown) =>
-        useAppStore
-          .getState()
-          .setNotice(
-            "Could not save the context window",
+            "Could not change the context window",
             "error",
             error instanceof Error ? error.message : String(error),
-          ),
-    );
+          );
+      }
+    })();
   };
 
   /**

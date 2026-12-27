@@ -1882,8 +1882,13 @@ export async function sendMessage(input: SendMessageInput): Promise<Conversation
       );
     }
   } else {
+    const configuredWindow = getSettings().contextWindowLimit;
     conversation = toConversationSummary(
-      await sdk.conversations.create({ agentId: targetAgentId, summary: titleFrom(text) }),
+      await sdk.conversations.create({
+        agentId: targetAgentId,
+        summary: titleFrom(text),
+        ...(configuredWindow && configuredWindow > 0 ? { contextWindowLimit: configuredWindow } : {}),
+      }),
     );
   }
 

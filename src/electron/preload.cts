@@ -73,6 +73,7 @@ const METHODS = [
   "researchBrief",
   "setReasoningEffort",
   "applyReasoningLevel",
+  "applyContextWindow",
   "compactConversation",
   "updateConversationContext",
   "getReflectionSettings",
