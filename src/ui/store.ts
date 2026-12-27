@@ -625,6 +625,7 @@ function generatedTurnChars(rows: ChatRow[]): number {
   return chars;
 }
 
+const contextSyncRetries = new Map<string, number>();
 let connectionRetryTimer: ReturnType<typeof setTimeout> | undefined;
 let connectionRetryAttempt = 0;
 function clearConnectionRetry(): void {
@@ -1416,8 +1417,23 @@ export const useAppStore = create<AppState>((set, get) => ({
             } catch {
               engineReady = false;
             }
+            // If the chat opened while Strata was still loading, retry shortly
+            // so the conversation picks up the real served window (e.g. 256K)
+            // instead of staying on the 128K creation default.
+            if (!engineReady) {
+              const attempts = contextSyncRetries.get(conversationId) ?? 0;
+              if (attempts < 30) {
+                contextSyncRetries.set(conversationId, attempts + 1);
+                window.setTimeout(() => {
+                  if (get().activeId !== conversationId) return;
+                  const current = get().chats[conversationId];
+                  if (current) void get().loadHistory(conversationId, current.limit);
+                }, 4000);
+              }
+            }
           }
           if (engineReady) {
+            contextSyncRetries.delete(conversationId);
             const key = handle.replace(/^[^/]+\//, "");
             const caps = await api.getModelCapabilities();
             const info = caps[key] ?? caps[handle];
@@ -1518,7 +1534,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     const otid = crypto.randomUUID();
-    const userRow = optimisticUserRow(text, otid, midTurn);
+    const userRow = optimisticUserRow(
+      text,
+      otid,
+      midTurn,
+      usedPresets ? selected.map((preset) => preset.name) : undefined,
+    );
     const cwd = selectCwd(state, key);
     // Read before the composer is cleared: the override is what this message
     // carries, and clearing it would hide which model the user picked.

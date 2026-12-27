@@ -44,8 +44,21 @@ const UserMessage = ({ row }: { row: ChatTextRow }) => {
         <UserAttachments attachments={attachments} />
         {text || attachments.length === 0 ? (
           <div className="max-w-full break-words rounded-2xl bg-surface-tertiary px-4 py-2.5 text-ink-900">
-            {stamp ? (
-              <div className="mb-1 text-left font-mono text-[9px] tracking-wide text-muted-light">{stamp}</div>
+            {stamp || row.presets?.length ? (
+              <div className="mb-1 flex flex-wrap items-center gap-1.5 text-left">
+                {stamp ? (
+                  <span className="font-mono text-[9px] tracking-wide text-muted-light">{stamp}</span>
+                ) : null}
+                {row.presets?.map((name) => (
+                  <span
+                    key={name}
+                    className="rounded-full border border-accent/35 bg-accent/10 px-1.5 py-0.5 text-[9px] font-medium leading-none text-accent"
+                    title={`Preset applied: ${name}`}
+                  >
+                    {name}
+                  </span>
+                ))}
+              </div>
             ) : null}
             <div className="whitespace-pre-wrap break-words">{text}</div>
           </div>

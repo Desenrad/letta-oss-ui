@@ -520,6 +520,8 @@ export type ChatTextRow = {
   at?: number;
   /** Original stored text with harness wrappers, for the right-click Inspect view. */
   raw?: string;
+  /** Preset names selected for this user message, parsed from the harness block. */
+  presets?: string[];
   /** Server message id, for copying chat + message id and Inspect. */
   messageId?: string;
 };

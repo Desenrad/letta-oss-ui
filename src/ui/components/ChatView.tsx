@@ -228,6 +228,13 @@ function inspectText(row: ChatRow): string {
   if (row.kind === "compaction") {
     return JSON.stringify({ kind: row.kind, summary: row.summary, stats: row.stats ?? null }, null, 2);
   }
+  if (row.kind === "user") {
+    return [
+      `presets: ${row.presets?.length ? row.presets.join(", ") : "(none)"}`,
+      "",
+      row.raw ?? row.text,
+    ].join("\n");
+  }
   return row.raw ?? row.text;
 }
 

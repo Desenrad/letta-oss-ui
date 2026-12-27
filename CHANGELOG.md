@@ -535,6 +535,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 ### Context limit sync guard + Long Haul quality-first preset wording
 - Prevents context window reset while Strata loads; Long Haul no longer asks for a target duration and focuses on quality, research, iteration, and completion.
 
+### Preset pills on user messages + Inspect presets; Deep Research/Long Haul coverage gates; context sync retry
+- User bubbles show selected preset pills; Inspect lists presets and raw harness block; Deep Research skill/preset enforce coverage audit and file verification; context window retries to 256K after Strata loads.
+
 ### Verification
 - typecheck clean; format tests + full vitest; live CDP/mobile checks pending in this entry (see commit verification).
 

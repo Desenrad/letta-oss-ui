@@ -142,6 +142,18 @@ function clip(text: string): string {
   return `${text.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n... ${hidden.toLocaleString()} more characters`;
 }
 
+/** Preset names recorded in a user message's <harness-preset> block. */
+export function presetNamesFromText(text: string): string[] {
+  const block = /<harness-preset>([\s\S]*?)<\/harness-preset>/.exec(text)?.[1] ?? "";
+  if (!block) return [];
+  const names: string[] = [];
+  for (const match of block.matchAll(/^##\s+(.+?)\s*$/gm)) {
+    const name = match[1]?.trim();
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
 export function toChatRow(row: TranscriptRow, at?: number): ChatRow {
   if (row.kind === "tool_call") {
     return {
@@ -172,6 +184,9 @@ export function toChatRow(row: TranscriptRow, at?: number): ChatRow {
     text,
     ...(row.uuid || row.otid ? { messageId: row.uuid || row.otid } : {}),
     ...(row.kind === "user" ? { raw: row.text } : {}),
+    ...(row.kind === "user" && presetNamesFromText(row.text).length > 0
+      ? { presets: presetNamesFromText(row.text) }
+      : {}),
     ...(row.otid ? { otid: row.otid } : {}),
     ...(stamp ? { at: stamp } : {}),
   };
