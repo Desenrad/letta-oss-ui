@@ -265,7 +265,7 @@ export const DEFAULT_PRESETS: Preset[] = [
 
 /** Upgrade older stored Deep Research presets to the skill+notepad version. */
 const PRESET_DESCRIPTIONS: Record<string, string> = {
-  "Deep Research": "Coverage-gated research: 4-6 questions, primary-source reading, claim-tracked notepad, coverage audit, complete report file.",
+  "Deep Research": "Starts the harness research supervisor: persists plan/progress, reads primary sources, auto-continues until source and report gates pass.",
   "Critic": "Stress-tests an idea: steel-man, ranked concrete objections, hidden assumptions, failure modes, resilience rating.",
   "Socratic Tutor": "Guides you to the answer with one question at a time, hints when stuck, and an explain-back check.",
   "Devil's Advocate": "Argues the strongest opposite case, then says which side currently has the better evidence.",
@@ -273,7 +273,7 @@ const PRESET_DESCRIPTIONS: Record<string, string> = {
   "Code Review": "Senior review: severity-ordered findings with file/line/why/fix, edge cases, separate bugs from nits.",
   "Explain Simply": "Plain-language explanation with analogy, where it breaks, a worked example, and the key takeaway.",
   "Concise Executor": "Do the work, verify it, and reply with only what changed, where, and what is still open.",
-  "Long Haul": "Quality-first extended sessions: time is not a constraint; research, iterate, verify, and finish only when the work is complete and polished.",
+  "Long Haul": "Starts the harness long-run supervisor: quality-first, auto-continues until plan and deliverable gates pass; stops on caps or stall.",
 };
 for (const preset of DEFAULT_PRESETS) {
   preset.version = preset.version ?? 3;
