@@ -517,6 +517,21 @@ export type ApiModelInfo = {
   huggingFaceId?: string | null;
   knowledgeCutoff?: string | null;
   created?: number;
+  /** Times this model appears in local conversation history. */
+  usage?: number;
+};
+
+/** Time-of-day demand pricing computed from OpenRouter endpoint UTC overrides. */
+export type ApiModelPricing = {
+  handle: string;
+  provider: string;
+  demand: "peak" | "low" | "standard";
+  hasTimeOverrides: boolean;
+  currentInputPerMillion: number | null;
+  currentOutputPerMillion: number | null;
+  lowestInputPerMillion: number | null;
+  lowestOutputPerMillion: number | null;
+  updatedAt: number;
 };
 
 export type ModelOption = {
@@ -924,6 +939,8 @@ export type AppRequests = {
   listModels(refresh?: boolean): ModelOption[];
   /** Public API model metadata (OpenRouter catalog) for model details cards. */
   getApiModelCatalog(): ApiModelInfo[];
+  /** Current time-of-day endpoint pricing for an API model. */
+  getApiModelPricing(handle: string): ApiModelPricing | null;
   /** Context window and output reserve for an API model. */
   getApiModelLimits(handle: string): {
     contextWindowLimit?: number;

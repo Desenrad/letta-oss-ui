@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ApiModelInfo,
+  ApiModelPricing,
   CookbookReport,
   CookbookRow,
   DepReport,
@@ -97,6 +98,14 @@ const HUB_CLASS: Record<HubModelRepo["verdict"], string> = {
 
 const LOAD_HINT_KEY = "oss-ui.model.loadHintDone";
 const LOCAL_HANDLE_PREFIXES = new Set(["llama.cpp", "llama-cpp", "ollama", "lmstudio", "openai-compatible"]);
+const API_CAPABILITY_OPTIONS = [
+  ["tools", "Tools"],
+  ["vision", "Vision"],
+  ["thinking", "Thinking / reasoning"],
+  ["structuredOutputs", "Structured outputs"],
+  ["parallelToolCalls", "Parallel tool calls"],
+  ["openWeight", "Open weights"],
+] as const;
 function isApiModelHandle(handle: string | null | undefined): boolean {
   if (!handle || !handle.includes("/")) return false;
   return !LOCAL_HANDLE_PREFIXES.has(handle.slice(0, handle.indexOf("/")));
@@ -221,7 +230,41 @@ export function ModelPicker({
   const [sourceMode, setSourceMode] = useState<"local" | "api">(() => (isApiModelHandle(value) ? "api" : "local"));
   const [apiProvider, setApiProvider] = useState("all");
   const [apiQuery, setApiQuery] = useState("");
-  const [apiCaps, setApiCaps] = useState({ tools: false, vision: false, thinking: false, openWeight: false });
+  const [apiPriceMin, setApiPriceMin] = useState("");
+  const [apiPriceMax, setApiPriceMax] = useState("");
+  const [apiDetailPricing, setApiDetailPricing] = useState<ApiModelPricing | null>(null);
+  const [selectedApiPricing, setSelectedApiPricing] = useState<ApiModelPricing | null>(null);
+  const [pricingPopover, setPricingPopover] = useState<{ left: number; top: number } | null>(null);
+  const pricingPopoverRef = useRef<HTMLDivElement>(null);
+  const pricingCloseTimer = useRef<number | null>(null);
+  const [apiCaps, setApiCaps] = useState({
+    tools: false,
+    vision: false,
+    thinking: false,
+    structuredOutputs: false,
+    parallelToolCalls: false,
+    openWeight: false,
+  });
+  const [apiCapOpen, setApiCapOpen] = useState(false);
+  const [apiMostUsed, setApiMostUsed] = useState(() => {
+    try {
+      const stored = localStorage.getItem("oss-ui.api.mostUsed");
+      return stored === null ? true : stored === "1";
+    } catch {
+      return true;
+    }
+  });
+  const toggleApiMostUsed = () => {
+    setApiMostUsed((current) => {
+      const next = !current;
+      try {
+        localStorage.setItem("oss-ui.api.mostUsed", next ? "1" : "0");
+      } catch {
+        // storage is best effort
+      }
+      return next;
+    });
+  };
   const [apiCatalog, setApiCatalog] = useState<ApiModelInfo[]>([]);
   const [apiCatalogLoading, setApiCatalogLoading] = useState(false);
   const [apiDetailHandle, setApiDetailHandle] = useState<string | null>(null);
@@ -253,7 +296,9 @@ export function ModelPicker({
     window.addEventListener("keydown", onKey);
     window.addEventListener("oss-ui-close-model-picker", onCloseRequest);
     const onViewRequest = (event: Event) => {
-      const installed = Boolean((event as CustomEvent<{ installed?: boolean }>).detail?.installed);
+      const detail = (event as CustomEvent<{ installed?: boolean; source?: "local" | "api" }>).detail;
+      if (detail?.source) setSourceMode(detail.source);
+      const installed = Boolean(detail?.installed);
       setShowInstalled(installed);
       if (!installed) {
         setHubLimit(25);
@@ -648,6 +693,71 @@ export function ModelPicker({
   const strataChecked = strataStatus !== null;
   const strataLoaded = strataSelected && strataStatus?.running === true;
   const apiSelected = isApiModelHandle(value);
+  useEffect(() => {
+    if (!apiSelected || !value) {
+      setSelectedApiPricing(null);
+      return;
+    }
+    let live = true;
+    const load = () => {
+      void window.bridge
+        .getApiModelPricing(value)
+        .then((pricing) => {
+          if (live) setSelectedApiPricing(pricing);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [apiSelected, value]);
+  useEffect(() => {
+    if (!pricingPopover) return;
+    const onDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && pricingPopoverRef.current?.contains(event.target)) return;
+      setPricingPopover(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPricingPopover(null);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [pricingPopover]);
+  useEffect(
+    () => () => {
+      if (pricingCloseTimer.current !== null) window.clearTimeout(pricingCloseTimer.current);
+    },
+    [],
+  );
+  const cancelPricingClose = () => {
+    if (pricingCloseTimer.current !== null) {
+      window.clearTimeout(pricingCloseTimer.current);
+      pricingCloseTimer.current = null;
+    }
+  };
+  const schedulePricingClose = () => {
+    cancelPricingClose();
+    pricingCloseTimer.current = window.setTimeout(() => {
+      pricingCloseTimer.current = null;
+      setPricingPopover(null);
+    }, 180);
+  };
+  const openPricingPopoverAt = (element: HTMLElement) => {
+    cancelPricingClose();
+    const rect = element.getBoundingClientRect();
+    const width = 380;
+    setPricingPopover({
+      left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)),
+      top: Math.min(rect.bottom + 8, Math.max(12, window.innerHeight - 270)),
+    });
+  };
   const loadedNow = apiSelected
     ? true
     : strataSelected
@@ -750,18 +860,38 @@ export function ModelPicker({
   }, [apiCatalog]);
   const filteredApiModels = useMemo(() => {
     const needle = apiQuery.trim().toLowerCase();
-    return apiModels.filter((model) => {
+    const parsedMin = apiPriceMin.trim() === "" ? null : Number(apiPriceMin);
+    const parsedMax = apiPriceMax.trim() === "" ? null : Number(apiPriceMax);
+    const minPrice = parsedMin !== null && Number.isFinite(parsedMin) ? Math.max(0, parsedMin) : null;
+    const maxPrice = parsedMax !== null && Number.isFinite(parsedMax) ? Math.max(0, parsedMax) : null;
+    const result = apiModels.filter((model) => {
       const provider = model.handle.slice(0, model.handle.indexOf("/"));
       if (apiProvider !== "all" && provider !== apiProvider) return false;
       const info = apiInfoByHandle.get(model.handle);
+      if (minPrice !== null || maxPrice !== null) {
+        if (!info) return false;
+        const price = Math.max(info.inputPricePerMillion ?? 0, info.outputPricePerMillion ?? 0);
+        if (minPrice !== null && price < minPrice) return false;
+        if (maxPrice !== null && price > maxPrice) return false;
+      }
       if (apiCaps.tools && !info?.supportsTools) return false;
       if (apiCaps.vision && !info?.supportsVision) return false;
       if (apiCaps.thinking && !info?.supportsReasoning) return false;
+      if (apiCaps.structuredOutputs && !info?.supportsStructuredOutputs) return false;
+      if (apiCaps.parallelToolCalls && !info?.supportsParallelToolCalls) return false;
       if (apiCaps.openWeight && !info?.isOpenWeight) return false;
       if (!needle) return true;
       return `${model.label} ${model.handle} ${info?.description ?? ""}`.toLowerCase().includes(needle);
     });
-  }, [apiModels, apiProvider, apiQuery, apiCaps, apiInfoByHandle]);
+    if (apiMostUsed) {
+      result.sort((a, b) => {
+        const usageDiff = (apiInfoByHandle.get(b.handle)?.usage ?? 0) - (apiInfoByHandle.get(a.handle)?.usage ?? 0);
+        if (usageDiff !== 0) return usageDiff;
+        return (a.label || a.handle).localeCompare(b.label || b.handle);
+      });
+    }
+    return result;
+  }, [apiModels, apiProvider, apiQuery, apiCaps, apiInfoByHandle, apiMostUsed, apiPriceMin, apiPriceMax]);
   useEffect(() => {
     if (!open || sourceMode !== "api") return;
     if (apiDetailHandle && apiModels.some((model) => model.handle === apiDetailHandle)) return;
@@ -771,14 +901,47 @@ export function ModelPicker({
   }, [open, sourceMode, filteredApiModels, apiDetailHandle, value, apiModels]);
   const apiCapabilityCount = Object.values(apiCaps).filter(Boolean).length;
   const clearApiFilters = () => {
-    setApiCaps({ tools: false, vision: false, thinking: false, openWeight: false });
+    setApiCaps({
+      tools: false,
+      vision: false,
+      thinking: false,
+      structuredOutputs: false,
+      parallelToolCalls: false,
+      openWeight: false,
+    });
     setApiProvider("all");
     setApiQuery("");
+    setApiPriceMin("");
+    setApiPriceMax("");
+    setApiCapOpen(false);
   };
   const apiDetailModel = apiDetailHandle
     ? apiModels.find((model) => model.handle === apiDetailHandle) ?? null
     : null;
   const apiDetailInfo = apiDetailModel ? apiInfoByHandle.get(apiDetailModel.handle) : undefined;
+  const detailHandle = apiDetailModel?.handle ?? null;
+  useEffect(() => {
+    if (!open || sourceMode !== "api" || !detailHandle) {
+      setApiDetailPricing(null);
+      return;
+    }
+    let live = true;
+    const load = () => {
+      void window.bridge
+        .getApiModelPricing(detailHandle)
+        .then((pricing) => {
+          if (live) setApiDetailPricing(pricing);
+        })
+        .catch(() => undefined);
+    };
+    setApiDetailPricing(null);
+    load();
+    const timer = window.setInterval(load, 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [open, sourceMode, detailHandle]);
   const chooseApiModel = (handle: string) => {
     onChange(handle);
     setOpen(false);
@@ -866,7 +1029,7 @@ export function ModelPicker({
       <span
         data-tour="model-picker"
         className={`chip group min-w-0 max-w-[22rem] ${className ?? ""}`}
-        title={
+        aria-label={
           loading
             ? "Loading into memory. Ollama reports no percentage, so the bar cannot show one."
             : strataLoading
@@ -1008,7 +1171,7 @@ export function ModelPicker({
             </button>
           ) : null}
           {/* The loaded name is exact (tag included); the cold one is just the handle. */}
-          <span className="truncate" title={selectedLoaded?.name ?? value ?? "Click here to select model"}>
+          <span className="truncate">
             {selectedLoaded?.name || value
               ? shortName((selectedLoaded?.name ?? value ?? "").replace(/^ollama\//, ""))
               : "Click here to select model"}
@@ -1032,8 +1195,112 @@ export function ModelPicker({
                       ? "cold"
                       : ""}
           </span>
+          {apiSelected && selectedApiPricing ? (
+            <span
+              role="button"
+              tabIndex={0}
+              aria-haspopup="dialog"
+              aria-expanded={Boolean(pricingPopover)}
+              aria-label="Open time-of-day pricing details"
+              onMouseEnter={(event) => openPricingPopoverAt(event.currentTarget)}
+              onMouseLeave={schedulePricingClose}
+              onFocus={(event) => openPricingPopoverAt(event.currentTarget)}
+              onBlur={schedulePricingClose}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                openPricingPopoverAt(event.currentTarget);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.currentTarget.click();
+                }
+              }}
+              className={`shrink-0 cursor-pointer rounded-full border px-1.5 py-[1px] text-[8px] font-semibold uppercase tracking-wide ${
+                selectedApiPricing.demand === "peak"
+                  ? "border-error/40 bg-error/10 text-error"
+                  : selectedApiPricing.demand === "low"
+                    ? "border-success/40 bg-success/10 text-success"
+                    : "border-border bg-surface-secondary text-muted"
+              }`}
+            >
+              {selectedApiPricing.demand === "peak"
+                ? "Peak demand"
+                : selectedApiPricing.demand === "low"
+                  ? "Low demand"
+                  : "Standard price"}
+            </span>
+          ) : null}
         </button>
       </span>
+      {apiSelected && selectedApiPricing && pricingPopover ? (
+        <div
+          ref={pricingPopoverRef}
+          role="dialog"
+          aria-label="Time-of-day API pricing"
+          className="fixed z-[170] w-[min(92vw,380px)] rounded-2xl border border-border bg-surface p-4 text-left shadow-2xl outline-none"
+          style={{ left: pricingPopover.left, top: pricingPopover.top }}
+          onMouseEnter={cancelPricingClose}
+          onMouseLeave={schedulePricingClose}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <span
+              className={`text-[10px] font-semibold uppercase tracking-[0.18em] ${
+                selectedApiPricing.demand === "peak"
+                  ? "text-error"
+                  : selectedApiPricing.demand === "low"
+                    ? "text-success"
+                    : "text-accent"
+              }`}
+            >
+              {selectedApiPricing.demand === "peak"
+                ? "Peak demand pricing"
+                : selectedApiPricing.demand === "low"
+                  ? "Low demand pricing"
+                  : "Standard pricing"}
+            </span>
+            <button
+              type="button"
+              className="text-xs text-muted hover:text-ink-800"
+              onClick={() => setPricingPopover(null)}
+            >
+              Close
+            </button>
+          </div>
+          <h2 className="mt-2 text-base font-semibold text-ink-900">Time-of-day API pricing</h2>
+          <div className="mt-2 grid gap-1.5 rounded-lg border border-accent/35 bg-accent/10 px-2.5 py-1.5 text-[11px] text-ink-800">
+            <div className="flex items-baseline justify-between gap-3">
+              <span>Current lowest endpoint</span>
+              <span className="font-mono font-semibold">
+                {pricePerMillion(selectedApiPricing.currentInputPerMillion)} in /{" "}
+                {pricePerMillion(selectedApiPricing.currentOutputPerMillion)} out
+              </span>
+            </div>
+            {selectedApiPricing.hasTimeOverrides ? (
+              <div className="flex items-baseline justify-between gap-3">
+                <span>Lowest available</span>
+                <span className="font-mono font-semibold">
+                  {pricePerMillion(selectedApiPricing.lowestInputPerMillion)} in /{" "}
+                  {pricePerMillion(selectedApiPricing.lowestOutputPerMillion)} out
+                </span>
+              </div>
+            ) : null}
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-muted">
+            {selectedApiPricing.demand === "peak"
+              ? "You are currently in a higher-priced window. Waiting for the next off-peak window can lower the cost of this model."
+              : selectedApiPricing.demand === "low"
+                ? "You are currently paying the lowest available endpoint rate for this model."
+                : "OpenRouter lists no UTC time-of-day price overrides for this model's endpoints."}
+          </p>
+          <p className="mt-1.5 text-[10px] leading-relaxed text-muted">
+            Demand windows come from OpenRouter endpoint UTC override schedules. Peaks and discounts vary by provider;
+            this reflects the lowest currently available endpoint price.
+          </p>
+        </div>
+      ) : null}
 
       {open ? (
         <div
@@ -1054,6 +1321,7 @@ export function ModelPicker({
               <div className="flex items-center gap-0.5 rounded-full border border-border bg-surface-secondary p-0.5 text-[10px]">
                 <button
                   type="button"
+                  data-tour="cookbook-local-toggle"
                   onClick={() => setSourceMode("local")}
                   className={`rounded-full px-2 py-0.5 ${sourceMode === "local" ? "bg-accent text-brand-content" : "text-muted hover:text-ink-800"}`}
                 >
@@ -1061,6 +1329,7 @@ export function ModelPicker({
                 </button>
                 <button
                   type="button"
+                  data-tour="cookbook-api-toggle"
                   onClick={() => setSourceMode("api")}
                   className={`rounded-full px-2 py-0.5 ${sourceMode === "api" ? "bg-accent text-brand-content" : "text-muted hover:text-ink-800"}`}
                   title="Models from connected API providers (OpenRouter, OpenAI, etc.)"
@@ -1163,24 +1432,90 @@ export function ModelPicker({
                         className="field h-7 min-w-[130px] flex-1 py-0 text-xs"
                       />
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-1">
-                      {([
-                        ["tools", "Tools"],
-                        ["vision", "Vision"],
-                        ["thinking", "Thinking"],
-                        ["openWeight", "Open weights"],
-                      ] as const).map(([key, label]) => (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <div className="relative">
                         <button
-                          key={key}
                           type="button"
-                          aria-pressed={apiCaps[key]}
-                          onClick={() => setApiCaps((current) => ({ ...current, [key]: !current[key] }))}
-                          className={`chip h-6 px-2 text-[10px] ${apiCaps[key] ? "bg-accent text-brand-content" : ""}`}
+                          aria-haspopup="menu"
+                          aria-expanded={apiCapOpen}
+                          onClick={() => setApiCapOpen((current) => !current)}
+                          className={`chip h-6 px-2 text-[10px] ${apiCapabilityCount > 0 ? "bg-accent text-brand-content" : ""}`}
                         >
-                          {label}
+                          Capabilities{apiCapabilityCount > 0 ? ` (${apiCapabilityCount})` : ""} &#9662;
                         </button>
-                      ))}
-                      {apiCapabilityCount > 0 || apiProvider !== "all" || apiQuery.trim() ? (
+                        {apiCapOpen ? (
+                          <>
+                            <button
+                              type="button"
+                              aria-label="Close capabilities menu"
+                              className="fixed inset-0 z-20 cursor-default"
+                              onClick={() => setApiCapOpen(false)}
+                            />
+                            <div
+                              role="menu"
+                              className="absolute left-0 top-full z-30 mt-1 w-56 rounded-lg border border-border bg-surface p-1.5 text-[11px] shadow-elevated"
+                            >
+                              {API_CAPABILITY_OPTIONS.map(([key, label]) => (
+                                <label
+                                  key={key}
+                                  className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-surface-tertiary"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={apiCaps[key]}
+                                    onChange={() =>
+                                      setApiCaps((current) => ({ ...current, [key]: !current[key] }))
+                                    }
+                                    className="accent-[var(--color-accent)]"
+                                  />
+                                  <span className="text-ink-800">{label}</span>
+                                </label>
+                              ))}
+                            </div>
+                          </>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        aria-pressed={apiMostUsed}
+                        onClick={toggleApiMostUsed}
+                        title="Show most-used models first (remembered across restarts)"
+                        className={`chip h-6 px-2 text-[10px] uppercase ${apiMostUsed ? "bg-accent text-brand-content" : ""}`}
+                      >
+                        Most used
+                      </button>
+                      <label
+                        className="ml-auto flex items-center gap-1 text-[10px] text-muted"
+                        title="Filter by the higher of input/output price per million tokens (USD)."
+                      >
+                        <span>Price $/M</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.1"
+                          value={apiPriceMin}
+                          onChange={(event) => setApiPriceMin(event.target.value)}
+                          placeholder="min"
+                          aria-label="Minimum price per million tokens"
+                          className="field h-6 w-14 px-1.5 py-0 text-right font-mono text-[10px]"
+                        />
+                        <span>-</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.1"
+                          value={apiPriceMax}
+                          onChange={(event) => setApiPriceMax(event.target.value)}
+                          placeholder="max"
+                          aria-label="Maximum price per million tokens"
+                          className="field h-6 w-14 px-1.5 py-0 text-right font-mono text-[10px]"
+                        />
+                      </label>
+                      {apiCapabilityCount > 0 ||
+                      apiProvider !== "all" ||
+                      apiQuery.trim() ||
+                      apiPriceMin.trim() ||
+                      apiPriceMax.trim() ? (
                         <button type="button" className="chip h-6 px-2 text-[10px]" onClick={clearApiFilters}>
                           Clear filters
                         </button>
@@ -1238,12 +1573,22 @@ export function ModelPicker({
                                   {current ? (
                                     <span className="shrink-0 rounded bg-accent/15 px-1 py-[1px] text-[9px] uppercase text-accent">current</span>
                                   ) : null}
+                                  {info && (info.usage ?? 0) > 0 ? (
+                                    <span
+                                      className="shrink-0 rounded-full border border-warning/50 bg-warning/15 px-1.5 py-[1px] text-[9px] font-semibold tabular-nums text-warning"
+                                      title="Times this model appears in local conversation history"
+                                    >
+                                      {info.usage}x used
+                                    </span>
+                                  ) : null}
                                   <span className="truncate font-mono text-[10px] text-muted" title={model.handle}>{model.handle}</span>
                                 </span>
                                 <span className="mt-0.5 flex flex-wrap items-center gap-1">
                                   {info?.supportsTools ? <span className="rounded bg-accent/15 px-1 py-[1px] text-[9px] uppercase text-accent">tools</span> : info ? <span className="rounded bg-surface-tertiary px-1 py-[1px] text-[9px] uppercase text-error">no tools</span> : null}
                                   {info?.supportsVision ? <span className="rounded bg-surface-tertiary px-1 py-[1px] text-[9px] uppercase text-muted">vision</span> : null}
                                   {info?.supportsReasoning ? <span className="rounded bg-surface-tertiary px-1 py-[1px] text-[9px] uppercase text-muted">thinking</span> : null}
+                                  {info?.supportsStructuredOutputs ? <span className="rounded bg-surface-tertiary px-1 py-[1px] text-[9px] uppercase text-muted">structured</span> : null}
+                                  {info?.supportsParallelToolCalls ? <span className="rounded bg-surface-tertiary px-1 py-[1px] text-[9px] uppercase text-muted">parallel</span> : null}
                                   {info?.isOpenWeight ? <span className="rounded bg-surface-tertiary px-1 py-[1px] text-[9px] uppercase text-muted">open weights</span> : null}
                                 </span>
                               </span>
@@ -1289,6 +1634,11 @@ export function ModelPicker({
                             <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${apiCostTier(apiDetailInfo).className}`}>
                               {apiCostTier(apiDetailInfo).label}
                             </span>
+                            {apiDetailInfo && (apiDetailInfo.usage ?? 0) > 0 ? (
+                              <span className="rounded-full border border-warning/50 bg-warning/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-warning">
+                                {apiDetailInfo.usage}x used
+                              </span>
+                            ) : null}
                           </div>
                         </div>
                         <button
@@ -1356,7 +1706,7 @@ export function ModelPicker({
                               ))}
                             </div>
                             <div className="mt-3 grid gap-1 text-[11px] text-ink-600">
-                              <div>Modalities: <span className="font-mono">{(apiDetailInfo.inputModalities ?? ["text"]).join(" + ")} ? {(apiDetailInfo.outputModalities ?? ["text"]).join(" + ")}</span></div>
+                              <div>Modalities: <span className="font-mono">{(apiDetailInfo.inputModalities ?? ["text"]).join(" + ")}{" \u2192 "}{(apiDetailInfo.outputModalities ?? ["text"]).join(" + ")}</span></div>
                               {apiDetailInfo.cacheReadPricePerMillion !== null && apiDetailInfo.cacheReadPricePerMillion !== undefined ? (
                                 <div>Cache read: <span className="font-mono">{pricePerMillion(apiDetailInfo.cacheReadPricePerMillion)}</span></div>
                               ) : null}
@@ -1375,6 +1725,55 @@ export function ModelPicker({
                             </div>
                           </div>
                         </>
+                      ) : null}
+                      {apiDetailPricing ? (
+                        <div className="rounded-xl border border-border bg-surface-secondary p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+                              Time-of-day pricing
+                            </div>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                                apiDetailPricing.demand === "peak"
+                                  ? "border-error/40 bg-error/10 text-error"
+                                  : apiDetailPricing.demand === "low"
+                                    ? "border-success/40 bg-success/10 text-success"
+                                    : "border-border bg-surface text-muted"
+                              }`}
+                            >
+                              {apiDetailPricing.demand === "peak"
+                                ? "Peak demand"
+                                : apiDetailPricing.demand === "low"
+                                  ? "Low demand"
+                                  : "Standard pricing"}
+                            </span>
+                          </div>
+                          {apiDetailPricing.hasTimeOverrides ? (
+                            <p className="mt-1.5 text-[11px] leading-relaxed text-ink-700">
+                              Lowest endpoint now:{" "}
+                              <span className="font-mono">
+                                {pricePerMillion(apiDetailPricing.currentInputPerMillion)} in -{" "}
+                                {pricePerMillion(apiDetailPricing.currentOutputPerMillion)} out
+                              </span>
+                              . Lowest available:{" "}
+                              <span className="font-mono">
+                                {pricePerMillion(apiDetailPricing.lowestInputPerMillion)} in -{" "}
+                                {pricePerMillion(apiDetailPricing.lowestOutputPerMillion)} out
+                              </span>
+                              .{" "}
+                              {apiDetailPricing.demand === "peak"
+                                ? "You are in a higher-priced window right now."
+                                : "You are currently at the lowest endpoint pricing."}
+                            </p>
+                          ) : (
+                            <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+                              OpenRouter lists no UTC time-of-day price overrides for this model's endpoints.
+                            </p>
+                          )}
+                          <p className="mt-1 text-[10px] text-muted">
+                            Demand windows come from OpenRouter endpoint override schedules (UTC).
+                          </p>
+                        </div>
                       ) : null}
                     </div>
                   ) : (

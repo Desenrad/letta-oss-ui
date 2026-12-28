@@ -2578,6 +2578,7 @@ export function SettingsDialog() {
                 key={item.id}
                 type="button"
                 role="tab"
+                data-tour={`settings-tab-${item.id}`}
                 aria-selected={tab === item.id}
                 onClick={() => openSettings(item.id)}
                 className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-2.5 py-2 text-sm transition-colors ${tab === item.id ? "border-accent font-medium text-ink-900" : "border-transparent text-muted hover:text-ink-800"}`}

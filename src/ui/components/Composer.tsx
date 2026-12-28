@@ -243,7 +243,7 @@ function ThinkingMenu({
 
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="chip" title="Reasoning effort. For local llama.cpp/Strata models this saves the level and reloads the model to apply it">
+      <DropdownMenu.Trigger data-tour="thinking-menu" className="chip" title="Reasoning effort. For local llama.cpp/Strata models this saves the level and reloads the model to apply it">
         <span className="truncate">
           Thinking:{" "}
           {isLocal
@@ -513,6 +513,7 @@ function ContextRing({
     <div ref={reference} className="relative shrink-0">
       <button
         type="button"
+        data-tour="context-ring"
         onClick={() => setOpen((value) => !value)}
         aria-label={compacting ? "Context window - compacting" : "Context window"}
         aria-expanded={open}

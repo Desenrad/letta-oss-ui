@@ -14,6 +14,8 @@ const STEP_KEY = "oss-ui.tour.step.v1";
 const ALWAYS_SHOW_IN_DEV = false;
 const METRICS_KEY = "oss-ui.onboarding.metrics";
 const VOICE_PHOTO = new URL("../assets/tour-voice-feature.jpg", import.meta.url).href;
+const REMOTE_DESKTOP_PHOTO = new URL("../assets/tour-remote-desktop.png", import.meta.url).href;
+const REMOTE_MOBILE_PHOTO = new URL("../assets/tour-remote-mobile.png", import.meta.url).href;
 const TAILSCALE_DOWNLOAD = "https://tailscale.com/download";
 
 type TourStep = {
@@ -22,6 +24,7 @@ type TourStep = {
   title: string;
   body: string;
   image?: string;
+  images?: Array<{ src: string; alt: string; label: string }>;
   more?: string;
 };
 
@@ -42,13 +45,25 @@ const STEPS: TourStep[] = [
     id: "settings",
     target: '[data-tour="providers-panel"]',
     title: "Providers: local vs API",
-    body: "LOCAL providers (Ollama, LM Studio, llama.cpp, Strata via OpenAI-compatible) run on this PC and have no per-token bill. API providers use your key and are billed by the provider. You can connect a provider now or later - click a provider in the panel to open it, then Connect. The Usage tab tracks API spend against your budget.",
+    body: "LOCAL providers (Ollama, LM Studio, llama.cpp, Strata via OpenAI-compatible) run on this PC and have no per-token bill. API providers use your key and are billed by the provider. Click a provider in the panel to open it, then Connect. The tabs beside Providers cover API Usage, Dream, Remote, Toolset and Voice; API models live in the Cookbook's API tab.",
+  },
+  {
+    id: "usage",
+    target: '[data-tour="settings-tab-usage"]',
+    title: "API Usage: tokens, cost and budget",
+    body: "API Usage tracks API calls from conversation transcripts: monthly and all-time spend, input/output/cache/reasoning tokens, cost by model, recent responses, and the monthly budget with warnings. When OpenRouter is connected it also shows live account credits/remaining and that key's usage. Local models are free and excluded.",
+  },
+  {
+    id: "dream",
+    target: '[data-tour="settings-tab-dream"]',
+    title: "Dream: reflection between turns",
+    body: "Dream is Letta's background memory reflection. Choose when it runs (off, every N steps, or after compaction), whether memory changes apply automatically or are reviewed first, and open past transcripts here. Dream runs only after chat turns finish, shows a hardware/model notice while working, and can be paused until your next turn ends.",
   },
   {
     id: "model",
     target: '[data-tour="model-picker"]',
     title: "Choose your model",
-    body: "This chip shows the active model and opens the Cookbook when clicked. Pick a local model there, or connect an API provider for cloud models - you can switch models at any time. The next steps open the Cookbook and explain its two local engines.",
+    body: "This chip shows the active model, its API tag and a time-of-day demand pill (hover it for current pricing details). Click the chip to open the Cookbook. Pick a local model there, or switch to the API tab for OpenRouter/connected providers; you can change models at any time.",
   },
   {
     id: "engines",
@@ -62,6 +77,12 @@ const STEPS: TourStep[] = [
     target: '[role="dialog"][aria-label="Model cookbook"]',
     title: "Cookbook: choose or load a model",
     body: "INSTALLED is switched off, so this is the web-searchable Hugging Face catalog of GGUF models you can download. Type a query, sort, filter by Capabilities, click a result to read its model notes, then download the file you want. Switch INSTALLED back on to see models already on this PC; click an installed model to use it (the X unloads it). Serve and Dependencies check local servers and runtimes.",
+  },
+  {
+    id: "api-models",
+    target: '[data-tour="cookbook-api-toggle"]',
+    title: "API models: filter by capability, price and demand",
+    body: "Switch to API to browse OpenRouter and other connected providers. Search or filter by provider, open the Capabilities dropdown (Tools, Vision, Thinking, Structured outputs, Parallel calls, Open weights), set a min-max price range, and toggle Most Used to float your favorite models with their usage count. Each row shows a color-coded per-million cost and Context pill; click a model for full details, current time-of-day pricing and a Use button. Selecting an API model unloads local engines so the GPU is free.",
   },
   {
     id: "memory",
@@ -89,6 +110,18 @@ const STEPS: TourStep[] = [
     body: "Pick a preset to add a way of working to one message: Deep Research, Critic, Code Review, Socratic Tutor and more. The instruction rides on that message only and clears after send. Templates, next to it, just insert a starting prompt into the draft.",
   },
   {
+    id: "thinking",
+    target: '[data-tour="thinking-menu"]',
+    title: "Thinking / reasoning level",
+    body: "The Thinking menu chooses reasoning effort. For local llama.cpp/Strata models it saves the level and reloads that model to apply it. For API reasoning models it sends the provider's reasoning effort on your next message (for example default, high, low or none) without reloading anything.",
+  },
+  {
+    id: "context",
+    target: '[data-tour="context-ring"]',
+    title: "Context ring and limits",
+    body: "The ring estimates context use since the last compaction and auto-compacts at 85%, with a 90% safety watchdog. Click it for details: local engines show the GPU-aware context slider; API models use the provider's context window (up to 1M+) with a 32k output reserve and no local GPU slider.",
+  },
+  {
     id: "voice",
     target: '[data-tour="voice"]',
     title: "Voice mode",
@@ -100,6 +133,22 @@ const STEPS: TourStep[] = [
     target: '[data-tour="notes"]',
     title: "Chat notes: projects and next steps",
     body: "Notes are this chat's live working pad, sent with every turn. The agent updates them by section (replace_section / append_section) and never wipes the whole notepad; previous versions are backed up in notes-history. Research notepads belong in Memory instead.",
+  },
+  {
+    id: "hardware",
+    target: '[data-tour="hardware-panel"]',
+    title: "Hardware monitor and Performance Mode",
+    body: "Click hardware for the live monitor: CPU/RAM, every GPU with VRAM/power/temperature, top processes, loaded LLM runtime stats and token speeds, updated once per second with rolling graphs. Performance Mode (Settings > Connection: Auto, Off or Always) detects games, pauses local model startup or unloads local engines while gaming, then restores them when the GPU settles.",
+  },
+  {
+    id: "remote",
+    target: '[data-tour="settings-tab-remote"]',
+    title: "Phone access from Settings > Remote",
+    body: "Open Settings > Remote for phone access. Install Tailscale on the PC and phone under the same account, enable Tailscale Serve for the portal, then press Phone link, copy the HTTPS address and open it on the phone (Safari/Chrome Add to Home Screen). When the phone asks for access, approve it here: choose FULL ACCESS or a limited duration (1 hour/day/week/month) and enter the 6-digit code shown on the phone. Paired devices are listed here and can be revoked immediately.",
+    images: [
+      { src: REMOTE_DESKTOP_PHOTO, alt: "Remote settings panel on desktop", label: "Settings > Remote" },
+      { src: REMOTE_MOBILE_PHOTO, alt: "Letta phone interface example", label: "Phone view" },
+    ],
   },
   {
     id: "composer",
@@ -120,7 +169,12 @@ export const FEATURE_MAP: Array<[string, string]> = [
   ["Voice desktop + phone", "Mic in the composer, voice mode, synthesized speech, voice test in Settings > Voice, and a full phone voice orb via LettaRemote over Tailscale."],
   ["Phone portal (Tailscale)", "Private HTTPS on your *.ts.net tailnet address: chat, uploads, notifications, live tail and host pairing. No port forwarding; device approval and key expiry are the important settings."],
   ["Search providers", "Google (hidden browser), Bing RSS, DuckDuckGo, Mojeek, SearXNG and Brave API, with per-provider settings and a test button."],
-  ["Usage and budget", "Track billed API turns against a monthly budget with 70/85/95/over warnings, projected spend and per-model costs. Local models are free."],
+  ["API models and pricing", "Cookbook Local/API tabs with provider and capability filters, price min/max, Most Used favorites, compact cost tiers, Context pills, model detail, time-of-day demand pricing and API selection that unloads local engines."],
+  ["API Usage and budget", "Settings > API Usage tracks transcript-based tokens/cost, per-model/recent spend and budget warnings; OpenRouter shows live account credits/key usage. Local models are free."],
+  ["Dream / reflection", "Background memory reflection after turns, with step/compaction triggers, auto/review merge, live transcript, hardware notice, pause/send gate and transcript history in Settings > Dream."],
+  ["Hardware monitor + Performance Mode", "Live CPU/RAM/GPU/VRAM graphs, processes, loaded LLM stats and token speeds; game-aware Performance Mode yields local models while gaming and restores them after."],
+  ["Settings > Remote phone portal", "Phone link, Tailscale status, approve requests with full or limited access, 6-digit pairing code, paired devices and instant revoke - all under Settings > Remote."],
+  ["FilePane editor", "Open files in the right pane with live highlighted editing, path-safe autosave (manual, Ctrl+S, or periodic), minimap, line diffs, scroll preservation and persistent color swatches."],
   ["The Wire", "A communication channel between a Letta Cloud agent and your local agent on this computer. Agents exchange messages, bug reports and follow-ups through a shared mailbox, so cloud and local work can be coordinated."],
 ];
 
@@ -237,7 +291,7 @@ export function Onboarding() {
   const [rect, setRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const [phase, setPhase] = useState<"steps" | "phone-ask" | "phone-guide" | "map">("steps");
   const [showMore, setShowMore] = useState(false);
-  const [photoPreview, setPhotoPreview] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [targetWaitOver, setTargetWaitOver] = useState(false);
   const [tipHeight, setTipHeight] = useState(0);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -356,14 +410,23 @@ export function Onboarding() {
     };
   }, [open, phase, step]);
 
-  // Step 3 opens Settings > Providers and keeps it open on first run; retry
-  // briefly so a startup/bootstrap focus change cannot leave the dialog closed.
-  const settingsStep = open && phase === "steps" && STEPS[step]?.id === "settings";
+  // Settings-related tour steps open the matching Settings tab and retry briefly
+  // so a startup/bootstrap focus change cannot leave the dialog closed.
+  const SETTINGS_TOUR_TABS: Record<string, "providers" | "usage" | "dream" | "remote"> = {
+    settings: "providers",
+    usage: "usage",
+    dream: "dream",
+    remote: "remote",
+  };
+  const settingsTourTab =
+    open && phase === "steps" ? SETTINGS_TOUR_TABS[STEPS[step]?.id ?? ""] ?? null : null;
   useEffect(() => {
-    if (!settingsStep) return;
+    if (!settingsTourTab) return;
     const ensureOpen = () => {
       const current = useAppStore.getState();
-      if (!current.settingsOpen || current.settingsTab !== "providers") current.openSettings("providers");
+      if (!current.settingsOpen || current.settingsTab !== settingsTourTab) {
+        current.openSettings(settingsTourTab);
+      }
     };
     ensureOpen();
     const timers = [120, 300, 600, 900].map((delay) => window.setTimeout(ensureOpen, delay));
@@ -371,13 +434,14 @@ export function Onboarding() {
       timers.forEach((timer) => window.clearTimeout(timer));
       useAppStore.getState().setSettingsOpen(false);
     };
-  }, [settingsStep]);
+  }, [settingsTourTab]);
 
   // Keep Cookbook mounted across Step 5 (engines) -> Step 6 (cookbook) so it
   // does not fade out/in. Step 5 shows INSTALLED models; Step 6 switches to the
   // web-searchable download catalog.
   const stepId = STEPS[step]?.id;
-  const cookbookStep = open && phase === "steps" && (stepId === "engines" || stepId === "cookbook");
+  const cookbookStep =
+    open && phase === "steps" && (stepId === "engines" || stepId === "cookbook" || stepId === "api-models");
   useEffect(() => {
     if (!cookbookStep) {
       return;
@@ -387,7 +451,12 @@ export function Onboarding() {
     }, 180);
     const viewTimer = window.setTimeout(() => {
       window.dispatchEvent(
-        new CustomEvent("oss-ui-cookbook-view", { detail: { installed: stepId === "engines" } }),
+        new CustomEvent("oss-ui-cookbook-view", {
+          detail: {
+            installed: stepId === "engines",
+            source: stepId === "api-models" ? "api" : "local",
+          },
+        }),
       );
     }, 260);
     return () => {
@@ -504,7 +573,7 @@ export function Onboarding() {
       if (event.key === "Escape") {
         event.preventDefault();
         if (photoPreview) {
-          setPhotoPreview(false);
+          setPhotoPreview(null);
           return;
         }
         close();
@@ -531,7 +600,7 @@ export function Onboarding() {
               <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-accent">One more thing</div>
               <h1 className="mt-1 text-lg font-bold text-ink-900">Want to use OSS-UI from your phone?</h1>
               <p className="mt-2 text-sm text-muted">
-                The portal on this PC can be reached privately from an iPhone or Android with Tailscale. No router port forwarding is needed.
+                The portal on this PC can be reached privately from an iPhone or Android with Tailscale. No router port forwarding is needed. You can also reopen this setup from Settings &gt; Remote.
               </p>
               <div className="mt-5 flex items-center justify-between gap-3">
                 <button type="button" className="button-secondary" onClick={() => setPhase("map")}>No thanks</button>
@@ -541,13 +610,31 @@ export function Onboarding() {
           ) : (
             <>
               <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-accent">Phone access in 4 steps</div>
-              <h1 className="mt-1 text-lg font-bold text-ink-900">Connect your iPhone or Android</h1>
+              <h1 className="mt-1 text-lg font-bold text-ink-900">Connect your iPhone or Android from Settings &gt; Remote</h1>
               <ol className="mt-3 grid gap-2 text-xs leading-relaxed text-ink-800">
-                <li><strong>1. PC:</strong> install Tailscale on this PC and sign in (<a className="text-accent underline" href={TAILSCALE_DOWNLOAD} target="_blank" rel="noreferrer">tailscale.com/download</a>). In the Tailscale admin console disable key expiry for this PC.</li>
-                <li><strong>2. Phone:</strong> install the Tailscale app from the App Store or Play Store and sign in to the same account. Turn on VPN On Demand if available.</li>
-                <li><strong>3. Expose the portal:</strong> on the PC enable Tailscale Serve for local port 9880; the app will be at <span className="font-mono">https://your-pc.your-tailnet.ts.net</span>. No router port forwarding.</li>
-                <li><strong>4. Install as an app:</strong> open that address in Safari or Chrome, sign in to LettaRemote, then use Add to Home Screen. Trigger the mic with a tap.</li>
+                <li><strong>1. PC:</strong> install Tailscale on this PC and sign in (<a className="text-accent underline" href={TAILSCALE_DOWNLOAD} target="_blank" rel="noreferrer">tailscale.com/download</a>). In Tailscale admin enable HTTPS, then open <strong>Settings &gt; Remote</strong> and press <strong>Phone link</strong> to check the link is ready.</li>
+                <li><strong>2. Phone:</strong> install Tailscale from the App Store or Play Store and sign in to the same account. Turn on VPN On Demand if available.</li>
+                <li><strong>3. Open the link:</strong> copy the HTTPS address from <strong>Settings &gt; Remote</strong> (<span className="font-mono">https://your-pc.your-tailnet.ts.net</span>), open it in Safari or Chrome, sign in to LettaRemote, then Add to Home Screen. No router port forwarding is needed.</li>
+                <li><strong>4. Approve and pair:</strong> on the phone tap Request approval. In <strong>Settings &gt; Remote</strong> under Waiting for approval choose FULL ACCESS or a limited 1 hour/day/week/month duration, then enter the 6-digit code shown on the phone. Paired devices can be revoked from Remote at any time.</li>
               </ol>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                {[
+                  { src: REMOTE_DESKTOP_PHOTO, alt: "Settings Remote panel on desktop" },
+                  { src: REMOTE_MOBILE_PHOTO, alt: "Letta phone interface example" },
+                ].map((photo) => (
+                  <button
+                    key={photo.alt}
+                    type="button"
+                    className="cursor-zoom-in overflow-hidden rounded-xl border border-border bg-surface-secondary p-1"
+                    onClick={() => setPhotoPreview(photo.src)}
+                  >
+                    <img src={photo.src} alt={photo.alt} className="max-h-44 w-full rounded-lg object-contain" />
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[10px] text-muted">
+                Screenshot examples: Settings &gt; Remote on the desktop and the phone view. Click a photo to enlarge.
+              </p>
               <div className="mt-4 flex items-center justify-between gap-3">
                 <a className="text-xs text-accent underline" href={TAILSCALE_DOWNLOAD} target="_blank" rel="noreferrer">Download Tailscale</a>
                 <button type="button" className="button-primary" onClick={() => setPhase("map")}>Continue to features</button>
@@ -596,7 +683,7 @@ export function Onboarding() {
   const SAFE_BOTTOM = 72; // clear the Windows taskbar even when the app window is borderless
   const tipHeightGuess = current.more ? (showMore ? 470 : 250) : 230;
   const effectiveTipHeight = tipHeight > 0 ? tipHeight : tipHeightGuess;
-  const imageWidth = 360;
+  const imageWidth = current.images && current.images.length > 1 ? 560 : 360;
   let tipStyle: React.CSSProperties;
   if (current.id === "engines" || current.id === "cookbook") {
     // Lock the tour box to the Cookbook dialog's bottom-right corner. Step 5
@@ -642,8 +729,8 @@ export function Onboarding() {
 
   return (
     <div
-      className={`fixed inset-0 z-[120] ${settingsStep ? "pointer-events-none" : "pointer-events-auto"}`}
-      style={{ pointerEvents: settingsStep ? "none" : "auto" }}
+      className={`fixed inset-0 z-[120] ${settingsTourTab ? "pointer-events-none" : "pointer-events-auto"}`}
+      style={{ pointerEvents: settingsTourTab ? "none" : "auto" }}
       role="dialog"
       aria-modal="false"
       aria-label="Welcome tour" onPointerDown={(event) => event.stopPropagation()}>
@@ -848,10 +935,7 @@ export function Onboarding() {
             type="button"
             className="button-secondary"
             disabled={step === 0}
-            onClick={() => {
-              if (current.id === "settings") useAppStore.getState().setSettingsOpen(false);
-              go(step - 1);
-            }}
+            onClick={() => go(step - 1)}
           >
             Back
           </button>
@@ -860,47 +944,60 @@ export function Onboarding() {
             className="button-primary"
             disabled={current.id === "agent" && agentCount === 0}
             title={current.id === "agent" && agentCount === 0 ? "Create an agent to continue the tour (or Skip)" : undefined}
-            onClick={() => {
-              if (current.id === "settings") useAppStore.getState().setSettingsOpen(false);
-              go(step + 1);
-            }}
+            onClick={() => go(step + 1)}
           >
             {step === STEPS.length - 1 ? "Next: phone setup?" : "Next"}
           </button>
         </div>
       </div>
-      {current.image ? (
+      {(current.images ?? (current.image ? [{ src: current.image, alt: "Phone voice mode preview", label: "Mobile voice view" }] : [])).length > 0 ? (
         <div
           className="absolute rounded-2xl border border-border bg-surface p-2.5 shadow-2xl"
           style={imageStyle}
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Mobile voice view</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+              {current.images && current.images.length > 1 ? "Remote settings + phone preview" : "Mobile voice view"}
+            </span>
             <span className="text-[9px] text-muted-light">click to enlarge</span>
           </div>
-          <button
-            type="button"
-            className="block w-full cursor-zoom-in rounded-xl focus:outline-none focus:ring-1 focus:ring-accent"
-            onClick={() => setPhotoPreview(true)}
-            title="Open preview"
-          >
-            <img src={current.image} alt="Phone voice mode preview" className="max-h-64 w-full rounded-xl border border-border object-contain" />
-          </button>
+          <div className={`grid gap-2 ${current.images && current.images.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
+            {(current.images ?? (current.image ? [{ src: current.image, alt: "Phone voice mode preview", label: "Mobile voice view" }] : [])).map((photo) => (
+              <button
+                key={photo.src}
+                type="button"
+                className="block w-full cursor-zoom-in rounded-xl focus:outline-none focus:ring-1 focus:ring-accent"
+                onClick={() => setPhotoPreview(photo.src)}
+                title="Open preview"
+              >
+                <img
+                  src={photo.src}
+                  alt={photo.alt}
+                  className={`${current.images && current.images.length > 1 ? "max-h-48" : "max-h-64"} w-full rounded-xl border border-border object-contain`}
+                />
+                {current.images && current.images.length > 1 ? (
+                  <span className="mt-1 block truncate text-center text-[9px] font-medium uppercase tracking-wide text-muted">
+                    {photo.label}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
         </div>
       ) : null}
-      {photoPreview && current.image ? (
+      {photoPreview ? (
         <div
           className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-8 backdrop-blur-xl"
           role="dialog"
           aria-modal="true"
-          aria-label="Mobile voice preview"
-          onClick={() => setPhotoPreview(false)}
+          aria-label="Photo preview"
+          onClick={() => setPhotoPreview(null)}
         >
-          <img src={current.image} alt="Mobile voice mode preview enlarged" className="max-h-[88vh] max-w-[92vw] rounded-xl border border-border object-contain shadow-2xl" />
+          <img src={photoPreview} alt="Tour photo enlarged" className="max-h-[88vh] max-w-[92vw] rounded-xl border border-border object-contain shadow-2xl" />
           <button
             type="button"
             className="absolute right-5 top-5 rounded-full border border-border bg-surface/90 px-3 py-1.5 text-xs text-ink-800"
-            onClick={() => setPhotoPreview(false)}
+            onClick={() => setPhotoPreview(null)}
           >
             Close
           </button>

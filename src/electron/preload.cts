@@ -48,6 +48,7 @@ const METHODS = [
   "listModels",
   "getApiModelCatalog",
   "getApiModelLimits",
+  "getApiModelPricing",
   "listProviders",
   "connectProvider",
   "disconnectProvider",

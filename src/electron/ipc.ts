@@ -59,7 +59,7 @@ import {
   readMemoryFileAt,
   writeMemoryFile,
 } from "./libs/memory.js";
-import { connectLlamaCppProvider, connectProvider, disconnectProvider, getApiModelCatalog, getApiModelLimits, listModels, listProviders } from "./libs/providers.js";
+import { connectLlamaCppProvider, connectProvider, disconnectProvider, getApiModelCatalog, getApiModelLimits, getApiModelPricing, listModels, listProviders } from "./libs/providers.js";
 import { getAppearance, setZoomFactor } from "./libs/appearance.js";
 import { detectStrataLoading, ensureStrata, isStrataStarting, probeStrataModels, stopStrata, STRATA_BASE_URL, STRATA_PORT } from "./libs/strata.js";
 import { getUsageSummary } from "./libs/usage.js";
@@ -166,6 +166,7 @@ const handlers: Handlers = {
   listModels,
   getApiModelCatalog,
   getApiModelLimits,
+  getApiModelPricing,
   listProviders,
   connectProvider,
   disconnectProvider,

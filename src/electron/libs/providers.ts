@@ -1,6 +1,7 @@
 /* Runtime model-provider management: list/connect/disconnect API or local providers via app-server control requests. */
-import type { ApiModelInfo, ModelOption, ProviderField, ProviderSummary } from "../types.js";
+import type { ApiModelInfo, ApiModelPricing, ModelOption, ProviderField, ProviderSummary } from "../types.js";
 import { request } from "./control.js";
+import { modelUsageCounts } from "./cookbook.js";
 
 /**
  * Model providers for the local backend: the API keys and local inference
@@ -127,8 +128,23 @@ let apiCatalogCache: { at: number; value: ApiModelInfo[] } | null = null;
 
 /** Public OpenRouter model catalog: context, pricing, modalities and capability flags
  *  used by the API tab's model cards. Cached for 10 minutes. */
+function withModelUsage(items: ApiModelInfo[]): ApiModelInfo[] {
+  let counts: Record<string, number> = {};
+  try {
+    counts = modelUsageCounts();
+  } catch {
+    // usage is best effort
+  }
+  return items.map((item) => ({
+    ...item,
+    usage: counts[`openrouter/${item.id}`] ?? counts[item.id] ?? 0,
+  }));
+}
+
 export async function getApiModelCatalog(): Promise<ApiModelInfo[]> {
-  if (apiCatalogCache && Date.now() - apiCatalogCache.at < 10 * 60_000) return apiCatalogCache.value;
+  if (apiCatalogCache && Date.now() - apiCatalogCache.at < 10 * 60_000) {
+    return withModelUsage(apiCatalogCache.value);
+  }
   try {
     const response = await fetch("https://openrouter.ai/api/v1/models", {
       headers: { Accept: "application/json" },
@@ -202,10 +218,146 @@ export async function getApiModelCatalog(): Promise<ApiModelInfo[]> {
         };
       });
     apiCatalogCache = { at: Date.now(), value };
-    return value;
+    return withModelUsage(value);
   } catch {
-    return apiCatalogCache?.value ?? [];
+    return withModelUsage(apiCatalogCache?.value ?? []);
   }
+}
+
+
+type EndpointPricing = {
+  prompt?: string | number;
+  completion?: string | number;
+  input_cache_read?: string | number;
+  discount?: number;
+  overrides?: EndpointPricing[];
+  utc_start?: number;
+  utc_end?: number;
+  utc_days?: string[];
+};
+
+type EndpointEntry = {
+  pricing?: EndpointPricing;
+  overrides?: EndpointPricing[];
+};
+
+type EndpointPricingCache = { at: number; endpoints: EndpointEntry[] };
+const endpointPricingCache = new Map<string, EndpointPricingCache>();
+
+function toNumber(value: unknown): number | null {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/** OpenRouter override windows encode times as HHMM (100 = 01:00, 1000 = 10:00, 0 = 00:00/24:00). */
+function hhmmToMinutes(value: number | undefined, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  const whole = Math.trunc(value);
+  const hours = Math.floor(whole / 100);
+  const minutes = whole % 100;
+  return Math.min(24 * 60, Math.max(0, hours * 60 + minutes));
+}
+
+const UTC_DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+function overrideMatches(override: EndpointPricing, now: Date): boolean {
+  const days = (override.utc_days ?? []).map((day) => day.toLowerCase());
+  if (days.length > 0 && !days.includes(UTC_DAYS[now.getUTCDay()]!)) return false;
+  const start = hhmmToMinutes(override.utc_start, 0);
+  const rawEnd = hhmmToMinutes(override.utc_end, 24 * 60);
+  const end = rawEnd === 0 ? 24 * 60 : rawEnd;
+  const minute = now.getUTCHours() * 60 + now.getUTCMinutes();
+  if (start <= end) return minute >= start && minute < end;
+  // Window crosses midnight.
+  return minute >= start || minute < end;
+}
+
+/** Time-of-day pricing: OpenRouter endpoints can carry UTC overrides (peak/off-peak). */
+export async function getApiModelPricing(handle: string): Promise<ApiModelPricing | null> {
+  if (!handle.startsWith("openrouter/")) return null;
+  const id = handle.slice("openrouter/".length);
+  let cached = endpointPricingCache.get(id);
+  if (!cached || Date.now() - cached.at > 10 * 60_000) {
+    try {
+      const encoded = id.split("/").map(encodeURIComponent).join("/");
+      const response = await fetch(`https://openrouter.ai/api/v1/models/${encoded}/endpoints`, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (response.ok) {
+        const body = (await response.json()) as { data?: { endpoints?: EndpointEntry[] } };
+        cached = { at: Date.now(), endpoints: body.data?.endpoints ?? [] };
+        endpointPricingCache.set(id, cached);
+      }
+    } catch {
+      // keep prior cache if any
+    }
+  }
+  if (!cached || cached.endpoints.length === 0) return null;
+
+  const now = new Date();
+  type Ranked = {
+    effectivePrompt: number;
+    effectiveCompletion: number;
+    lowPrompt: number;
+    lowCompletion: number;
+    hasOverride: boolean;
+  };
+  const ranked: Ranked[] = [];
+  for (const endpoint of cached.endpoints) {
+    const basePrompt = toNumber(endpoint.pricing?.prompt);
+    const baseCompletion = toNumber(endpoint.pricing?.completion);
+    if (basePrompt === null || baseCompletion === null) continue;
+    const overrides = endpoint.pricing?.overrides ?? endpoint.overrides ?? [];
+    const matching = overrides.find((override) => overrideMatches(override, now));
+    const effectivePrompt = toNumber(matching?.prompt) ?? basePrompt;
+    const effectiveCompletion = toNumber(matching?.completion) ?? baseCompletion;
+    const prompts = [basePrompt, ...overrides.map((override) => toNumber(override.prompt)).filter((value): value is number => value !== null)];
+    const completions = [baseCompletion, ...overrides.map((override) => toNumber(override.completion)).filter((value): value is number => value !== null)];
+    // Choose the lowest-price pair from the same endpoint state (base or one override).
+    let lowPrompt = basePrompt;
+    let lowCompletion = baseCompletion;
+    for (const prompt of prompts) {
+      if (prompt < lowPrompt) {
+        lowPrompt = prompt;
+        lowCompletion = completions[0] ?? baseCompletion;
+        const matchingOverride = overrides.find((override) => toNumber(override.prompt) === prompt);
+        if (matchingOverride) lowCompletion = toNumber(matchingOverride.completion) ?? lowCompletion;
+      }
+    }
+    ranked.push({
+      effectivePrompt,
+      effectiveCompletion,
+      lowPrompt,
+      lowCompletion,
+      hasOverride: overrides.length > 0,
+    });
+  }
+  if (ranked.length === 0) return null;
+  const current = [...ranked].sort(
+    (a, b) => a.effectivePrompt - b.effectivePrompt || a.effectiveCompletion - b.effectiveCompletion,
+  )[0]!;
+  const lowest = [...ranked].sort(
+    (a, b) => a.lowPrompt - b.lowPrompt || a.lowCompletion - b.lowCompletion,
+  )[0]!;
+  const hasTimeOverrides = ranked.some((entry) => entry.hasOverride);
+  const demand: ApiModelPricing["demand"] = !hasTimeOverrides
+    ? "standard"
+    : current.effectivePrompt > lowest.lowPrompt * 1.02
+      ? "peak"
+      : "low";
+  const perMillion = (value: number) => Math.round(value * 1_000_000 * 1_000) / 1_000;
+  return {
+    handle,
+    provider: "openrouter",
+    demand,
+    hasTimeOverrides,
+    currentInputPerMillion: perMillion(current.effectivePrompt),
+    currentOutputPerMillion: perMillion(current.effectiveCompletion),
+    lowestInputPerMillion: perMillion(lowest.lowPrompt),
+    lowestOutputPerMillion: perMillion(lowest.lowCompletion),
+    updatedAt: Date.now(),
+  };
 }
 
 /** Context/output limits for an API model handle (OpenRouter catalog). API

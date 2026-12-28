@@ -213,6 +213,7 @@ export function HardwarePanel() {
     <>
       <button
         type="button"
+        data-tour="hardware-panel"
         className="rounded-full border border-border bg-surface-secondary/90 px-2.5 py-1 text-[11px] text-ink-600 shadow-soft backdrop-blur hover:bg-surface-tertiary"
         onClick={() => setOpen(true)}
         title="Live hardware monitor, GPU graphs and local LLM runtime"

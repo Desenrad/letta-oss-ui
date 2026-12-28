@@ -159,6 +159,7 @@ function createBridge() {
     setZoomFactor: vi.fn(async () => ({ zoomFactor: 1 })),
     getApiModelCatalog: vi.fn(async () => []),
     getApiModelLimits: vi.fn(async () => null),
+    getApiModelPricing: vi.fn(async () => null),
     getHardwareStats: vi.fn(async () => ({
       timestamp: Date.now(),
       hostname: "test",

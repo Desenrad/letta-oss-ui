@@ -2,9 +2,10 @@
  * The agent as a small status badge beside the model selector: the robot icon
  * keeps its base color whenever a model is loaded, dims grey when no model is
  * loaded, and glows/pulses in the icon's dominant color while the agent works.
- * Click it to choose any image; the glow color is derived from the most common
- * colorful pixel cluster in the selected icon.
+ * Right-click opens a small menu: Select from disk / Restore default. The glow
+ * color is derived from the most common colorful pixel cluster in the icon.
  */
+import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store";
 
 async function prepareAgentIcon(dataUrl: string): Promise<{ src: string; glow: string }> {
@@ -78,8 +79,36 @@ export function AgentStatusIcon({ running, loaded }: { running: boolean; loaded:
   const connectionStatus = useAppStore((state) => state.connection?.status);
   const offline = connectionStatus === "error";
   const state = offline ? "is-offline" : running ? "is-running" : loaded ? "is-loaded" : "is-unloaded";
-  const choose = async (event: React.MouseEvent) => {
+  const [menu, setMenu] = useState<{ left: number; top: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const onDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      setMenu(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenu(null);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
+
+  const openMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
     event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    setMenu({
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - 190)),
+      top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 96)),
+    });
+  };
+
+  const choose = async () => {
     try {
       const paths = await window.bridge.pickFiles();
       const path = paths[0];
@@ -98,19 +127,64 @@ export function AgentStatusIcon({ running, loaded }: { running: boolean; loaded:
         .setNotice(error instanceof Error ? error.message : String(error), "error");
     }
   };
+
+  const restoreDefault = () => {
+    setAgentIcon(null);
+    useAppStore.getState().setNotice("Agent icon restored to default", "done");
+  };
+
   return (
-    <button
-      type="button"
-      onClick={(event) => void choose(event)}
-      title={`${offline ? "Offline" : running ? "Agent working" : loaded ? "Model loaded - agent idle" : "No model loaded"} - click to choose an icon`}
-      className="shrink-0 rounded-full"
-    >
-      <img
-        src={icon?.src ?? "/tool-icons/agent.png"}
-        alt={offline ? "Offline" : running ? "Agent working" : loaded ? "Model loaded, agent idle" : "No model loaded"}
-        draggable={false}
-        className={`agent-status-icon h-9 w-9 shrink-0 select-none ${state}`}
-      />
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        onContextMenu={openMenu}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(menu)}
+        title={`${offline ? "Offline" : running ? "Agent working" : loaded ? "Model loaded - agent idle" : "No model loaded"} - right-click for icon options`}
+        className="shrink-0 rounded-full"
+      >
+        <img
+          src={icon?.src ?? "/tool-icons/agent.png"}
+          alt={offline ? "Offline" : running ? "Agent working" : loaded ? "Model loaded, agent idle" : "No model loaded"}
+          draggable={false}
+          className={`agent-status-icon h-9 w-9 shrink-0 select-none ${state}`}
+        />
+      </button>
+      {menu ? (
+        <div
+          ref={menuRef}
+          role="menu"
+          className="fixed z-[170] min-w-[170px] rounded-lg border border-border bg-surface p-1 text-xs shadow-elevated"
+          style={{ left: menu.left, top: menu.top }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="flex w-full items-center rounded px-2 py-1.5 text-left text-ink-800 hover:bg-surface-tertiary"
+            onClick={() => {
+              setMenu(null);
+              void choose();
+            }}
+          >
+            Select from disk
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="flex w-full items-center rounded px-2 py-1.5 text-left text-ink-800 hover:bg-surface-tertiary"
+            onClick={() => {
+              setMenu(null);
+              restoreDefault();
+            }}
+          >
+            Restore default
+          </button>
+        </div>
+      ) : null}
+    </>
   );
 }

@@ -28,6 +28,21 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Local backend: preview hooks copied/seeded; vendor `letta.js` patched for local subagent auto-fast alias inheritance; conversation context sync improvements.
 - Verification: typecheck clean; UI/electron targeted suites 143 tests passed (live Ollama unload-on-quit test still depends on local qwen3:8b availability).
 
+
+### Tour expansion, demand pricing hover, usage badge cleanup
+- Demand pricing pill: removed all native `title` attributes on its hover ancestry (chip now uses aria-label), so Windows no longer shows an OS tooltip; custom tour-styled pricing card opens on hover/click, stays while hovered, closes on leave/outside/Escape.
+- Hide golden `x used` badge when usage is 0 (list and detail); keep only positive usage counters.
+- Expanded tour to cover API Usage, Dream, Cookbook API models, Thinking, context ring, Hardware monitor/Performance Mode and Settings > Remote; added data-tour anchors and on-demand Settings/Cookbook API tab opening.
+- Added two Remote photos (`tour-remote-desktop.png`, `tour-remote-mobile.png`) to tour and phone guide; phone guide now walks through Settings > Remote (Phone link, approval, 6-digit code, full/limited access, revoke).
+
+### Model icon menu, API usage/most-used/capability filters, time-of-day pricing, connection race
+- Model status icon now opens a right-click menu only: Select from disk / Restore default. Left click no longer launches the file picker. Verified menu via right-click.
+- Fixed false launch toast "Not connected to Letta.": models.changed broadcasts during startup called loadProviders before the control socket target was ready. Guarded on connection.status === ready; ready handler loads models/providers. Verified clean notices after restart.
+- API model list: added historical usage counters (x used) sourced from transcripts including OpenRouter provider-prefixed models, persisted Most Used toggle (oss-ui.api.mostUsed) sorting favorites first, and a Capabilities dropdown containing all six capabilities (Tools, Vision, Thinking/reasoning, Structured outputs, Parallel tool calls, Open weights) matching detail pane and row badges.
+- API price min/max filter above list (higher of input/output $/M); verified 0.5 max narrows 442 to 70 models.
+- Time-of-day demand pricing: OpenRouter endpoint pricing.overrides (UTC schedules) parsed in getApiModelPricing; model selector shows Peak demand / Low demand / Standard price pill next to API tag, and detail pane shows current lowest vs lowest available endpoint pricing with UTC override note. Verified DeepSeek V4.1 Flash shows Low demand at $0.05/M in, $0.24/M out.
+- Demand pill opens a custom tour-styled pricing window (no native hover tooltip) with current/lowest rates and off-peak guidance; usage counter moved to a golden badge separate from capability tags.
+
 ## 2026-12-24
 
 ### Quick-fix batch from Dec 24 findings

@@ -1261,12 +1261,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         });
         break;
       }
-      case "models.changed":
-        // A llama-server finished loading (or went away) after the harness had
-        // already discovered models, so its catalog is stale until rediscovered.
+      case "models.changed": {
+        // Startup broadcasts can arrive before the control socket target exists.
+        // Wait for ready; the ready handler refreshes models/providers anyway.
+        const connection = get().connection;
+        if (connection?.status !== "ready") break;
         void get().refreshModels(true);
-        void get().loadProviders();
+        if (connection.providers) void get().loadProviders();
         break;
+      }
       case "notice": {
         // Main-process jobs (startup model / Strata loads) keep one fixed source
         // id while emitting progress every second. Retain that source id on the

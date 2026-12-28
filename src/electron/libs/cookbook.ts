@@ -15,8 +15,8 @@ function normalizeUsageKey(value: string): string {
 }
 
 /** Historical usage from the local backend transcripts (assistant model field)
- * plus the last model picked in this app. This powers the Most Used filter. */
-function modelUsageCounts(): Record<string, number> {
+ * plus the last model picked in this app. Powers local and API Most Used. */
+export function modelUsageCounts(): Record<string, number> {
   const counts: Record<string, number> = {};
   const add = (name: string, amount = 1) => {
     const key = normalizeUsageKey(name);
@@ -30,7 +30,10 @@ function modelUsageCounts(): Record<string, number> {
     // settings may not be readable on a fresh profile
   }
   try {
-    const root = join(homedir(), ".letta", "lc-local-backend", "conversations");
+    const root = join(
+      process.env.LETTA_LOCAL_BACKEND_DIR || join(homedir(), ".letta", "lc-local-backend"),
+      "conversations",
+    );
     if (existsSync(root)) {
       for (const entry of readdirSync(root, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
@@ -41,8 +44,23 @@ function modelUsageCounts(): Record<string, number> {
         for (const line of raw.split(/\r?\n/)) {
           if (!line) continue;
           try {
-            const row = JSON.parse(line) as { message?: { role?: string; model?: string } };
-            if (row.message?.role === "assistant" && row.message.model) add(row.message.model);
+            const row = JSON.parse(line) as {
+              message?: {
+                role?: string;
+                model?: string;
+                provider?: string;
+                metadata?: { provider?: { provider_id?: string } };
+              };
+            };
+            if (row.message?.role === "assistant" && row.message.model) {
+              add(row.message.model);
+              const provider =
+                row.message.provider ?? row.message.metadata?.provider?.provider_id ?? "";
+              if (provider === "openrouter" || row.message.model.startsWith("openrouter/")) {
+                const bare = row.message.model.replace(/^openrouter\//, "");
+                add(`openrouter/${normalizeUsageKey(bare)}`);
+              }
+            }
           } catch {
             // skip malformed lines
           }
