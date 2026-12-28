@@ -17,35 +17,14 @@ The agent remembers what it learns across every chat.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.png">
-  <img src="docs/images/chat-light.png" alt="An OSS-UI chat. The agent reads four files, then answers with a table of the TODO comments it found." width="900">
+  <img src="docs/images/chat-light.png" alt="The main chat view in Desenrad's OSS-UI fork." width="900">
 </picture>
 
 </div>
 
 ## Previews
 
-Add or replace these files under `docs/images/fork/` to update the gallery:
-`orbital-map.png` (or `.gif`), `long-run-supervisor.gif`, `research-dream.png`.
-Stills: 1600x1000 PNG/WebP. GIFs: 1200-1600 px wide, 6-10 second loop.
-
-<table>
-  <tr>
-    <td colspan="2" align="center">
-      <img src="docs/images/fork/orbital-map.png" alt="Orbital 3D memory map with planets and particles" width="900">
-      <br><sub>Orbital 3D space map (default)</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/fork/long-run-supervisor.gif" alt="Long-run supervisor keeping an agent working until checks pass">
-      <br><sub>Long-run supervisor</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/fork/research-dream.png" alt="Research and Dream controls">
-      <br><sub>Research and Dream controls</sub>
-    </td>
-  </tr>
-</table>
+Custom fork screenshots are being added. The main chat and memory views below are from this fork.
 
 ## About this fork
 
@@ -83,7 +62,7 @@ OSS-UI is a desktop app for [stateful agents](https://docs.letta.com/concepts/st
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/memory-dark.png">
-        <img src="docs/images/memory-light.png" alt="The Memory view. A list of memory files on the left and one file rendered on the right.">
+        <img src="docs/images/memory-light.png" alt="The Memory view in Desenrad's OSS-UI fork.">
       </picture>
     </td>
   </tr>
