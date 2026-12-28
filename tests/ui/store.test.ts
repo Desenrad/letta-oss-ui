@@ -45,6 +45,11 @@ const settings: AppSettings = {
   showCommandConsole: false,
   voiceNoThink: false,
   voiceWakeName: "",
+    voicePauseMs: 3000,
+    voiceNoSpeechMs: 9000,
+    voiceMaxRecordMs: 60000,
+    voiceFollowupMs: 15000,
+    voiceRmsThreshold: 0.012,
 };
 
 const agents: AgentSummary[] = [

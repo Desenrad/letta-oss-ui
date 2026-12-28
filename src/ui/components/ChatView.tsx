@@ -965,21 +965,26 @@ export function ChatView() {
             {copiedId ? "copied" : activeId.length <= 18 ? activeId : `${activeId.slice(0, 8)}...${activeId.slice(-4)}`}
           </button>
         ) : null}
-        {activeId ? (
-          <button
-            type="button"
-            data-tour="notes"
-            onClick={() => void toggleNotes(activeId)}
-            title="Notes for this chat: kept per conversation and sent to the agent every turn"
-            className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
-              notesOpen
-                ? "border-accent bg-accent/15 text-accent shadow-[0_0_10px_rgba(154,245,220,0.25)]"
-                : "border-border bg-surface-secondary/90 text-muted hover:border-accent/50 hover:text-ink-800 hover:shadow-[0_0_10px_rgba(154,245,220,0.18)]"
-            }`}
-          >
-            notes
-          </button>
-        ) : null}
+        <button
+          type="button"
+          data-tour="notes"
+          disabled={!activeId}
+          onClick={() => {
+            if (activeId) void toggleNotes(activeId);
+          }}
+          title={
+            activeId
+              ? "Notes for this chat: kept per conversation and sent to the agent every turn"
+              : "Chat notes are saved per chat - send the first message to start notes"
+          }
+          className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all disabled:cursor-default ${
+            notesOpen
+              ? "border-accent bg-accent/15 text-accent shadow-[0_0_10px_rgba(154,245,220,0.25)]"
+              : "border-border bg-surface-secondary/90 text-muted hover:border-accent/50 hover:text-ink-800 hover:shadow-[0_0_10px_rgba(154,245,220,0.18)] disabled:opacity-80 disabled:hover:border-border disabled:hover:text-muted disabled:hover:shadow-none"
+          }`}
+        >
+          notes
+        </button>
         <div className="relative flex h-5 shrink-0 items-center">
           <button
             type="button"

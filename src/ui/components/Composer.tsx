@@ -473,6 +473,7 @@ function ContextRing({
   compacting?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const closeTimer = useRef<number | null>(null);
   // While the handle is held the slider moves a local draft; only letting go
   // commits, so one drag is one settings write instead of one per step.
   const [draft, setDraft] = useState<number | null>(null);
@@ -509,23 +510,49 @@ function ContextRing({
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
+  useEffect(
+    () => () => {
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+  const cancelClose = () => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null;
+      setOpen(false);
+    }, 180);
+  };
+  const openAt = () => {
+    cancelClose();
+    setOpen(true);
+  };
   return (
     <div ref={reference} className="relative shrink-0">
       <button
         type="button"
         data-tour="context-ring"
-        onClick={() => setOpen((value) => !value)}
-        aria-label={compacting ? "Context window - compacting" : "Context window"}
+        onMouseEnter={() => openAt()}
+        onMouseLeave={scheduleClose}
+        onFocus={() => openAt()}
+        onBlur={scheduleClose}
+        onClick={() => openAt()}
+        aria-label={
+          compacting
+            ? `Context window - compacting (${percent}% used). Open status.`
+            : apiContext
+              ? `Context window: ${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%). Open API context details.`
+              : `Context window: ${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%). Open context details.`
+        }
         aria-expanded={open}
         aria-busy={compacting}
         className={`relative grid h-7 w-7 place-items-center rounded-full hover:bg-surface-tertiary ${compacting ? "text-accent" : ""}`}
-        title={
-          compacting
-            ? `Compacting context - summarizing earlier messages (${percent}% used). Click for status.`
-            : apiContext
-              ? `~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Auto-compacts at 85%; watchdog at 90%+. Click for provider context details.`
-              : `~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Auto-compacts at 85%; watchdog at 90%+. Click to change the context window.`
-        }
       >
         {compacting ? (
           <span
@@ -550,12 +577,30 @@ function ContextRing({
         <span className="absolute text-[8px] font-medium tabular-nums text-ink-700">{percent}%</span>
       </button>
       {open ? (
-        <div className="absolute bottom-full right-0 z-40 mb-2 w-72 rounded-lg border border-border bg-surface p-3 shadow-xl">
-          <div className="flex items-baseline justify-between">
-            <span className="text-[11px] font-medium text-ink-800">Context window</span>
-            <span className="font-mono text-[11px] tabular-nums text-accent">
-              {formatTokens(used)} / {formatTokens(windowSize)}
-            </span>
+        <div
+          className="absolute bottom-full right-0 z-[170] mb-2 w-[min(92vw,340px)] rounded-2xl border border-border bg-surface p-4 shadow-2xl outline-none"
+          onMouseEnter={cancelClose}
+          onMouseLeave={scheduleClose}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-accent">
+                {apiContext ? "API context" : "Local context"}
+              </span>
+              <h2 className="mt-1 text-base font-semibold text-ink-900">Context window</h2>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] tabular-nums text-accent">
+                {formatTokens(used)} / {formatTokens(windowSize)}
+              </span>
+              <button
+                type="button"
+                className="text-xs text-muted hover:text-ink-800"
+                onClick={() => setOpen(false)}
+              >
+                Close
+              </button>
+            </div>
           </div>
           {compacting ? (
             <p className="mt-2 flex items-center gap-2 rounded-md border border-accent/30 bg-accent/10 px-2 py-1.5 text-[10px] font-medium text-accent">
@@ -564,16 +609,28 @@ function ContextRing({
             </p>
           ) : null}
           {apiContext ? (
-            <>
-              <p className="mt-1 text-[10px] text-muted-light">
-                Provider-managed context: {formatTokens(fullWindow ?? modelMax ?? windowSize)} tokens
-                {reserve ? ` (${formatTokens(reserve)} reserved for output)` : ""}.
+            <div className="mt-2 grid gap-1.5 rounded-lg border border-accent/35 bg-accent/10 px-2.5 py-2 text-[10px] text-ink-800">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-muted">API model context</span>
+                <span className="font-mono font-semibold text-ink-900">
+                  {formatTokens(fullWindow ?? modelMax ?? windowSize)} tokens
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-muted">Output reserve</span>
+                <span className="font-mono font-semibold text-ink-900">
+                  {reserve ? formatTokens(reserve) : "-"}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-muted">Prompt budget</span>
+                <span className="font-mono font-semibold text-ink-900">{formatTokens(windowSize)}</span>
+              </div>
+              <p className="mt-0.5 text-[10px] leading-snug text-muted">
+                API mode: the provider sets the context window and output limit. Compaction still summarizes earlier
+                messages to free prompt budget.
               </p>
-              <p className="mt-1 text-[10px] text-muted-light">
-                Prompt budget {formatTokens(windowSize)}. The API provider sets the context window and output limit;
-                the local GPU/llama.cpp slider does not apply.
-              </p>
-            </>
+            </div>
           ) : (
             <>
               {reserve && fullWindow ? (
@@ -640,7 +697,7 @@ function ContextRing({
           </div>
           <p className="mt-2 text-[10px] leading-snug text-muted-light">
             {apiContext
-              ? "The API provider manages the context window. Compaction still summarizes earlier messages to free prompt budget."
+              ? "Provider-managed API context - no local model loading applies."
               : "Applies the next time the model is loaded. The ring and the agent's context are capped by what llama-server is actually serving."}
           </p>
         </div>
@@ -1206,9 +1263,18 @@ export function Composer({
   const activeChatLimits = useAppStore((state) => (state.activeId ? state.chats[state.activeId] : undefined));
   const backendWindow = activeChatLimits?.contextWindowLimit ?? null;
   const backendOutputReserve = activeChatLimits?.maxTokens ?? 0;
+  // API models advertise their window in catalog metadata; use it immediately
+  // instead of waiting for the conversation's stored backend limit to sync.
+  const API_OUTPUT_RESERVE = 32 * 1024;
+  const effectiveFullWindow = apiModel ? (modelWindow ?? backendWindow) : backendWindow;
+  const effectiveOutputReserve = apiModel
+    ? backendOutputReserve > 0
+      ? Math.min(backendOutputReserve, API_OUTPUT_RESERVE)
+      : API_OUTPUT_RESERVE
+    : backendOutputReserve;
   const effectivePromptBudget =
-    backendWindow !== null
-      ? Math.max(1024, backendWindow - backendOutputReserve)
+    effectiveFullWindow !== null
+      ? Math.max(1024, effectiveFullWindow - effectiveOutputReserve)
       : null;
   // Keep the last known window around: while a model is loading (or the model
   // list is being refreshed) capabilities can briefly come back empty, and the
@@ -1452,8 +1518,8 @@ export function Composer({
               window={shownWindowLimit}
               ceiling={windowCeiling ?? shownWindowLimit}
               autoWindow={shownAutoWindow}
-              fullWindow={backendWindow}
-              reserve={backendOutputReserve}
+              fullWindow={effectiveFullWindow}
+              reserve={effectiveOutputReserve}
               modelMax={windowCeiling}
               onSetWindow={setContextWindow}
               onCompact={activeId && !running ? () => void runCompact() : undefined}

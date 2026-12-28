@@ -88,6 +88,12 @@ export type AppSettings = {
   voiceRestoreLevel?: string;
   /** Wake-word name; empty means use the agent's name automatically. */
   voiceWakeName: string;
+  /** Voice-capture timing and sensitivity (milliseconds / RMS threshold). */
+  voicePauseMs: number;
+  voiceNoSpeechMs: number;
+  voiceMaxRecordMs: number;
+  voiceFollowupMs: number;
+  voiceRmsThreshold: number;
 };
 
 /**
@@ -354,6 +360,11 @@ export type SettingsUpdate = {
   voiceNoThink?: boolean;
   voiceRestoreLevel?: string;
   voiceWakeName?: string;
+  voicePauseMs?: number;
+  voiceNoSpeechMs?: number;
+  voiceMaxRecordMs?: number;
+  voiceFollowupMs?: number;
+  voiceRmsThreshold?: number;
 };
 
 export type Preset = {

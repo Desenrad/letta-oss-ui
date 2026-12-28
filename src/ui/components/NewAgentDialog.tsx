@@ -2,17 +2,14 @@
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useAppStore } from "../store";
-import { ModelPicker } from "./ModelPicker";
 import type { ImportableAgent } from "../../electron/types";
 import { Spinner } from "./icons";
 
 function NewAgentForm({ onClose }: { onClose: () => void }) {
-  const models = useAppStore((state) => state.models);
   const createAgent = useAppStore((state) => state.createAgent);
   const importAgent = useAppStore((state) => state.importAgent);
   const mode = useAppStore((state) => state.newAgentMode);
   const [name, setName] = useState("");
-  const [model, setModel] = useState<string | null>(null);
   const [path, setPath] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -113,7 +110,7 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
             event.preventDefault();
             if (name.trim() && !creating) {
               void run(async () => {
-                await createAgent({ name: name.trim(), ...(model ? { model } : {}) });
+                await createAgent({ name: name.trim() });
               });
             }
           }}
@@ -122,11 +119,6 @@ function NewAgentForm({ onClose }: { onClose: () => void }) {
             <span className="text-xs font-medium text-ink-700">Name</span>
             <input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="My agent" className="field" />
           </label>
-          <div className="grid gap-1.5">
-            <span className="text-xs font-medium text-ink-700">Model</span>
-            <ModelPicker value={model} models={models} onChange={setModel} placement="bottom" />
-            <span className="text-xs text-muted">You can switch models per chat later.</span>
-          </div>
           {error && <p className="break-words text-xs text-error">{error}</p>}
           <button
             type="button"

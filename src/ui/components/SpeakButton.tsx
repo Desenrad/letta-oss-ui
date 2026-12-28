@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { VoiceSpeechFilter } from "../lib/tts";
 import { useAppStore } from "../store";
-import { SpeakerIcon } from "./icons";
+import { SpeakerIcon, StopIcon } from "./icons";
 
 let stopActiveSpeech: (() => void) | null = null;
 
@@ -111,7 +111,7 @@ export function SpeakButton({ text, className = "" }: { text: string; className?
         active ? "text-accent animate-pulse" : "text-muted-light hover:text-ink-800"
       } ${className}`}
     >
-      <SpeakerIcon className="h-3 w-3" />
+      {active ? <StopIcon className="h-3 w-3" /> : <SpeakerIcon className="h-3 w-3" />}
     </button>
   );
 }

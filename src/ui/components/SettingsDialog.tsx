@@ -11,6 +11,7 @@ import { isCriticalTool, useAppStore, type SettingsTab } from "../store";
 import type { AgentToolsetStatus, AppSettings, BackendKind, DreamStatus, Preset, RemoteHostState, SettingsUpdate, ToolPolicy } from "../types";
 import { CloseIcon, Spinner } from "./icons";
 import { ProvidersPanel } from "./ProvidersPanel";
+import { MicrophoneTester } from "./MicrophoneTester";
 import { FEATURE_MAP } from "./Onboarding";
 import { DEFAULT_PRESETS } from "../lib/presets";
 import { useDesignPreview } from "../lib/designPreview";
@@ -940,6 +941,178 @@ type VoiceSettingsState = {
   backends: VoiceBackend[];
 };
 
+type VoiceTimingKey =
+  | "voicePauseMs"
+  | "voiceNoSpeechMs"
+  | "voiceMaxRecordMs"
+  | "voiceFollowupMs"
+  | "voiceRmsThreshold";
+
+function timingSeconds(ms: number): string {
+  return String(Number((ms / 1000).toFixed(2)));
+}
+
+/** User-tunable voice capture timings and sensitivity (stored in app settings). */
+function VoiceTimingSettings() {
+  const settings = useAppStore((state) => state.settings);
+  const saveSettings = useAppStore((state) => state.saveSettings);
+  const [pause, setPause] = useState(() => timingSeconds(settings?.voicePauseMs ?? 3000));
+  const [noSpeech, setNoSpeech] = useState(() => timingSeconds(settings?.voiceNoSpeechMs ?? 9000));
+  const [maxRecord, setMaxRecord] = useState(() => timingSeconds(settings?.voiceMaxRecordMs ?? 60000));
+  const [followup, setFollowup] = useState(() => timingSeconds(settings?.voiceFollowupMs ?? 15000));
+  const [threshold, setThreshold] = useState(() => String(settings?.voiceRmsThreshold ?? 0.012));
+
+  useEffect(() => {
+    setPause(timingSeconds(settings?.voicePauseMs ?? 3000));
+    setNoSpeech(timingSeconds(settings?.voiceNoSpeechMs ?? 9000));
+    setMaxRecord(timingSeconds(settings?.voiceMaxRecordMs ?? 60000));
+    setFollowup(timingSeconds(settings?.voiceFollowupMs ?? 15000));
+    setThreshold(String(settings?.voiceRmsThreshold ?? 0.012));
+  }, [
+    settings?.voicePauseMs,
+    settings?.voiceNoSpeechMs,
+    settings?.voiceMaxRecordMs,
+    settings?.voiceFollowupMs,
+    settings?.voiceRmsThreshold,
+  ]);
+
+  const commit = (
+    key: VoiceTimingKey,
+    raw: string,
+    min: number,
+    max: number,
+    scale: number,
+    fallback: number,
+    setter: (value: string) => void,
+  ) => {
+    const parsed = Number(raw);
+    const value = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
+    const stored = key === "voiceRmsThreshold" ? Number(value.toFixed(3)) : Math.round(value * scale);
+    setter(key === "voiceRmsThreshold" ? String(stored) : timingSeconds(stored));
+    void saveSettings({ [key]: stored });
+  };
+
+  const row = (
+    label: string,
+    hint: string,
+    value: string,
+    setter: (value: string) => void,
+    key: VoiceTimingKey,
+    min: number,
+    max: number,
+    step: number,
+    scale: number,
+    fallback: number,
+    unit: string,
+  ) => (
+    <Field label={label} hint={hint}>
+      <div className="flex items-center gap-2">
+        <input
+          type="number"
+          className="field min-w-0 flex-1 font-mono"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(event) => setter(event.target.value)}
+          onBlur={(event) => commit(key, event.target.value, min, max, scale, fallback, setter)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+        <span className="w-14 shrink-0 text-[11px] text-muted">{unit}</span>
+      </div>
+    </Field>
+  );
+
+  return (
+    <details className="group rounded-xl border border-border bg-surface p-3">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+        <span>
+          <span className="block text-sm font-semibold text-ink-900">Voice capture timing &amp; sensitivity</span>
+          <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+            Pause before transcription, silence reset, phrase length, wake follow-up and mic threshold.
+          </span>
+        </span>
+        <span className="shrink-0 text-xs text-muted transition-transform group-open:rotate-180" aria-hidden="true">
+          &#9662;
+        </span>
+      </summary>
+      <div className="mt-3 grid gap-3 border-t border-border pt-3">
+      {row(
+        "Pause before transcription",
+        "Silence after you stop speaking before the phrase is transcribed and sent. Lower feels faster; higher gives you more time to pause.",
+        pause,
+        setPause,
+        "voicePauseMs",
+        0.8,
+        10,
+        0.1,
+        1000,
+        3,
+        "seconds",
+      )}
+      {row(
+        "No-speech reset",
+        "If nothing is said for this long, the segment is discarded and listening restarts.",
+        noSpeech,
+        setNoSpeech,
+        "voiceNoSpeechMs",
+        3,
+        30,
+        1,
+        1000,
+        9,
+        "seconds",
+      )}
+      {row(
+        "Maximum phrase length",
+        "A single spoken phrase is sent automatically when it reaches this length.",
+        maxRecord,
+        setMaxRecord,
+        "voiceMaxRecordMs",
+        15,
+        180,
+        5,
+        1000,
+        60,
+        "seconds",
+      )}
+      {row(
+        "Wake follow-up window",
+        "After saying the wake word, how long follow-up speech is accepted without repeating it.",
+        followup,
+        setFollowup,
+        "voiceFollowupMs",
+        5,
+        60,
+        1,
+        1000,
+        15,
+        "seconds",
+      )}
+      {row(
+        "Speech threshold (RMS)",
+        "How loud the mic must be to count as speech. Lower is more sensitive; raise it if background noise triggers recording.",
+        threshold,
+        setThreshold,
+        "voiceRmsThreshold",
+        0.004,
+        0.06,
+        0.002,
+        1,
+        0.012,
+        "RMS",
+      )}
+        <p className="text-[10px] leading-relaxed text-muted-light">
+          Defaults: 3s pause before transcription, 9s no-speech reset, 60s maximum phrase, 15s wake follow-up,
+          RMS 0.012. Changes apply to the next spoken phrase.
+        </p>
+      </div>
+    </details>
+  );
+}
+
 function VoicePanel() {
   const appSettings = useAppStore((state) => state.settings);
   const [reloadingModel, setReloadingModel] = useState(false);
@@ -1201,6 +1374,7 @@ function VoicePanel() {
         with OSS-UI; engines download their weights on demand when you start them, so the first start
         can take a while. Models are ordered from most recommended to least.
       </p>
+      <MicrophoneTester />
       <Field label="Voice model" hint={meta?.note}>
         <select className="field" value={backend} onChange={(event) => chooseBackend(event.target.value)}>
           {data.backends.map((item, index) => (
@@ -1271,6 +1445,7 @@ function VoicePanel() {
           className="field font-mono"
         />
       </Field>
+      <VoiceTimingSettings />
       <div className="rounded-xl border border-border bg-surface-secondary p-3">
         <label className="flex cursor-pointer items-start gap-2 text-sm text-ink-800">
           <input
@@ -1282,7 +1457,37 @@ function VoicePanel() {
               const on = event.target.checked;
               const current = useAppStore.getState().settings;
               const restore = current?.voiceRestoreLevel ?? current?.reasoningLevel ?? "";
+              const activeModel = current?.lastModel ?? "";
+              const apiModel = Boolean(
+                activeModel &&
+                  activeModel.includes("/") &&
+                  !["llama.cpp", "llama-cpp", "ollama", "lmstudio", "openai-compatible"].includes(
+                    activeModel.slice(0, activeModel.indexOf("/")),
+                  ),
+              );
               setReloadingModel(true);
+              if (apiModel) {
+                setNote(on ? "Enabling voice mode thinking off for API turns..." : "Restoring API voice thinking...");
+                void useAppStore
+                  .getState()
+                  .saveSettings(
+                    on
+                      ? { voiceNoThink: true, voiceRestoreLevel: restore, reasoningLevel: "none" }
+                      : { voiceNoThink: false, reasoningLevel: restore },
+                  )
+                  .then(() =>
+                    setNote(
+                      on
+                        ? "Voice mode: thinking off for API turns (reasoning effort none where supported)."
+                        : "Voice mode: API thinking restored to your Thinking setting.",
+                    ),
+                  )
+                  .catch((failure: unknown) =>
+                    setNote(failure instanceof Error ? failure.message : String(failure)),
+                  )
+                  .finally(() => setReloadingModel(false));
+                return;
+              }
               setNote(on ? "Reloading local model without thinking..." : "Reloading local model with your saved thinking level...");
               void useAppStore
                 .getState()
@@ -1310,9 +1515,10 @@ function VoicePanel() {
           <span>
             <span className="block font-medium">Voice mode: thinking off</span>
             <span className="mt-0.5 block text-xs leading-snug text-muted">
-              Toggling reloads the local model once with reasoning disabled (llama.cpp --reasoning off /
-              Strata --thinking off). Simple voice chat already runs without thinking; this also covers
-              task/complex voice turns routed through the full agent.
+              Toggling reloads a local model once with reasoning disabled (llama.cpp --reasoning off /
+              Strata --thinking off). In API mode it does not reload anything; voice turns send
+              reasoning effort <span className="font-mono">none</span> to reasoning-capable API models
+              instead (where the provider supports disabling reasoning).
             </span>
           </span>
         </label>

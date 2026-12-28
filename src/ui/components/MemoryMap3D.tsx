@@ -30,6 +30,7 @@ type MapObjectPick = {
   position: string;
   uniforms: string;
   shader: string;
+  isStarfield?: boolean;
 };
 
 export type MapAppearance = {
@@ -143,16 +144,21 @@ export function MemoryMap3D({
   const [mapInspect, setMapInspect] = useState(false);
   const mapInspectRef = useRef(false);
   const [pickedMapObject, setPickedMapObject] = useState<MapObjectPick | null>(null);
+  const [shellVisible, setShellVisible] = useState(false);
+  const [flySpeedDisplay, setFlySpeedDisplay] = useState(1);
   const [mapHover, setMapHover] = useState<{ name: string; x: number; y: number } | null>(null);
   const mapDebugRef = useRef<{
     setVisible: (uuid: string, visible: boolean) => void;
     showAll: () => void;
+    setShellVisible: (visible: boolean) => void;
   } | null>(null);
   useEffect(() => {
     mapInspectRef.current = mapInspect;
     if (!mapInspect) {
       setPickedMapObject(null);
       setMapHover(null);
+      setShellVisible(false);
+      mapDebugRef.current?.setShellVisible(false);
     }
   }, [mapInspect]);
   const onOpenRef = useRef(onOpen);
@@ -166,7 +172,11 @@ export function MemoryMap3D({
   const orbScale = Math.max(0.45, Math.min(2.2, Number.isFinite(appearance.orbScale) ? appearance.orbScale : 1));
   const dotAmount = Math.max(0.2, Math.min(3, Number.isFinite(appearance.dotAmount) ? appearance.dotAmount : 1));
   const beginDragRef = useRef<(key: string, event: PointerEvent) => void>(() => undefined);
-  const cameraRestoreRef = useRef<{ p: [number, number, number]; q: [number, number, number, number] } | null>(null);
+  const cameraRestoreRef = useRef<{
+    p: [number, number, number];
+    q: [number, number, number, number];
+    radius?: number;
+  } | null>(null);
   useEffect(() => {
     onOpenRef.current = onOpen;
     onStatsRef.current = onStats;
@@ -225,15 +235,21 @@ export function MemoryMap3D({
       const muted = token("--color-ink-600", "#8b9bb3");
       const ink = token("--color-ink-900", "#e6eef5");
 
+      // Frame the visible/relevant graph, not every hidden unreferenced dot:
+      // unreferenced files live on outer shells (and follow saved bucket offsets),
+      // so counting them makes large memory maps zoom way out and scales the
+      // backdrop bowl far larger than the visible map.
+      const framingVisible = visible.filter((node) => node.relevant);
+      const framingSource = framingVisible.length > 0 ? framingVisible : visible;
       const visibleRadius = Math.max(
         12,
-        ...visible.map((node) => Math.hypot(node.position.x, node.position.y, node.position.z)),
+        ...framingSource.map((node) => Math.hypot(node.position.x, node.position.y, node.position.z)),
       );
       const width = element.clientWidth || 640;
       const height = element.clientHeight || 420;
       const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 4000);
       const framing = visibleRadius * 1.75 + 22;
+      const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, Math.max(4000, framing * 24));
       camera.position.set(framing * 0.72, framing * 0.46, framing * 0.72);
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -253,13 +269,6 @@ export function MemoryMap3D({
       controls.dampingFactor = 0.12;
       controls.minDistance = 2;
       controls.maxDistance = framing * 12;
-      if (cameraRestoreRef.current) {
-        const saved = cameraRestoreRef.current;
-        camera.position.set(saved.p[0], saved.p[1], saved.p[2]);
-        camera.quaternion.set(saved.q[0], saved.q[1], saved.q[2], saved.q[3]);
-        const savedForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-        controls.target.copy(camera.position).addScaledVector(savedForward, PIVOT_DISTANCE);
-      }
 
       const sphere = new THREE.SphereGeometry(1, 16, 12);
       const paletteOf = (name: MapAppearance["palette"]) => MAP_PALETTES[name] ?? MAP_PALETTES.cosmic;
@@ -325,7 +334,9 @@ export function MemoryMap3D({
         else if (node.kind === "folder") addGlow(position, radius * 1.6, "#" + bucketColor(node.path).getHexString(), 0.10);
         return { node, index, position, radius, color };
       });
-      const labelTopY = Math.max(...nodes.map((entry) => entry.position.y + entry.radius), 0) + 7;
+      const visibleLabelEntries = nodes.filter((entry) => entry.node.relevant);
+      const labelEntries = visibleLabelEntries.length > 0 ? visibleLabelEntries : nodes;
+      const labelTopY = Math.max(...labelEntries.map((entry) => entry.position.y + entry.radius), 0) + 7;
       const entriesByBucket = new Map<string, typeof nodes>();
       for (const entry of nodes) {
         const key = entry.node.bucket;
@@ -349,8 +360,8 @@ export function MemoryMap3D({
           uGlow: { value: 1 },
           uRim: { value: new THREE.Color(accent) },
           uFogColor: { value: new THREE.Color(token("--color-surface", "#0b1016")) },
-          uFogNear: { value: framing * 1.05 },
-          uFogFar: { value: framing * 3.1 },
+          uFogNear: { value: framing * 12 },
+          uFogFar: { value: framing * 26 },
         },
         vertexShader: `
           attribute vec3 aColor;
@@ -617,16 +628,18 @@ export function MemoryMap3D({
       // The black bowl is the black hole shadow; the glowing accretion ring sits
       // around its rim. Both stay centered on real map bounds (after saved bucket
       // offsets) and draw behind the map layers.
+      const relevantEntries = nodes.filter((entry) => entry.node.relevant);
+      const boundsEntries = relevantEntries.length > 0 ? relevantEntries : nodes;
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-      for (const entry of nodes) {
+      for (const entry of boundsEntries) {
         minX = Math.min(minX, entry.position.x); maxX = Math.max(maxX, entry.position.x);
         minZ = Math.min(minZ, entry.position.z); maxZ = Math.max(maxZ, entry.position.z);
       }
       mapCenterX = Number.isFinite(minX) ? (minX + maxX) / 2 : 0;
       mapCenterZ = Number.isFinite(minZ) ? (minZ + maxZ) / 2 : 0;
       let mapRadius = 1;
-      for (const entry of nodes) mapRadius = Math.max(mapRadius, Math.hypot(entry.position.x - mapCenterX, entry.position.z - mapCenterZ));
-      const minNodeY = Math.min(0, ...nodes.map((entry) => entry.position.y - entry.radius));
+      for (const entry of boundsEntries) mapRadius = Math.max(mapRadius, Math.hypot(entry.position.x - mapCenterX, entry.position.z - mapCenterZ));
+      const minNodeY = Math.min(0, ...boundsEntries.map((entry) => entry.position.y - entry.radius));
       const rimY = minNodeY - 7;
       const bowlDepth = Math.max(14, mapRadius * 0.18);
       const diskInner = Math.max(63, mapRadius * 1.08);
@@ -750,6 +763,22 @@ export function MemoryMap3D({
       // Fit the initial view to the map (and its bowl) even when offsets moved it.
       const fitDistance = mapRadius * 1.75 + 22;
       resetFraming = fitDistance;
+      if (cameraRestoreRef.current) {
+        const saved = cameraRestoreRef.current;
+        const savedRadius = Number(saved.radius ?? 0);
+        const radiusRatio = savedRadius > 0 ? mapRadius / savedRadius : 0;
+        if (savedRadius > 0 && radiusRatio > 0.7 && radiusRatio < 1.5) {
+          camera.position.set(saved.p[0], saved.p[1], saved.p[2]);
+          camera.quaternion.set(saved.q[0], saved.q[1], saved.q[2], saved.q[3]);
+          const savedForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+          controls.target.copy(camera.position).addScaledVector(savedForward, PIVOT_DISTANCE);
+        } else {
+          // Map size changed substantially (e.g. switching to a large-memory
+          // agent): don't keep a close camera from the old map, or the backdrop
+          // bowl surrounds/obscures the new map. Fall through to fresh framing.
+          cameraRestoreRef.current = null;
+        }
+      }
       if (!cameraRestoreRef.current) {
         camera.position.set(mapCenterX + fitDistance * 0.72, fitDistance * 0.46, mapCenterZ + fitDistance * 0.72);
         controls.target.set(mapCenterX, 0, mapCenterZ);
@@ -760,6 +789,7 @@ export function MemoryMap3D({
       // an occasional bright twinkle. Additive, depth-write off, behind the bowl.
       // 2x starfield with varied size/brightness and occasional twinkle.
       const STAR_COUNT = 480;
+      const starRadius = framing * 3.2;
       const starPositions: number[] = [];
       const starSizes: number[] = [];
       const starPhases: number[] = [];
@@ -768,11 +798,10 @@ export function MemoryMap3D({
       for (let i = 0; i < STAR_COUNT; i += 1) {
         const azimuth = i * 2.399963;
         const elevation = Math.asin(((i * 37) % 200) / 100 - 1);
-        const radius = framing * (3.0 + ((i * 17) % 100) / 130);
         starPositions.push(
-          Math.cos(azimuth) * Math.cos(elevation) * radius,
-          Math.sin(elevation) * radius,
-          Math.sin(azimuth) * Math.cos(elevation) * radius,
+          Math.cos(azimuth) * Math.cos(elevation) * starRadius,
+          Math.sin(elevation) * starRadius,
+          Math.sin(azimuth) * Math.cos(elevation) * starRadius,
         );
         starSizes.push(0.32 + ((i * 29) % 100) / 100 * 1.15);
         starPhases.push((i * 0.618033) % 1);
@@ -802,13 +831,15 @@ export function MemoryMap3D({
           uniform float uTime;
           varying float vTint;
           varying float vFlicker;
+          varying float vNearFade;
           void main() {
             vec4 mv = modelViewMatrix * vec4(position, 1.0);
             float twinkle = 0.72 + 0.28 * sin(uTime * aSpeed + aPhase * 6.2831);
             float spark = pow(max(0.0, sin(uTime * (aSpeed * 0.6) + aPhase * 13.0)), 12.0) * 0.5;
             vFlicker = clamp(twinkle + spark, 0.22, 1.4);
             vTint = aTint;
-            gl_PointSize = max(1.2, aSize * (1100.0 / max(1.0, -mv.z)) * (0.8 + 0.4 * vFlicker));
+            vNearFade = smoothstep(2.0, 24.0, -mv.z);
+            gl_PointSize = clamp(aSize * (1100.0 / max(1.0, -mv.z)) * (0.8 + 0.4 * vFlicker), 1.2, 7.0);
             gl_Position = projectionMatrix * mv;
           }
         `,
@@ -817,12 +848,13 @@ export function MemoryMap3D({
           uniform vec3 uColor;
           varying float vTint;
           varying float vFlicker;
+          varying float vNearFade;
           void main() {
             vec2 p = gl_PointCoord - 0.5;
             float d = length(p) * 2.0;
             if (d > 1.0) discard;
             float core = pow(max(0.0, 1.0 - d), 1.8);
-            gl_FragColor = vec4(uColor * vTint * (0.75 + vFlicker * 0.25), core * uOpacity * vFlicker);
+            gl_FragColor = vec4(uColor * vTint * (0.75 + vFlicker * 0.25), core * uOpacity * vFlicker * vNearFade);
           }
         `,
       });
@@ -830,6 +862,25 @@ export function MemoryMap3D({
       starPoints.position.set(mapCenterX, 0, mapCenterZ);
       starPoints.renderOrder = -30;
       scene.add(starPoints);
+
+      // Debug visualization of the starfield shell: a real sphere wireframe
+      // shown from Inspect when the backdrop object is selected.
+      const starShellGeometry = new THREE.SphereGeometry(starRadius, 24, 12);
+      const starShellMaterial = new THREE.MeshBasicMaterial({
+        color: accent,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.32,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const starShell = new THREE.Mesh(starShellGeometry, starShellMaterial);
+      starShell.position.set(mapCenterX, 0, mapCenterZ);
+      starShell.visible = false;
+      starShell.renderOrder = 5;
+      starShell.frustumCulled = false;
+      starShell.name = "Starfield shell (debug wireframe)";
+      scene.add(starShell);
 
       // ---- Fly-through space field -----------------------------------------
       // Thousands of dust motes and planet sprites live in a box that is wrapped
@@ -1010,8 +1061,15 @@ export function MemoryMap3D({
       accretionDisk.name = "Accretion ring (glowing bowl edge)";
       starPoints.name = "Starfield (points)";
       flightPoints.name = "Fly-through planets and dust (points)";
+      // Dedicated background layer: rendered in its own pass before the map so
+      // the black-hole bowl, accretion ring, starfield and flight field can
+      // never draw over orbs/lines regardless of camera angle or blending.
+      for (const backdrop of [starPoints, shadowDisk, accretionDisk, flightPoints]) {
+        backdrop.layers.set(1);
+      }
 
       const raycaster = new THREE.Raycaster();
+      raycaster.layers.enable(1);
       const pointer = new THREE.Vector2();
       const canvas = renderer.domElement;
       const mouse = { x: 0, y: 0, active: false };
@@ -1145,8 +1203,9 @@ export function MemoryMap3D({
       const pickMapObject = (clientX: number, clientY: number): MapObjectPick => {
         const hit = raycastMapAt(clientX, clientY);
         if (hit) return describeMapObject(hit.object);
-        // Clicking empty space / the backdrop wall still selects the starfield layer so walls are inspectable.
-        return describeMapObject(starPoints, "Space backdrop / wall (starfield)");
+        // Clicking empty space / the backdrop picks the starfield sphere so its
+        // shape can be inspected.
+        return { ...describeMapObject(starPoints, "Starfield sphere (space backdrop)"), isStarfield: true };
       };
       mapDebugRef.current = {
         setVisible: (uuid, visible) => {
@@ -1157,6 +1216,9 @@ export function MemoryMap3D({
           scene.traverse((child) => {
             child.visible = true;
           });
+        },
+        setShellVisible: (visible: boolean) => {
+          starShell.visible = visible;
         },
       };
       let debugDown: { x: number; y: number } | null = null;
@@ -1172,15 +1234,22 @@ export function MemoryMap3D({
         event.stopPropagation();
         if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
         clearHoverHighlight();
-        setPickedMapObject(pickMapObject(event.clientX, event.clientY));
+        const picked = pickMapObject(event.clientX, event.clientY);
+        setPickedMapObject(picked);
+        if (picked.isStarfield) {
+          setShellVisible(true);
+          mapDebugRef.current?.setShellVisible(true);
+        }
       };
       const onDebugPointerMove = (event: PointerEvent) => {
         if (!mapInspectRef.current) return;
         const hit = raycastMapAt(event.clientX, event.clientY);
-        setHoverHighlight(hit);
+        setHoverHighlight(hit ?? ({ object: starPoints } as unknown as import("three").Intersection));
         const canvasRect = canvas.getBoundingClientRect();
         const hostRect = element.getBoundingClientRect();
-        const target = hit ? describeMapObject(hit.object) : describeMapObject(starPoints, "Space backdrop / wall (starfield)");
+        const target = hit
+          ? describeMapObject(hit.object)
+          : describeMapObject(starPoints, "Starfield sphere (space backdrop)");
         setMapHover({
           name: target.name,
           x: event.clientX - hostRect.left + Math.max(0, canvasRect.left - hostRect.left),
@@ -1289,25 +1358,18 @@ export function MemoryMap3D({
         return undefined;
       };
 
-      let zoomVelocity = 0;
+      let flySpeedTarget = 1;
+      let flySpeed = 1;
       const flyVelocity = new THREE.Vector3();
       const desiredFly = new THREE.Vector3();
       const flyRight = new THREE.Vector3();
       const onWheel = (event: WheelEvent) => {
         event.preventDefault();
-        // Distance to the nearest memory dot: zoom fast when far, slower up
-        // close, with a floor so it never gets stuck; exponential damping makes
-        // the motion smooth instead of stepping per wheel notch.
-        let nearest = Infinity;
-        for (const entry of nodes) {
-          const d = camera.position.distanceTo(entry.position);
-          if (d < nearest) nearest = d;
-        }
-        if (!Number.isFinite(nearest)) nearest = framing;
-        const closeness = Math.max(0.2, Math.min(1, nearest / 55));
+        // Wheel now changes flight speed instead of moving the camera.
         const direction = event.deltaY < 0 ? 1 : -1;
         const notches = Math.min(2, Math.max(0.4, Math.abs(event.deltaY) / 100));
-        zoomVelocity += direction * (28 + 128 * closeness) * notches;
+        flySpeedTarget = Math.max(0.1, Math.min(25, flySpeedTarget * Math.exp(direction * notches * 0.3)));
+        setFlySpeedDisplay(flySpeedTarget);
       };
       canvas.addEventListener("wheel", onWheel, { passive: false });
 
@@ -1491,13 +1553,9 @@ export function MemoryMap3D({
           (element.clientHeight || height) /
           (2 * Math.tan((camera.fov * Math.PI) / 360));
         frameStartPos.copy(camera.position);
-        if (Math.abs(zoomVelocity) > 0.01) {
-          camera.getWorldDirection(cameraForward);
-          camera.position.addScaledVector(cameraForward, zoomVelocity * dt);
-          zoomVelocity *= Math.exp(-6 * dt);
-        }
-        // Hold left mouse + WASD: fly with ~0.5s ease-in/ease-out.
-        // Standard FPS mapping: A strafes left (-right), D right (+right).
+        flySpeed += (flySpeedTarget - flySpeed) * (1 - Math.exp(-10 * dt));
+        // Hold left mouse + WASD: fly at the current wheel-set speed with
+        // ~0.5s ease-in/ease-out. A strafes left (-right), D right (+right).
         camera.getWorldDirection(cameraForward);
         flyRight.crossVectors(cameraForward, camera.up).normalize();
         desiredFly.set(0, 0, 0);
@@ -1506,7 +1564,7 @@ export function MemoryMap3D({
           if (heldKeys.has("s")) desiredFly.sub(cameraForward);
           if (heldKeys.has("a")) desiredFly.sub(flyRight);
           if (heldKeys.has("d")) desiredFly.add(flyRight);
-          if (desiredFly.lengthSq() > 0) desiredFly.normalize().multiplyScalar(34);
+          if (desiredFly.lengthSq() > 0) desiredFly.normalize().multiplyScalar(34 * flySpeed);
         }
         // Time constant ~0.16s: ~95% of target speed in about 0.48s, then eases
         // back to rest over the same window when keys/mouse are released.
@@ -1565,9 +1623,16 @@ export function MemoryMap3D({
           orbMesh.instanceMatrix.needsUpdate = true;
           auraPositionAttr.needsUpdate = true;
         }
+        renderer.autoClear = false;
+        renderer.clear();
+        camera.layers.set(1);
+        renderer.render(scene, camera);
+        camera.layers.set(0);
         renderer.render(scene, camera);
         // Preserve camera view across layout rebuilds (bucket move save / reset).
-        const camState = cameraRestoreRef.current ?? (cameraRestoreRef.current = { p: [0, 0, 0], q: [0, 0, 0, 1] });
+        const camState =
+          cameraRestoreRef.current ?? (cameraRestoreRef.current = { p: [0, 0, 0], q: [0, 0, 0, 1] });
+        camState.radius = mapRadius;
         camState.p[0] = camera.position.x;
         camState.p[1] = camera.position.y;
         camState.p[2] = camera.position.z;
@@ -1710,6 +1775,9 @@ export function MemoryMap3D({
         shadowMaterial.dispose();
         diskGeometry.dispose();
         diskMaterial.dispose();
+        scene.remove(starShell);
+        starShellGeometry.dispose();
+        starShellMaterial.dispose();
         scene.remove(starPoints);
         starGeometry.dispose();
         starMaterial.dispose();
@@ -1806,6 +1874,19 @@ export function MemoryMap3D({
                     {pickedMapObject.visible ? "Hide object" : "Show object"}
                   </button>
                 ) : null}
+                {pickedMapObject.isStarfield ? (
+                  <button
+                    type="button"
+                    className="rounded-md border border-accent/45 px-2 py-0.5 text-[10px] font-medium text-accent hover:bg-accent/10"
+                    onClick={() => {
+                      const next = !shellVisible;
+                      setShellVisible(next);
+                      mapDebugRef.current?.setShellVisible(next);
+                    }}
+                  >
+                    {shellVisible ? "Hide sphere shell" : "Show sphere shell"}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="rounded-md border border-border px-2 py-0.5 text-[10px] font-medium text-muted hover:bg-surface-tertiary hover:text-ink-800"
@@ -1859,9 +1940,9 @@ export function MemoryMap3D({
           </div>
         </div>
         <div className="text-muted-light">
-          Wheel: zoom - Double-click: focus / reset
+          Wheel: fly speed {flySpeedDisplay < 1 ? flySpeedDisplay.toFixed(2) : flySpeedDisplay.toFixed(1)}? - Double-click: focus / reset
           <span className="block">
-            Hold left click + <span className="font-semibold text-ink-700">WASD</span>: move around the map
+            Hold left click + <span className="font-semibold text-ink-700">WASD</span>: fly around the map
           </span>
         </div>
       </div>

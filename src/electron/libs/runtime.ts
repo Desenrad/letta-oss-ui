@@ -1613,10 +1613,11 @@ export async function loadHistory(conversationId: string, limit: number): Promis
   // returns the in-context window after compaction, which made old history
   // appear permanently missing. Prefer the local file in bounded pages.
   const localRows = loadLocalConversationRows(conversationId);
-  if (localRows && localRows.length > 0) {
+  if (localRows !== null) {
     const pageSize = Math.max(1, Math.min(localRows.length, limit || localRows.length));
     const windowRows = localRows.slice(-pageSize);
-    const turn = turns.get(conversationId);
+    const rawTurn = turns.get(conversationId);
+    const turn = rawTurn && !rawTurn.finished ? rawTurn : null;
     // Remember the newest compaction already in the loaded page so finishTurn
     // only emits a new divider when another compaction happens live.
     const newest = [...localRows].reverse().find((row) => row.kind === "compaction");
@@ -1642,10 +1643,16 @@ export async function loadHistory(conversationId: string, limit: number): Promis
       approvals: turn ? [...turn.approvals.values()].map((pending) => pending.request) : [],
     };
   }
+  if (connection?.backend === "local") {
+    // Missing/empty local conversation (e.g. stale active chat id): return an
+    // empty transcript instead of asking the SDK for the default agent.
+    return { rows: [], hasMore: false, running: false, activity: null, approvals: [] };
+  }
   const sdk = await ensureClient();
   const page = await sdk.conversations.listMessages(conversationId, { limit, order: "desc" });
   const history = projectHistory(page.messages);
-  const turn = turns.get(conversationId);
+  const rawTurn = turns.get(conversationId);
+  const turn = rawTurn && !rawTurn.finished ? rawTurn : null;
   return {
     rows: turn
       ? mergeHistory(
@@ -2257,6 +2264,14 @@ export async function sendMessage(
   }
   await ensureLlamaCppProviderFor(effectiveModel);
   const sessionAgentId = input.agentId ?? conversation.agentId ?? getSettings().agentId ?? undefined;
+  const desiredApiReasoning = getSettings().voiceNoThink ? "none" : getSettings().apiReasoningLevel;
+  const apiReasoningEfforts = apiLimits?.reasoningEfforts ?? [];
+  const apiReasoningEffort =
+    apiLimits?.supportsReasoning &&
+    desiredApiReasoning &&
+    (apiReasoningEfforts.length === 0 || apiReasoningEfforts.includes(desiredApiReasoning))
+      ? desiredApiReasoning
+      : undefined;
   const turn: Turn = {
     conversationId: conversation.id,
     cwd: input.cwd,
@@ -2278,9 +2293,7 @@ export async function sendMessage(
       cwd: input.cwd,
       permissionMode: getPermissionMode(),
       ...(effectiveModel ? { model: effectiveModel } : {}),
-      ...(apiLimits?.supportsReasoning && getSettings().apiReasoningLevel
-        ? { reasoningEffort: getSettings().apiReasoningLevel as never }
-        : {}),
+      ...(apiReasoningEffort ? { reasoningEffort: apiReasoningEffort as never } : {}),
       ...(memoryDisabled
         ? { skillSources: [] }
         : {

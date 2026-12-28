@@ -117,3 +117,31 @@ describe("defaults", () => {
     );
   });
 });
+
+describe("voice capture timings", () => {
+  it("uses the documented defaults on a fresh profile", () => {
+    const fresh = settings.getSettings();
+    expect(fresh.voicePauseMs).toBe(3000);
+    expect(fresh.voiceNoSpeechMs).toBe(9000);
+    expect(fresh.voiceMaxRecordMs).toBe(60000);
+    expect(fresh.voiceFollowupMs).toBe(15000);
+    expect(fresh.voiceRmsThreshold).toBe(0.012);
+  });
+
+  it("clamps out-of-range timings and persists them", async () => {
+    settings.updateSettings({
+      voicePauseMs: 50,
+      voiceNoSpeechMs: 999999,
+      voiceMaxRecordMs: 10,
+      voiceFollowupMs: 999999,
+      voiceRmsThreshold: 1,
+    });
+    await restart();
+    const saved = settings.getSettings();
+    expect(saved.voicePauseMs).toBe(800);
+    expect(saved.voiceNoSpeechMs).toBe(30000);
+    expect(saved.voiceMaxRecordMs).toBe(15000);
+    expect(saved.voiceFollowupMs).toBe(60000);
+    expect(saved.voiceRmsThreshold).toBe(0.06);
+  });
+});

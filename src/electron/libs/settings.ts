@@ -74,6 +74,11 @@ type StoredSettings = {
   voiceNoThink?: boolean;
   voiceRestoreLevel?: string;
   voiceWakeName?: string;
+  voicePauseMs?: number;
+  voiceNoSpeechMs?: number;
+  voiceMaxRecordMs?: number;
+  voiceFollowupMs?: number;
+  voiceRmsThreshold?: number;
 };
 
 export type ConnectionConfig = {
@@ -90,6 +95,12 @@ const MAX_RECENT_CWDS = 8;
 const MAX_CONVERSATION_CWDS = 500;
 
 let cache: StoredSettings | null = null;
+
+function clampVoiceNumber(value: unknown, min: number, max: number, fallback: number): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
 
 function settingsPath(): string {
   return join(app.getPath("userData"), "settings.json");
@@ -287,6 +298,11 @@ export function getSettings(): AppSettings {
     voiceNoThink: stored.voiceNoThink ?? false,
     voiceRestoreLevel: stored.voiceRestoreLevel,
     voiceWakeName: stored.voiceWakeName ?? "",
+    voicePauseMs: clampVoiceNumber(stored.voicePauseMs, 800, 10000, 3000),
+    voiceNoSpeechMs: clampVoiceNumber(stored.voiceNoSpeechMs, 3000, 30000, 9000),
+    voiceMaxRecordMs: clampVoiceNumber(stored.voiceMaxRecordMs, 15000, 180000, 60000),
+    voiceFollowupMs: clampVoiceNumber(stored.voiceFollowupMs, 5000, 60000, 15000),
+    voiceRmsThreshold: clampVoiceNumber(stored.voiceRmsThreshold, 0.004, 0.06, 0.012),
   };
 }
 
@@ -348,6 +364,11 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
   if (update.voiceNoThink !== undefined) next.voiceNoThink = Boolean(update.voiceNoThink);
   if (update.voiceRestoreLevel !== undefined) next.voiceRestoreLevel = update.voiceRestoreLevel.trim();
   if (update.voiceWakeName !== undefined) next.voiceWakeName = update.voiceWakeName.trim().slice(0, 64);
+  if (update.voicePauseMs !== undefined) next.voicePauseMs = clampVoiceNumber(update.voicePauseMs, 800, 10000, 3000);
+  if (update.voiceNoSpeechMs !== undefined) next.voiceNoSpeechMs = clampVoiceNumber(update.voiceNoSpeechMs, 3000, 30000, 9000);
+  if (update.voiceMaxRecordMs !== undefined) next.voiceMaxRecordMs = clampVoiceNumber(update.voiceMaxRecordMs, 15000, 180000, 60000);
+  if (update.voiceFollowupMs !== undefined) next.voiceFollowupMs = clampVoiceNumber(update.voiceFollowupMs, 5000, 60000, 15000);
+  if (update.voiceRmsThreshold !== undefined) next.voiceRmsThreshold = clampVoiceNumber(update.voiceRmsThreshold, 0.004, 0.06, 0.012);
   save(next);
 
   if (update.agentId !== undefined) setAgentId(update.agentId);

@@ -25,17 +25,13 @@ The agent remembers what it learns across every chat.
 ## Previews
 
 Add or replace these files under `docs/images/fork/` to update the gallery:
-`cpu-die-map.png`, `orbital-map.png` (or `.gif`), `long-run-supervisor.gif`, `research-dream.png`.
+`orbital-map.png` (or `.gif`), `long-run-supervisor.gif`, `research-dream.png`.
 Stills: 1600x1000 PNG/WebP. GIFs: 1200-1600 px wide, 6-10 second loop.
 
 <table>
   <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/fork/cpu-die-map.png" alt="CPU Die memory map: memory files shown as chips on a circuit board">
-      <br><sub>CPU Die memory map</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/fork/orbital-map.png" alt="Orbital 3D memory map with planets and particles">
+    <td colspan="2" align="center">
+      <img src="docs/images/fork/orbital-map.png" alt="Orbital 3D memory map with planets and particles" width="900">
       <br><sub>Orbital 3D space map (default)</sub>
     </td>
   </tr>

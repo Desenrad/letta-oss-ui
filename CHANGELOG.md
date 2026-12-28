@@ -29,6 +29,69 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Verification: typecheck clean; UI/electron targeted suites 143 tests passed (live Ollama unload-on-quit test still depends on local qwen3:8b availability).
 
 
+### Voice model readiness guard + failed-turn history cleanup
+- VoiceMic now verifies the selected model is actually usable before starting or sending: API models work when listed/connected (no local model needed); local/Strata/llama/ollama models must be loaded/running or voice mode refuses with a clear notice instead of creating a failed chat turn.
+- loadHistory ignores rows from finished turns so transient failed-turn tool rows can no longer flicker against the persisted transcript during syncHistory polling.
+### Memory map: black-hole bowl/ring restored behind map via backdrop pass; README focuses Orbital 3D
+- Restored the curved black-hole shadow/accretion ring bowl. The background layers (starfield, bowl, accretion ring, flight field) now live on a dedicated render layer and are drawn in a separate background pass before the map, so the bowl/ring can never draw over orbs/lines regardless of camera angle or blending.
+- Camera restore now validates saved framing against the new map radius (0.7?1.5 ratio).
+- Map framing, bowl size/center and label height now use only visible relevant nodes (falling back to all nodes if none). Hidden unreferenced files sit on outer shells and follow saved bucket offsets; counting them on large maps (Dev) inflated mapRadius from ~496 to ~768, zooming way out and making the black-hole bowl huge relative to the visible map.
+- README preview gallery no longer shows CPU Die; Orbital 3D map is featured full-width above Long-run supervisor and Research/Dream.
+### Memory map: visible spherical starfield shell, flight range and inspect wireframe
+- Starfield is now one exact sphere shell (constant radius framing*3.2) instead of a thick 3.0?3.77x shell; star point sizes clamp to 7px and fade near the camera so flying through the shell never fills the view.
+- Extended orb fog (12?26x framing) and camera far plane (24x framing) past the flight wall (9x framing), so flying high up no longer fades/clips the memory map out of view.
+- Developer Inspect: clicking empty space/backdrop selects the starfield and shows a real wireframe sphere shell (plus a Show/Hide sphere shell button). Hovering backdrop highlights the starfield points.
+### Memory map: wheel adjusts fly speed
+- Mouse wheel no longer flies/zooms the camera; it changes the fly-speed multiplier (0.10??25?, wheel up faster / down slower) used by left-click + WASD flight. Speed eases toward the target and is shown in the bottom-right legend (`Wheel: fly speed 1.0?`; shows two decimals below 1?).
+### Final voice polish
+- Voice capture timing & sensitivity settings moved beneath Speed in Settings > Voice and collapsed into a details panel (open only when needed).
+- Fresh-install defaults locked by tests: pause 3s, no-speech reset 9s, max phrase 60s, wake follow-up 15s, RMS threshold 0.012, with range clamps.
+- Mic orbit uses 16 radial strips with varied lengths/opacity (slow quiet / fast speech) instead of small dots.
+- Mic Info bubble restyled to tour-window format; hover wording cleaned up. Always listening off now stops the mic; checkbox mirrors live active state.
+
+### Voice meter minor smoothing, mic menu anchor, TTS stop icon, fuzzy wake/dev + chimes
+- Mic meter smoothing reduced to near-live (analyser 0.2, fast attack 0.85/release 0.35, 50ms fill).
+- Right-click mic controls anchored above the mic with absolute positioning so it stays on screen at zoom.
+- Voice TTS now plays for every voice send mode, including push-to-talk (response-only mode keeps audio session alive until reply finishes). Mic button becomes a stop icon while TTS is speaking (click stops speech, keeps listening unless hold response-only); per-message SpeakButton also shows a stop icon while reading.
+- Wake matching now fuzzy against STT mistakes (hey/hay/ok + edit-distance/sound-alike match, e.g. hey dev/deaf/dave, merged heydev, 15s follow-up), using live wake-word ref.
+- Added notify ding when mic starts listening, wake accepted, and TTS queue finishes; added portal start/TTS-finish chimes in LettaRemote ui.py.
+- Added custom hover Info bubble on the mic button (no native title), state-aware text for idle/listening/always/speaking, anchored above mic and hidden when the right-click menu opens. Restyled to match the tour-style info windows: eyebrow + title, accent-tinted key/action grid, concise note.
+- Always listening checkbox now reflects actual active voice state (checked only when Always mode is actively listening), clears stored preference on stop/mic failure, and starts the mic when toggled on even if the previous persisted value was stale.
+- Turning Always listening off now also stops voice/mic mode. Voice mic animation replaced with 8 dotted orbit around the icon: slow spin while quiet, fast spin while speech is detected. Added Voice capture timing settings (pause before transcription, no-speech reset, max phrase, wake follow-up, RMS speech threshold) persisted in app settings and read live by VoiceMic.
+
+### VoiceMic wake word/always listening/hold-to-talk/stop, rotating ring, meter labeling
+- Meter threshold labels repositioned at actual -18/-6 ticks; added Too quiet - speak louder state below -38 dB while recording.
+- VoiceMic: click starts/stays on with rotating ring (white listening, yellow thinking/responding) and waiting-for-wake text under mic (reversed LoadHint line pointing up); after 5s quiet changes to Say hey <wake word>.
+- Right-click voice controls popup (tour-styled): always-listening toggle remembered in localStorage, explanation/controls button and Voice settings shortcut. Clicking mic in always mode stops always mode + mic; hold mic is push-to-talk while held; wake-word gate in normal mode with 15s follow-up grace.
+- Always listening keeps mic active through turns; speech queues mid-turn; saying stop ends turn and silences TTS. Normal mode also listens during turns for stop interruptions.
+
+### Mic tester playback/smoothing + API voice thinking off
+- Microphone test playback switched from blob HTMLAudio (blocked by CSP/no supported source) to Web Audio decodeAudioData + AudioBufferSource; CSP also allows blob media. Added fast-attack/slow-release dB smoothing and meter transition.
+- Voice mode thinking off now works in API mode: Settings checkbox skips local model reload when an API model is active and runtime sends reasoningEffort "none" for voice-mode API turns when the model supports it; local mode still reloads reasoning off.
+- Tour step copy fixes: removed unrelated Providers tab list, moved X-unload note to model chip step, removed hardcoded 16 GB GPU references.
+
+### Agent setup model button removed + Voice microphone tester
+- Removed the ModelPicker button from the New Agent create form (agent model can still be changed per chat / Agent settings).
+- Agent deletion remains under the sidebar agent menu ? Agent settings... ? Delete..., requiring the exact agent name before enabling Delete permanently.
+- Added Settings > Voice microphone tester: remembered input device dropdown, Refresh, live dB level meter with green/yellow (-18 dB) / red (-6 dB) zones and peak readout, Test microphone ? Stop & play back recording playback. VoiceMic uses the selected microphone.
+
+### Context popover viewport fit + new-chat notes button
+- Context window custom popover anchored above the ring with absolute right-0 instead of fixed viewport coordinates, keeping it on screen at zoom.
+- Notes button now always renders in the chat header (including New chat, disabled until the chat starts) so the Notes tour step always has a real target and never centers/jumps.
+
+### Context hover window, tour 7?8 stability, photo click-out, local missing-agent fallback
+- Context ring now uses the same custom tour-styled hover/click window as demand pricing (no native title tooltip): API context shows API model context/output reserve/prompt budget with no GPU wording; local mode keeps slider/auto-fit/compact.
+- Tour steps 12?20 reordered: Thinking, Permissions, Presets, Start chatting, Context ring, Voice, Hardware, Notes, Remote/phone.
+- Fixed step 7?8 jitter: Cookbook stays mounted across Cookbook/Engines/API models steps; view switches without close/reopen.
+- PhotoLightbox gets pointer-events-auto and backdrop click-out (image clicks stay open); works in Remote tour step and phone guide.
+- Fixed red "Agent agent-local-default not found" chat error: local backend loadHistory now returns an empty transcript for missing/empty local conversations instead of falling through to SDK default-agent lookups.
+
+### Tour flow, phone photos, smooth spotlight, API context popover
+- Reordered tour: Welcome ? Agent ? Model ? Providers ? API Usage ? Cookbook/engines/API models ? Memory ? Dream ? folder/permissions ? Chat interface (composer, presets, thinking, context) ? Voice ? Hardware ? Notes ? Remote/phone.
+- Tour spotlight/tip: stop 80ms rerender churn (only update changed rects), wait for async targets, hide tip until measured, add subtle spotlight/tip transitions and lower the Hardware tip below the top-right chip.
+- Remote step: moved photos into the tour card (clickable with lightbox), added Safari Share > Add to Home Screen photo; fixed wording that the 6-digit pairing code appears on the PC; phone guide photos now enlarge and duplicate old photo grid removed.
+- Context ring: API mode uses provider context immediately (1M) with its own popover (API model context, output reserve, prompt budget) and no GPU/auto-fit text.
+
 ### Tour expansion, demand pricing hover, usage badge cleanup
 - Demand pricing pill: removed all native `title` attributes on its hover ancestry (chip now uses aria-label), so Windows no longer shows an OS tooltip; custom tour-styled pricing card opens on hover/click, stays while hovered, closes on leave/outside/Escape.
 - Hide golden `x used` badge when usage is 0 (list and detail); keep only positive usage counters.
