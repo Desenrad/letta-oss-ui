@@ -248,8 +248,8 @@ let quitPromptPending = false;
 async function promptQuitAndExit(): Promise<void> {
   if (quitting || quitPromptPending) return;
   quitPromptPending = true;
-  let modelLoaded = false;
-  let modelLoading = false;
+  let modelLoaded: boolean;
+  let modelLoading: boolean;
   try {
     const loaded = await getLoadedModels();
     const strataServing = (await probeStrataModels()).length > 0;
@@ -720,7 +720,7 @@ function toPortalRows(
     } else if (kind === "reasoning") {
       out.push({ kind: "thinking", text: String(row.text ?? ""), time });
     } else if (kind === "tool_call") {
-      let inputText = "";
+      let inputText: string;
       try {
         inputText = typeof row.toolInput === "string" ? row.toolInput : JSON.stringify(row.toolInput ?? {});
       } catch {

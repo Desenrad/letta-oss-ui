@@ -1095,7 +1095,7 @@ export function MemoryMap3D({
         const lineMat = () =>
           new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false });
         let highlight: import("three").Object3D;
-        let disposeMaterial: () => void = () => {};
+        let disposeMaterial: () => void;
         if ((object as import("three").InstancedMesh).isInstancedMesh && hit.instanceId !== undefined) {
           const instanced = object as import("three").InstancedMesh;
           const edges = new THREE.EdgesGeometry(instanced.geometry, 30);

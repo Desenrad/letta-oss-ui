@@ -131,7 +131,7 @@ export function extractDeliverablePath(goal: string, cwd: string): string | unde
   const ext = "md|markdown|txt|rst|html|json|csv|pdf|docx|svg|png|py|ts|tsx|js|jsx|css|yaml|yml|toml";
   const candidates: Array<{ raw: string; score: number }> = [];
   const push = (raw: string, index: number) => {
-    let value = raw.trim().replace(/^["'`]+|["'`,;:.)]+$/g, "");
+    const value = raw.trim().replace(/^["'`]+|["'`,;:.)]+$/g, "");
     if (!value || /^https?:\/\//i.test(value)) return;
     if (!new RegExp(`\\.(${ext})$`, "i").test(value)) return;
     if (value.includes("..") || value.includes("node_modules") || value.startsWith(".git")) return;
@@ -295,7 +295,7 @@ export function verifyRun(state: SupervisorState): SupervisorVerifier {
     if (!existsSync(state.deliverablePath)) {
       add("deliverable", false, `missing file ${state.deliverablePath}`);
     } else {
-      let size = 0;
+      let size: number;
       try {
         size = statSync(state.deliverablePath).size;
       } catch {

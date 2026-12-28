@@ -654,7 +654,7 @@ type LocalSubagentConversation = {
 function readLocalSubagentConversations(): LocalSubagentConversation[] {
   const root = join(localBackendRoot(), "conversations");
   const found: LocalSubagentConversation[] = [];
-  let dirs: string[] = [];
+  let dirs: string[];
   try {
     dirs = readdirSync(root);
   } catch {
@@ -2159,7 +2159,7 @@ export async function sendMessage(
         : withMedia(input.conversationId, withNotes(input.conversationId, text));
       await activeTurn.session.send(queuedText, { otid: input.otid });
     } catch (error) {
-      throw new Error(`Could not queue mid-turn message: ${describeError(error)}`);
+      throw new Error(`Could not queue mid-turn message: ${describeError(error)}`, { cause: error });
     }
     const existing = conversations.get(input.conversationId);
     if (existing) return existing;

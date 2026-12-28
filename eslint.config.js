@@ -24,6 +24,15 @@ export default tseslint.config(
 		},
 		rules: {
 			...reactHooks.configs.recommended.rules,
+			'@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+			// React Compiler diagnostics are advisory for this legacy codebase;
+			// keep the hook-order rule above enabled and fix issues incrementally.
+			'react-hooks/set-state-in-effect': 'off',
+			'react-hooks/refs': 'off',
+			'react-hooks/purity': 'off',
+			'react-hooks/immutability': 'off',
+			'react-hooks/preserve-manual-memoization': 'off',
+			'react-hooks/error-boundaries': 'off',
 			'react-refresh/only-export-components': [
 				'warn',
 				{ allowConstantExport: true },

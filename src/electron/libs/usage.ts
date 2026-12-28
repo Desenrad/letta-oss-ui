@@ -162,7 +162,7 @@ function scanTranscriptFile(path: string, conversationId: string): UsageTurn[] {
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.turns;
 
   const turns: UsageTurn[] = [];
-  let raw = "";
+  let raw: string;
   try {
     raw = readFileSync(path, "utf8");
   } catch {
@@ -220,7 +220,7 @@ function scanTranscriptFile(path: string, conversationId: string): UsageTurn[] {
 function scanLocalApiTurns(): UsageTurn[] {
   const root = join(localBackendRoot(), "conversations");
   const turns: UsageTurn[] = [];
-  let dirs: string[] = [];
+  let dirs: string[];
   try {
     dirs = readdirSync(root);
   } catch {

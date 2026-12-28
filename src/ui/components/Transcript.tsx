@@ -150,7 +150,7 @@ const AssistantMessage = ({ row, agentName = "Dev" }: { row: ChatTextRow; agentN
                 const root = contentRef.current;
                 const html = richMessageHtml(root);
                 const text = root?.innerText ?? row.text;
-                let ok = false;
+                let ok: boolean;
                 try {
                   ok = window.bridge?.copyRichText
                     ? await window.bridge.copyRichText(html, text)

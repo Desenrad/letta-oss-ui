@@ -62,7 +62,7 @@ export class VoiceSpeechFilter {
         if (note) out.push(note);
         continue;
       }
-      let clean = line
+      const clean = line
         .replace(/^\s{0,3}#{1,6}\s+/, "")
         .replace(/^\s{0,3}>\s?/, "")
         .replace(/^\s{0,4}[-*+]\s+/, "")

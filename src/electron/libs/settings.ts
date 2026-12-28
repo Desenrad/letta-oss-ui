@@ -108,7 +108,7 @@ function settingsPath(): string {
 
 function load(): StoredSettings {
   if (cache) return cache;
-  let parsed: StoredSettings = {};
+  let parsed: StoredSettings;
   try {
     parsed = JSON.parse(readFileSync(settingsPath(), "utf8")) as StoredSettings;
   } catch {

@@ -88,7 +88,7 @@ function memoryDir(agentId: string): string | null {
 export async function memoryCommitDiff(agentId: string, sha: string): Promise<MemoryCommitDiff> {
   const dir = memoryDir(agentId);
   if (!dir || !/^[0-9a-f]{4,64}$/i.test(sha)) return { sha, files: [] };
-  let raw = "";
+  let raw: string;
   try {
     raw = await git(dir, ["show", "--format=", "--patch", "--no-color", "--unified=3", sha]);
   } catch {

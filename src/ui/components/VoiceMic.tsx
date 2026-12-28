@@ -547,7 +547,7 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
       return;
     }
     setMode("transcribing");
-    let base64 = "";
+    let base64: string;
     try {
       base64 = await blobToBase64(blob);
     } catch {

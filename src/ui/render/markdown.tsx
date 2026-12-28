@@ -35,9 +35,9 @@ function CitationChip({ href, label }: { href: string; label: string }) {
 function InlineImage({ src, alt }: { src: string; alt: string }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const openFileViewer = useAppStore((state) => state.openFileViewer);
   if (!src || failed) return null;
   const isWeb = /^https?:\/\//i.test(src);
-  const openFileViewer = useAppStore((state) => state.openFileViewer);
   return (
     <figure className="md-inline-image group mt-3 w-fit max-w-full">
       <div

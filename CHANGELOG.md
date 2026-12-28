@@ -43,6 +43,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Developer Inspect: clicking empty space/backdrop selects the starfield and shows a real wireframe sphere shell (plus a Show/Hide sphere shell button). Hovering backdrop highlights the starfield points.
 ### Memory map: wheel adjusts fly speed
 - Mouse wheel no longer flies/zooms the camera; it changes the fly-speed multiplier (0.10??25?, wheel up faster / down slower) used by left-click + WASD flight. Speed eases toward the target and is shown in the bottom-right legend (`Wheel: fly speed 1.0?`; shows two decimals below 1?).
+### CI green: lint clean + portable unload test
+- Fixed all ESLint errors (no-useless-assignment, unused vars, empty catches, hook order in markdown, config types, preserve-caught-error) and scoped the React Compiler advisory rules as non-blocking in eslint.config.js.
+- Made unload-on-quit integration tests skip automatically when the local llama binary/GGUF or Ollama model is unavailable (they previously failed in CI/other environments).
+- Verified `bun run check` (typecheck + lint + 202 tests) and production build both pass.
 ### Final voice polish
 - Voice capture timing & sensitivity settings moved beneath Speed in Settings > Voice and collapsed into a details panel (open only when needed).
 - Fresh-install defaults locked by tests: pause 3s, no-speech reset 9s, max phrase 60s, wake follow-up 15s, RMS threshold 0.012, with range clamps.

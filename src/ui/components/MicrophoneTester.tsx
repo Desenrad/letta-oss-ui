@@ -121,7 +121,7 @@ export function MicrophoneTester() {
       clearMeter();
       clearPlayback();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, []);
 
   const startMeter = (stream: MediaStream) => {

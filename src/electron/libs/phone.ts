@@ -110,7 +110,7 @@ export async function getPhoneLinkInfo(): Promise<PhoneLinkInfo> {
   let parsed: {
     BackendState?: string;
     Self?: { DNSName?: string; Online?: boolean };
-  } = {};
+  };
   try {
     parsed = JSON.parse(statusRaw);
   } catch {

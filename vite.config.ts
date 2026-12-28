@@ -9,7 +9,7 @@ function componentSourcesPlugin(): Plugin {
   const scan = (root: string) => {
     const components: Record<string, Array<{ file: string; line: number }>> = {};
     const walk = (dir: string) => {
-      let entries: Array<{ name: string; isDirectory: () => boolean }> = [];
+      let entries: Array<{ name: string; isDirectory: () => boolean }>;
       try {
         entries = readdirSync(dir, { withFileTypes: true });
       } catch {
@@ -22,7 +22,7 @@ function componentSourcesPlugin(): Plugin {
           continue;
         }
         if (!entry.name.endsWith('.tsx')) continue;
-        let text = '';
+        let text: string;
         try {
           text = readFileSync(full, 'utf8');
         } catch {
@@ -54,7 +54,7 @@ function componentSourcesPlugin(): Plugin {
     if (!needle) return [];
     const matches: Array<{ file: string; line: number; text: string }> = [];
     const walk = (dir: string) => {
-      let entries: Array<{ name: string; isDirectory: () => boolean }> = [];
+      let entries: Array<{ name: string; isDirectory: () => boolean }>;
       try {
         entries = readdirSync(dir, { withFileTypes: true });
       } catch {
@@ -68,7 +68,7 @@ function componentSourcesPlugin(): Plugin {
           continue;
         }
         if (!/\.(tsx?|css|json)$/.test(entry.name)) continue;
-        let text = '';
+        let text: string;
         try {
           text = readFileSync(full, 'utf8');
         } catch {

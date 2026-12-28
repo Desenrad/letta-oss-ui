@@ -948,7 +948,7 @@ export function ChatView() {
             title={`Copy chat id: ${activeId}`}
             onClick={() => {
               void (async () => {
-                let ok = false;
+                let ok: boolean;
                 try {
                   ok = await window.bridge.copyText(activeId);
                 } catch {
@@ -1630,7 +1630,7 @@ export function ChatView() {
                     : row.messageId ?? (row.kind === "tool_call" ? row.toolCallId : row.key);
                 void (async () => {
                   const text = `chat: ${activeId ?? ""}\nmessage: ${messageId}`;
-                  let ok = false;
+                  let ok: boolean;
                   try {
                     ok = await window.bridge.copyText(text);
                   } catch {

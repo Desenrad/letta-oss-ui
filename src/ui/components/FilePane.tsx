@@ -256,7 +256,7 @@ function CodeMinimap({
         event.preventDefault();
         event.stopPropagation();
         dragRef.current = true;
-        try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* unsupported */ }
         jumpTo(event.clientY);
       }}
       onPointerMove={(event) => {
@@ -264,7 +264,7 @@ function CodeMinimap({
       }}
       onPointerUp={(event) => {
         dragRef.current = false;
-        try { event.currentTarget.releasePointerCapture(event.pointerId); } catch {}
+        try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* already released */ }
       }}
       onPointerCancel={() => { dragRef.current = false; }}
     >

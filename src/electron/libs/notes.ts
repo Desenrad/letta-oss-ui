@@ -179,7 +179,7 @@ export function updateNotes(
   if (operation !== "read" && operation !== "replace_all" && !text) {
     return { ok: false, error: "text is required", headings };
   }
-  let next = current;
+  let next: string;
   if (operation === "replace_all") {
     if (current.trim() && args.confirm_replace_all !== true) {
       return { ok: false, error: `Refusing to replace all ${current.length} chars of notes. Preserve other projects: use replace_section for one section or append_section/append. Only pass confirm_replace_all=true for an intentional full rewrite.`, headings };

@@ -132,7 +132,7 @@ async function readProcesses(): Promise<HardwareProcess[]> {
   if (!raw) return [];
   const rows: HardwareProcess[] = [];
   for (const line of raw.split(/\r?\n/)) {
-    const match = /^"((?:[^"]|"")*)","(\d+)","[^"]*","\d+","([\d,\.]+) K"/.exec(line.trim());
+    const match = /^"((?:[^"]|"")*)","(\d+)","[^"]*","\d+","([\d,.]+) K"/.exec(line.trim());
     if (!match) continue;
     const name = match[1].replace(/""/g, '"');
     if (/^(System Idle Process|System|Secure System|Registry|Memory Compression)$/i.test(name)) continue;

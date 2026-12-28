@@ -60,7 +60,7 @@ function AgentSwitcher() {
 
   const copyAgentId = async () => {
     if (!current?.id) return;
-    let ok = false;
+    let ok: boolean;
     try {
       ok = await window.bridge.copyText(current.id);
     } catch {

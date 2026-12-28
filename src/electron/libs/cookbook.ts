@@ -107,6 +107,7 @@ function fitLevel(requiredGb: number, vramGb: number, usableRamGb: number): Cook
 }
 
 export async function getCookbook(_search = ""): Promise<CookbookReport> {
+  void _search;
   const [fits, caps] = await Promise.all([getFitReport(), getModelCapabilities()]);
   const loaded = new Map(fits.models.filter((m) => m.loadedGb !== undefined).map((m) => [m.name, m]));
   const sources = new Map(fits.models.map((m) => [m.name, m.source ?? "ollama"]));

@@ -1194,7 +1194,7 @@ function VoicePanel() {
         // already stopped
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, []);
 
   const meta = data?.backends.find((item) => item.id === backend) ?? null;

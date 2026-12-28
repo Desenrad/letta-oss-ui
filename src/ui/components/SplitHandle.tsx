@@ -42,7 +42,7 @@ export function SplitHandle({ value, onChange, nested = false }: Props) {
     dragRef.current = null;
     if (clientX !== null) drag.apply(clientX);
     drag.cleanup();
-    try { drag.element.releasePointerCapture(drag.pointerId); } catch {}
+    try { drag.element.releasePointerCapture(drag.pointerId); } catch { /* already released */ }
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
   };
@@ -102,7 +102,7 @@ export function SplitHandle({ value, onChange, nested = false }: Props) {
     window.addEventListener("pointerup", onUp, true);
     window.addEventListener("pointercancel", onCancel, true);
     window.addEventListener("blur", onBlur);
-    try { element.setPointerCapture(event.pointerId); } catch {}
+    try { element.setPointerCapture(event.pointerId); } catch { /* unsupported */ }
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
   };

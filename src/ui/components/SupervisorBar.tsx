@@ -46,7 +46,7 @@ function previewSupervisorState(
       ? "Design preview: research the local LLM hardware options"
       : "Design preview: long-running build task",
     cwd: "E:\\preview",
-    workspace: "E:\\preview\.letta\\runs\\preview",
+    workspace: "E:\\preview\\.letta\\runs\\preview",
     planPath: "E:\\preview\\.letta\\runs\\preview\\PLAN.md",
     progressPath: "E:\\preview\\.letta\\runs\\preview\\PROGRESS.md",
     deliverablePath: research ? "E:\\preview\\report.md" : "E:\\preview\\STATE.md",

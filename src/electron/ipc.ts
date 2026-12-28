@@ -448,7 +448,6 @@ const handlers: Handlers = {
   // in a temp folder would leave a dead entry in the list once it moved.
   unloadLocalModels: async (): Promise<{ ok: boolean; unloaded: string[]; strataStopped: boolean; error?: string }> => {
     const unloaded: string[] = [];
-    let error: string | undefined;
     try {
       const loaded = await getLoadedModels();
       for (const model of loaded.models) {
@@ -463,7 +462,7 @@ const handlers: Handlers = {
       } catch {
         // Strata not running
       }
-      return { ok: !error, unloaded, strataStopped, ...(error ? { error } : {}) };
+      return { ok: true, unloaded, strataStopped };
     } catch (cause) {
       return {
         ok: false,
