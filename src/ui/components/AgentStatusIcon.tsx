@@ -75,8 +75,9 @@ async function prepareAgentIcon(dataUrl: string): Promise<{ src: string; glow: s
 export function AgentStatusIcon({ running, loaded }: { running: boolean; loaded: boolean }) {
   const icon = useAppStore((state) => state.agentIcon);
   const setAgentIcon = useAppStore((state) => state.setAgentIcon);
-  const state = running ? "is-running" : loaded ? "is-loaded" : "is-unloaded";
-  const glow = icon?.glow ?? "0, 255, 255";
+  const connectionStatus = useAppStore((state) => state.connection?.status);
+  const offline = connectionStatus === "error";
+  const state = offline ? "is-offline" : running ? "is-running" : loaded ? "is-loaded" : "is-unloaded";
   const choose = async (event: React.MouseEvent) => {
     event.stopPropagation();
     try {
@@ -101,14 +102,13 @@ export function AgentStatusIcon({ running, loaded }: { running: boolean; loaded:
     <button
       type="button"
       onClick={(event) => void choose(event)}
-      title={`${running ? "Agent working" : loaded ? "Model loaded - agent idle" : "No model loaded"} - click to choose an icon`}
+      title={`${offline ? "Offline" : running ? "Agent working" : loaded ? "Model loaded - agent idle" : "No model loaded"} - click to choose an icon`}
       className="shrink-0 rounded-full"
     >
       <img
-        src={icon?.src ?? "/agent-icon.png"}
-        alt={running ? "Agent working" : loaded ? "Model loaded, agent idle" : "No model loaded"}
+        src={icon?.src ?? "/tool-icons/agent.png"}
+        alt={offline ? "Offline" : running ? "Agent working" : loaded ? "Model loaded, agent idle" : "No model loaded"}
         draggable={false}
-        style={{ "--agent-glow": glow } as React.CSSProperties}
         className={`agent-status-icon h-9 w-9 shrink-0 select-none ${state}`}
       />
     </button>

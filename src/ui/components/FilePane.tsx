@@ -17,6 +17,30 @@ import { diffLineHighlights, type LineDiffHighlights } from "../lib/textDiff";
 import { isCodePath } from "../lib/format";
 import { reportGlow } from "../lib/glowDebug";
 import { findHexColors, replaceHexColor } from "../lib/colorCode";
+import { copyText } from "../lib/clipboard";
+
+const AUTO_SAVE_KEY = "oss-ui.editor.autoSaveSeconds";
+const AUTO_SAVE_OPTIONS = [
+  { value: 0, label: "Off" },
+  { value: 15, label: "15 seconds" },
+  { value: 30, label: "30 seconds" },
+  { value: 60, label: "1 minute" },
+  { value: 120, label: "2 minutes" },
+  { value: 300, label: "5 minutes" },
+] as const;
+
+function readAutoSaveSeconds(): number {
+  try {
+    const raw = globalThis.localStorage?.getItem(AUTO_SAVE_KEY);
+    if (raw !== null && raw !== undefined) {
+      const parsed = Number(raw);
+      if (AUTO_SAVE_OPTIONS.some((option) => option.value === parsed)) return parsed;
+    }
+  } catch {
+    // use default
+  }
+  return 60;
+}
 
 const CODE_LANGUAGES: Record<string, string> = {
   ts: "typescript",
@@ -36,6 +60,14 @@ const CODE_LANGUAGES: Record<string, string> = {
   html: "xml",
   xml: "xml",
 };
+
+function displayPathLabel(path: string, maxLength = 54): string {
+  if (path.length <= maxLength) return path;
+  const sep = path.includes("\\") ? "\\" : "/";
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 3) return path;
+  return `?${sep}${parts.slice(-3).join(sep)}`;
+}
 
 function languageForPath(path: string): string | null {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
@@ -68,6 +100,183 @@ function splitHighlightedLines(html: string): string[] {
   return lines;
 }
 
+const MINIMAP_KEYWORDS =
+  /\b(?:const|let|var|function|return|if|else|for|while|class|import|from|export|async|await|def|true|false|null|None|public|private|type|interface|new|this|switch|case|break|continue|throw|try|catch|finally)\b/;
+const MINIMAP_TOKEN =
+  /(\/\/.*$|#.*$|\/\*.*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b\d+(?:\.\d+)?\b)/g;
+
+/** VS Code-style code minimap: compresses the whole file into a right-edge strip,
+ *  shows a viewport box, and supports click/drag navigation. */
+function CodeMinimap({
+  text,
+  getScroller,
+  refreshKey,
+}: {
+  text: string;
+  getScroller: () => HTMLElement | null;
+  refreshKey: string;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const indicatorRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef(false);
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const canvas = canvasRef.current;
+    const indicator = indicatorRef.current;
+    if (!wrap || !canvas || !indicator) return;
+    let frame = 0;
+
+    const updateViewport = () => {
+      const el = getScroller();
+      if (!el) return;
+      const total = el.scrollHeight;
+      const view = el.clientHeight;
+      const h = wrap.clientHeight;
+      if (total <= 0 || view <= 0 || h <= 0) return;
+      const ratio = Math.min(1, view / total);
+      const boxHeight = Math.max(18, Math.round(ratio * h));
+      const maxTop = Math.max(0, h - boxHeight);
+      const maxScroll = Math.max(1, total - view);
+      const top = Math.max(0, Math.min(maxTop, (el.scrollTop / maxScroll) * maxTop));
+      indicator.style.height = `${boxHeight}px`;
+      indicator.style.top = `${top}px`;
+    };
+
+    const draw = () => {
+      frame = 0;
+      const width = wrap.clientWidth;
+      const height = wrap.clientHeight;
+      if (width <= 0 || height <= 0) return;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.round(width * dpr));
+      canvas.height = Math.max(1, Math.round(height * dpr));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      const styles = getComputedStyle(wrap);
+      const accent = styles.getPropertyValue("--color-accent").trim() || "#82aaff";
+      const success = styles.getPropertyValue("--color-success").trim() || "#a5d6a7";
+      const warning = styles.getPropertyValue("--color-warning").trim() || "#f6c177";
+      const muted = styles.getPropertyValue("--color-ink-500").trim() || "#7f8c9a";
+      const ink = styles.getPropertyValue("--color-ink-700").trim() || "#b9cbc9";
+      const sourceLines = text.split("\n");
+      const count = Math.max(1, sourceLines.length);
+      const stride = height / count;
+      const rowH = Math.max(0.8, Math.min(2.4, stride));
+      const charW = 0.52;
+      const leftPad = 4;
+      const usable = width - leftPad - 3;
+      ctx.globalAlpha = 0.82;
+      sourceLines.forEach((line, index) => {
+        const y = index * stride;
+        const trimmed = line.trim();
+        if (!trimmed || y >= height) return;
+        const indent = (line.length - line.trimStart().length) * charW;
+        const baseX = leftPad + Math.min(usable * 0.4, indent);
+        const drawSegment = (startCol: number, length: number, color: string) => {
+          const x = baseX + startCol * charW;
+          if (x >= width - 1) return;
+          const barW = Math.max(1, Math.min(width - 1 - x, length * charW));
+          if (barW <= 0) return;
+          ctx.fillStyle = color;
+          ctx.fillRect(x, y, barW, rowH);
+        };
+        let cursor = 0;
+        const tokenRe = new RegExp(MINIMAP_TOKEN.source, "g");
+        let match: RegExpExecArray | null;
+        while ((match = tokenRe.exec(trimmed))) {
+          if (match.index > cursor) {
+            const gap = trimmed.slice(cursor, match.index);
+            const keyword = gap.match(MINIMAP_KEYWORDS);
+            drawSegment(cursor, gap.length, keyword ? accent : ink);
+            if (keyword) {
+              const kwStart = match.index - (gap.length - (keyword.index ?? 0));
+              drawSegment(kwStart, keyword[0].length, accent);
+            }
+          }
+          const raw = match[0];
+          const color = match[1] ? muted : match[2] ? success : warning;
+          drawSegment(match.index, raw.length, color);
+          cursor = match.index + raw.length;
+        }
+        if (cursor < trimmed.length) {
+          const tail = trimmed.slice(cursor);
+          const keyword = tail.match(MINIMAP_KEYWORDS);
+          drawSegment(cursor, tail.length, keyword ? accent : ink);
+          if (keyword) drawSegment(cursor + (keyword.index ?? 0), keyword[0].length, accent);
+        }
+      });
+      updateViewport();
+    };
+
+    const scheduleDraw = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(draw);
+    };
+
+    draw();
+    const scrollEl = getScroller();
+    scrollEl?.addEventListener("scroll", updateViewport, { passive: true });
+    const observer = new ResizeObserver(scheduleDraw);
+    observer.observe(wrap);
+    const themeObserver = new MutationObserver(scheduleDraw);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      scrollEl?.removeEventListener("scroll", updateViewport);
+      observer.disconnect();
+      themeObserver.disconnect();
+    };
+  }, [text, refreshKey]);
+
+  const jumpTo = (clientY: number) => {
+    const wrap = wrapRef.current;
+    const el = getScroller();
+    if (!wrap || !el) return;
+    const rect = wrap.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    const max = Math.max(0, el.scrollHeight - el.clientHeight);
+    const top = Math.max(0, Math.min(max, ratio * el.scrollHeight - el.clientHeight / 2));
+    el.scrollTop = top;
+    el.dispatchEvent(new Event("scroll"));
+    if (el instanceof HTMLTextAreaElement) el.focus();
+  };
+
+  return (
+    <div
+      ref={wrapRef}
+      aria-label="Code minimap - click or drag to navigate"
+      title="Minimap - click or drag to navigate"
+      className="absolute inset-y-0 right-0 z-20 w-[84px] cursor-pointer touch-none select-none border-l border-border bg-surface-secondary/85"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        dragRef.current = true;
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+        jumpTo(event.clientY);
+      }}
+      onPointerMove={(event) => {
+        if (dragRef.current) jumpTo(event.clientY);
+      }}
+      onPointerUp={(event) => {
+        dragRef.current = false;
+        try { event.currentTarget.releasePointerCapture(event.pointerId); } catch {}
+      }}
+      onPointerCancel={() => { dragRef.current = false; }}
+    >
+      <canvas ref={canvasRef} className="block h-full w-full" />
+      <div
+        ref={indicatorRef}
+        className="pointer-events-none absolute left-0.5 right-0.5 rounded-sm border border-accent/50 bg-accent/15"
+      />
+    </div>
+  );
+}
+
 /**
  * The right-hand pane. It takes width from the chat rather than covering it.
  * Saves two seconds after typing stops, follows the file on disk so agent edits
@@ -94,7 +303,11 @@ export function FilePane() {
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const editorBackdropRef = useRef<HTMLDivElement>(null);
+  const scrollTopRef = useRef(0);
   const developerMode = useAppStore((state) => state.settings?.developerMode ?? false);
+  const [autoSaveSeconds, setAutoSaveSeconds] = useState(readAutoSaveSeconds);
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState("");
   const [matchIndex, setMatchIndex] = useState(0);
@@ -104,13 +317,19 @@ export function FilePane() {
   const base = pane?.text ?? "";
   const value = edited ?? base;
   const dirty = edited !== null && edited !== base;
+  const previousPathRef = useRef(path);
+  const editRef = useRef<{ path: string; text: string } | null>(null);
+  const rememberEdit = (text: string) => {
+    editRef.current = { path, text };
+    setEdited(text);
+  };
   const editColor = (lineIndex: number, tokenStart: number, nextHex: string) => {
     const lines = value.split("\n");
     const current = lines[lineIndex] ?? "";
     const token = findHexColors(current).find((item) => item.start === tokenStart);
     if (!token) return;
     lines[lineIndex] = replaceHexColor(current, token, nextHex);
-    setEdited(lines.join("\n"));
+    rememberEdit(lines.join("\n"));
     setSelection(null);
     setStatus("editing...");
   };
@@ -126,16 +345,76 @@ export function FilePane() {
     }
   }, [path, value]);
 
-  // Autosave two seconds after the typing stops.
+  // Preserve the exact scroll position when toggling between read and edit
+  // views (the inspected-line jump must not snap back to the top).
   useEffect(() => {
-    if (!dirty || !path) return;
-    const timer = setTimeout(() => {
-      setStatus("saving…");
-      void save(value).then(() => setStatus("saved"));
-    }, 2_000);
-    return () => clearTimeout(timer);
-  }, [value, dirty, path, save]);
+    const apply = () => {
+      const target = editing ? editorRef.current : contentRef.current;
+      if (!target) return;
+      target.scrollTop = scrollTopRef.current;
+      if (editing && editorBackdropRef.current) {
+        editorBackdropRef.current.scrollTop = scrollTopRef.current;
+      }
+      if (!editing && editorRef.current) {
+        // read view is active again
+      }
+    };
+    const first = requestAnimationFrame(apply);
+    const second = requestAnimationFrame(() => requestAnimationFrame(apply));
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
+  }, [editing, path]);
 
+  // Switching/opening another file flushes pending edits to the file they
+  // belong to and clears all per-file editing state. Without this, a stale
+  // edited buffer could be autosaved into the next file.
+  useEffect(() => {
+    const previous = previousPathRef.current;
+    if (previous === path) return;
+    previousPathRef.current = path;
+    scrollTopRef.current = 0;
+    const pending = editRef.current;
+    editRef.current = null;
+    if (pending && pending.path === previous && pending.text) {
+      void save(pending.text, previous, true);
+    }
+    setEdited(null);
+    setEditing(false);
+    setSelection(null);
+    setChangeMarks(null);
+    setGhostsVisible(false);
+    setFlashActive(false);
+    setStatus("");
+    setFindOpen(false);
+    setFindText("");
+    setMatchIndex(0);
+  }, [path, save]);
+
+  // Periodic auto-save: the interval is not reset by typing, so continuous
+  // edits save at the selected cadence instead of firing on every keystroke.
+  // Automatic and file-switch saves are silent (status only, no toast/chime).
+  useEffect(() => {
+    if (!path || autoSaveSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      const pending = editRef.current;
+      if (!pending || pending.path !== path) return;
+      const baseNow = useAppStore.getState().rightPane?.text ?? "";
+      if (pending.text === baseNow) {
+        editRef.current = null;
+        setEdited(null);
+        return;
+      }
+      const pendingText = pending.text;
+      setStatus("saving...");
+      void save(pendingText, path, true).then(() => {
+        if (editRef.current?.path === path && editRef.current?.text === pendingText) {
+          editRef.current = null;
+          setEdited(null);
+        }
+        if (useAppStore.getState().rightPane?.path === path) setStatus("saved");
+      });
+    }, autoSaveSeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [autoSaveSeconds, path, save]);
   // Follow the file so an edit made by the agent lands on screen immediately.
   useEffect(() => {
     if (!path) return;
@@ -143,7 +422,7 @@ export function FilePane() {
       void window.bridge.readTextFile(path).then((read) => {
         if (!read.ok) return;
         const current = useAppStore.getState().rightPane;
-        if (!current || current.text === read.text) return;
+        if (!current || current.path !== path || current.text === read.text) return;
         // Never clobber typing that has not been saved yet.
         if (edited !== null && edited !== current.text) return;
         const diff = diffLineHighlights(current.text, read.text);
@@ -221,6 +500,21 @@ export function FilePane() {
   useEffect(() => {
     if (!pane) return;
     const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        const pending = editRef.current;
+        if (!pending || pending.path !== path) return;
+        const pendingText = pending.text;
+        setStatus("saving...");
+        void save(pendingText, path).then(() => {
+          if (editRef.current?.path === path && editRef.current?.text === pendingText) {
+            editRef.current = null;
+            setEdited(null);
+          }
+          if (useAppStore.getState().rightPane?.path === path) setStatus("saved");
+        });
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
         event.preventDefault();
         setEditing(false);
@@ -239,7 +533,7 @@ export function FilePane() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pane, editing, selection, close, findOpen, developerMode]);
+  }, [pane, editing, selection, close, findOpen, developerMode, path, save]);
 
   const lines = value.split("\n");
   const lineOf = (index: number) => value.slice(0, index).split("\n").length;
@@ -302,6 +596,7 @@ export function FilePane() {
   if (!pane) return null;
 
   const name = pane.path.split(/[\\/]/).pop() ?? pane.path;
+  const pathLabel = displayPathLabel(pane.path);
 
   /**
    * Selecting text in the reading view is itself a reference request: map the
@@ -356,8 +651,31 @@ export function FilePane() {
             <CloseIcon className="h-4 w-4" />
           </button>
           <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink-800" title={pane.path}>
-            {name}
+            {pathLabel}
           </span>
+          <button
+            type="button"
+            className="shrink-0 rounded-md p-1 text-muted hover:bg-surface-tertiary hover:text-ink-800"
+            title={`Copy full path: ${pane.path}`}
+            aria-label="Copy full file path"
+            onClick={() => {
+              void copyText(pane.path).then((ok) => {
+                if (!ok) {
+                  setStatus("copy failed");
+                  return;
+                }
+                setStatus("path copied");
+                window.setTimeout(() => {
+                  setStatus((current) => (current === "path copied" ? "" : current));
+                }, 1500);
+              });
+            }}
+          >
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="11" height="11" rx="1.5" />
+              <path d="M6 15H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 3h9A1.5 1.5 0 0 1 15.5 4.5V6" />
+            </svg>
+          </button>
           {isCodePath(path) &&
           changeMarks &&
           (changeMarks.added.length > 0 || changeMarks.removed.length > 0) ? (
@@ -381,7 +699,7 @@ export function FilePane() {
           ) : null}
           {status ? <span className="shrink-0 text-[10px] text-muted">{status}</span> : null}
           {pane.path ? (
-            <button type="button" className="chip shrink-0" onClick={() => void save(value)}>
+            <button type="button" className="chip shrink-0" onClick={() => void save(value, path)}>
               Save
             </button>
           ) : null}
@@ -457,27 +775,91 @@ export function FilePane() {
         {/* Reading view: text wraps, and a changed line is tinted in place. Click
             to edit, which swaps in a textarea holding the same text. */}
         {editing ? (
-          <textarea
-            autoFocus
-            value={value}
-            spellCheck
-            onBlur={() => setEditing(false)}
-            onChange={(event) => {
-              setEdited(event.target.value);
-              setSelection(null);
-              setStatus("editing…");
-              setChangeMarks(null);
-              setFlashActive(false);
-              setGhostsVisible(false);
-            }}
-            onContextMenu={(event) => {
-              const target = event.currentTarget;
-              if (target.selectionEnd - target.selectionStart < 2) return;
-              event.preventDefault();
-              setSelection({ start: target.selectionStart, end: target.selectionEnd });
-            }}
-            className="absolute inset-0 resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words bg-transparent py-3 pl-3 pr-3 font-mono text-[12px] leading-5 text-ink-900 focus:outline-none"
-          />
+          <div className="absolute inset-y-0 left-0 right-[84px] overflow-hidden">
+            {/* Syntax-highlighted backdrop: the textarea sits on top with
+                transparent text, so colors and line numbers stay live while typing. */}
+            <div
+              ref={editorBackdropRef}
+              aria-hidden="true"
+              className="file-code-backdrop pointer-events-none absolute inset-0 z-20 py-3 pr-3 font-mono text-[12px] leading-5 text-ink-900"
+            >
+              {lines.map((line, index) => (
+                <div
+                  key={index}
+                  data-line={index + 1}
+                  className="file-pane-line relative whitespace-pre-wrap break-words"
+                >
+                  {highlightedLines?.[index] ? (
+                    <span
+                      className="file-code"
+                      dangerouslySetInnerHTML={{ __html: highlightedLines[index]! }}
+                    />
+                  ) : (
+                    line || " "
+                  )}
+                  {findHexColors(line).map((token) => (
+                    <input
+                      key={`${token.start}:${token.raw}`}
+                      type="color"
+                      value={token.hex6}
+                      title={`Edit color ${token.raw}`}
+                      aria-label={`Edit color ${token.raw}`}
+                      data-color-picker={token.raw}
+                      className="file-color-swatch pointer-events-auto"
+                      onClick={(event) => event.stopPropagation()}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onChange={(event) => editColor(index, token.start, event.target.value)}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
+            <textarea
+              ref={editorRef}
+              autoFocus
+              value={value}
+              spellCheck={false}
+              onBlur={(event) => {
+                const next = event.relatedTarget as Element | null;
+                if (next?.closest?.(".file-color-swatch")) return;
+                setEditing(false);
+              }}
+              onChange={(event) => {
+                rememberEdit(event.target.value);
+                setSelection(null);
+                setStatus("editing...");
+                setChangeMarks(null);
+                setFlashActive(false);
+                setGhostsVisible(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Tab") return;
+                event.preventDefault();
+                const target = event.currentTarget;
+                const start = target.selectionStart;
+                const end = target.selectionEnd;
+                const next = `${value.slice(0, start)}  ${value.slice(end)}`;
+                rememberEdit(next);
+                setStatus("editing...");
+                window.requestAnimationFrame(() => {
+                  target.selectionStart = target.selectionEnd = start + 2;
+                });
+              }}
+              onScroll={(event) => {
+                scrollTopRef.current = event.currentTarget.scrollTop;
+                if (editorBackdropRef.current) {
+                  editorBackdropRef.current.scrollTop = event.currentTarget.scrollTop;
+                }
+              }}
+              onContextMenu={(event) => {
+                const target = event.currentTarget;
+                if (target.selectionEnd - target.selectionStart < 2) return;
+                event.preventDefault();
+                setSelection({ start: target.selectionStart, end: target.selectionEnd });
+              }}
+              className="file-code-editor absolute inset-0 z-10 resize-none overflow-y-scroll overflow-x-hidden whitespace-pre-wrap break-words bg-transparent py-3 pl-[3.5rem] pr-3 font-mono text-[12px] leading-5 text-ink-900 focus:outline-none"
+            />
+          </div>
         ) : (
           <div
             ref={contentRef}
@@ -492,7 +874,8 @@ export function FilePane() {
               if (event.key === "Enter") setEditing(true);
             }}
             onMouseUp={referenceSelection}
-            className="absolute inset-0 cursor-text overflow-y-auto overflow-x-hidden py-3 pr-3 font-mono text-[12px] leading-5 text-ink-900"
+            onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop; }}
+            className="absolute inset-y-0 left-0 right-[84px] cursor-text overflow-y-auto overflow-x-hidden py-3 pr-3 font-mono text-[12px] leading-5 text-ink-900"
           >
             {lines.map((line, index) => {
               const added = changeMarks?.added.includes(index) ?? false;
@@ -583,6 +966,13 @@ export function FilePane() {
             })}
           </div>
         )}
+        {isCodePath(path) ? (
+          <CodeMinimap
+            text={value}
+            getScroller={() => (editing ? editorRef.current : contentRef.current)}
+            refreshKey={`${editing ? "edit" : "read"}:${path}`}
+          />
+        ) : null}
       </div>
 
       <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-1.5 text-[11px]">
@@ -613,6 +1003,30 @@ export function FilePane() {
         ) : (
           <span className="text-muted">select text to reference it in your next message</span>
         )}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5" title="Auto-save interval. Ctrl+S saves immediately.">
+          <span className="text-muted">Auto-save</span>
+          <select
+            aria-label="Auto-save interval"
+            value={autoSaveSeconds}
+            onChange={(event) => {
+              const next = Number(event.target.value);
+              setAutoSaveSeconds(next);
+              try {
+                globalThis.localStorage?.setItem(AUTO_SAVE_KEY, String(next));
+              } catch {
+                // applies for this session
+              }
+            }}
+            className="rounded border border-border bg-surface-secondary px-1.5 py-0.5 text-[10px] text-ink-800 focus:outline-none"
+          >
+            {AUTO_SAVE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          {dirty ? <span className="text-warning">unsaved</span> : null}
+        </div>
       </div>
       </aside>
     </>

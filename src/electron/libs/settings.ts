@@ -61,6 +61,7 @@ type StoredSettings = {
   /** Reasoning level for local models; llama-server reads it as a chat
    *  template variable, so it is applied when the server starts. */
   reasoningLevel?: string;
+  apiReasoningLevel?: string;
   /** Run sessions without the agent's memory, like a plain local chat. */
   memoryDisabled?: boolean;
   /** Stop llama-server and Ollama models when the app quits. On by default:
@@ -69,6 +70,7 @@ type StoredSettings = {
   unloadOnQuit?: boolean;
   performanceMode?: PerformanceMode;
   developerMode?: boolean;
+  showCommandConsole?: boolean;
   voiceNoThink?: boolean;
   voiceRestoreLevel?: string;
   voiceWakeName?: string;
@@ -276,10 +278,12 @@ export function getSettings(): AppSettings {
     lastLlamaModel: stored.lastLlamaModel,
     plainAgentId: stored.plainAgentId,
     reasoningLevel: stored.reasoningLevel ?? "",
+    apiReasoningLevel: stored.apiReasoningLevel ?? "",
     memoryDisabled: stored.memoryDisabled ?? false,
     unloadOnQuit: stored.unloadOnQuit ?? true,
     performanceMode: stored.performanceMode === "off" || stored.performanceMode === "always" ? stored.performanceMode : "auto",
     developerMode: false,
+    showCommandConsole: Boolean(stored.showCommandConsole),
     voiceNoThink: stored.voiceNoThink ?? false,
     voiceRestoreLevel: stored.voiceRestoreLevel,
     voiceWakeName: stored.voiceWakeName ?? "",
@@ -304,6 +308,7 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
     next.permissionMode = update.permissionMode;
   }
   if (update.contextWindowLimit !== undefined) next.contextWindowLimit = update.contextWindowLimit;
+  if (update.showCommandConsole !== undefined) next.showCommandConsole = Boolean(update.showCommandConsole);
   if (update.presets !== undefined) {
     next.presets = update.presets;
     next.presetsSeeded = true;
@@ -335,6 +340,7 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
   if (update.lastLlamaModel !== undefined) next.lastLlamaModel = update.lastLlamaModel.trim();
   if (update.plainAgentId !== undefined) next.plainAgentId = update.plainAgentId.trim();
   if (update.reasoningLevel !== undefined) next.reasoningLevel = update.reasoningLevel.trim();
+  if (update.apiReasoningLevel !== undefined) next.apiReasoningLevel = update.apiReasoningLevel.trim();
   if (update.memoryDisabled !== undefined) next.memoryDisabled = update.memoryDisabled;
   if (update.performanceMode === "auto" || update.performanceMode === "off" || update.performanceMode === "always") {
     next.performanceMode = update.performanceMode;

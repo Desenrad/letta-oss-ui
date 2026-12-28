@@ -41,7 +41,7 @@ import type {
 import { startAppServer, type AppServerHandle } from "./app-server.js";
 import { serverBackend, setControlTarget } from "./control.js";
 import { getLoadedModels } from "./fit.js";
-import { connectLlamaCppProvider, listModels as listProviderModels } from "./providers.js";
+import { connectLlamaCppProvider, getApiModelLimits, listModels as listProviderModels } from "./providers.js";
 import {
   type ConnectionConfig,
   forgetConversation,
@@ -1187,6 +1187,56 @@ export async function importAgent(input: {
   return { agent, importedFiles, totalFiles: total, warnings };
 }
 
+/** Number of chat turns currently streaming in this app instance. */
+export function activeTurnCount(): number {
+  return turns.size;
+}
+
+/** Stop the active Dream reflection subagent, if one is running. Best effort:
+ *  the harness owns the reflection session, so we attach to its conversation
+ *  and send the normal abort command. */
+export async function pauseDream(agentId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const records = readLocalAgentRecords().filter(
+      (record) =>
+        record.tags.includes("role:subagent") &&
+        record.tags.includes("type:reflection") &&
+        record.tags.includes(`parent:${agentId}`),
+    );
+    if (records.length === 0) return { ok: false, error: "No Dream transcript found for this agent." };
+    const conversationsForAgent = readLocalSubagentConversations();
+    const latest = records
+      .map((record) => ({
+        record,
+        conversation: conversationsForAgent
+          .filter((conversation) => conversation.agentId === record.id)
+          .sort((a, b) => b.updatedAt - a.updatedAt)[0],
+      }))
+      .filter((item) => item.conversation)
+      .sort((a, b) => (b.conversation?.updatedAt ?? 0) - (a.conversation?.updatedAt ?? 0))[0];
+    if (!latest?.conversation) return { ok: false, error: "No Dream conversation found to pause." };
+    const rawId = latest.conversation.rawId;
+    const conversationId = rawId === "default" ? `default:${latest.record.id}` : rawId;
+    const sdk = await ensureClient();
+    const session = sdk.resumeSession(conversationId, {
+      cwd: process.cwd(),
+      permissionMode: getPermissionMode(),
+    });
+    try {
+      await session.abort();
+      return { ok: true };
+    } finally {
+      try {
+        session.close();
+      } catch {
+        // already closed
+      }
+    }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export function getDreamStatus(agentId: string, conversationId: string): DreamStatus {
   const safe = (value: string) => value.replace(/[^a-zA-Z0-9._-]/g, "_");
   const root = process.env.LETTA_TRANSCRIPT_ROOT?.trim() || join(homedir(), ".letta", "transcripts");
@@ -1531,6 +1581,7 @@ export async function forkConversation(
 export async function updateConversationContext(
   conversationId: string,
   contextWindowLimit: number,
+  maxTokens?: number,
 ): Promise<{ ok: boolean; error?: string }> {
   try {
     const sdk = await ensureClient();
@@ -1540,11 +1591,12 @@ export async function updateConversationContext(
     };
     const existing = raw.modelSettings ?? raw.model_settings ?? {};
     const limits = loadLocalConversationLimits(conversationId);
+    const reserve = maxTokens ?? limits.maxTokens;
     await sdk.conversations.update(conversationId, {
       contextWindowLimit,
       modelSettings: {
         ...existing,
-        ...(limits.maxTokens ? { max_tokens: limits.maxTokens } : {}),
+        ...(reserve ? { max_tokens: reserve } : {}),
         context_window_limit: contextWindowLimit,
       } as never,
     });
@@ -2113,6 +2165,12 @@ export async function sendMessage(
     : input.agentId;
   await ensureDefaultLettaToolset(sdk, targetAgentId);
   let conversation: ConversationSummary;
+  const requestedModel = normalizeModelHandle(
+    input.model ??
+      (input.conversationId ? conversations.get(input.conversationId)?.model : undefined) ??
+      getSettings().lastModel,
+  );
+  const apiLimits = requestedModel ? await getApiModelLimits(requestedModel).catch(() => null) : null;
   if (input.conversationId) {
     conversation =
       conversations.get(input.conversationId) ??
@@ -2126,7 +2184,7 @@ export async function sendMessage(
       );
     }
   } else {
-    const configuredWindow = getSettings().contextWindowLimit;
+    const configuredWindow = apiLimits?.contextWindowLimit ?? getSettings().contextWindowLimit;
     conversation = toConversationSummary(
       await sdk.conversations.create({
         agentId: targetAgentId,
@@ -2136,9 +2194,21 @@ export async function sendMessage(
     );
   }
 
-  const configuredWindow = getSettings().contextWindowLimit;
-  if (!input.conversationId && configuredWindow && configuredWindow > 0) {
-    await updateConversationContext(conversation.id, configuredWindow).catch(() => undefined);
+  const configuredWindow = apiLimits?.contextWindowLimit ?? getSettings().contextWindowLimit;
+  if (input.conversationId) {
+    if (apiLimits?.contextWindowLimit) {
+      const currentLimits = loadLocalConversationLimits(conversation.id);
+      if (
+        currentLimits.contextWindowLimit !== apiLimits.contextWindowLimit ||
+        (apiLimits.maxTokens && currentLimits.maxTokens !== apiLimits.maxTokens)
+      ) {
+        await updateConversationContext(conversation.id, apiLimits.contextWindowLimit, apiLimits.maxTokens).catch(
+          () => undefined,
+        );
+      }
+    }
+  } else if (configuredWindow && configuredWindow > 0) {
+    await updateConversationContext(conversation.id, configuredWindow, apiLimits?.maxTokens).catch(() => undefined);
   }
   rememberCwd(conversation.id, input.cwd);
   // Messages the runtime queued for this chat (a post-compaction memory
@@ -2208,6 +2278,9 @@ export async function sendMessage(
       cwd: input.cwd,
       permissionMode: getPermissionMode(),
       ...(effectiveModel ? { model: effectiveModel } : {}),
+      ...(apiLimits?.supportsReasoning && getSettings().apiReasoningLevel
+        ? { reasoningEffort: getSettings().apiReasoningLevel as never }
+        : {}),
       ...(memoryDisabled
         ? { skillSources: [] }
         : {
@@ -2409,5 +2482,9 @@ configureSupervisorHooks({
   continueRun: (conversationId) => {
     void runSupervisorContinuation(conversationId);
   },
-  isTurnActive: (conversationId) => turns.has(conversationId),
+  isTurnActive: (conversationId) => {
+    if (turns.has(conversationId)) return true;
+    const agentId = conversations.get(conversationId)?.agentId;
+    return Boolean(agentId && reflectionStateForAgent(agentId));
+  },
 });

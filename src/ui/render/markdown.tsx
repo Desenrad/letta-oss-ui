@@ -1,6 +1,6 @@
 /* Markdown renderer (react-markdown + remark-gfm + highlight.js) used for assistant messages, memory and notes, with safe link/asset handling. */
 import { isValidElement, memo, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import { useAppStore } from "../store";
@@ -190,6 +190,9 @@ export type MarkdownLineDiff = { added: readonly number[]; removed: readonly num
 
 type MdNode = {
   type?: string;
+  value?: string;
+  url?: string;
+  title?: string;
   position?: { start?: { line?: number }; end?: { line?: number } };
   data?: { hProperties?: Record<string, unknown> };
   children?: MdNode[];
@@ -229,11 +232,126 @@ function remarkMarkdownDiff(diff?: MarkdownLineDiff) {
   };
 }
 
+const LOCAL_PATH_RE = /("(?:[A-Za-z]:[\\/]|\\\\)[^"\n]+")|((?:[A-Za-z]:[\\/]|\\\\)[^\s<>"'`|]+)/g;
+
+function isLocalPath(value: unknown): boolean {
+  const text = String(value ?? "").trim();
+  return (
+    /^(?:file:\/\/\/?)?[A-Za-z]:[\\/]/i.test(text) ||
+    /^file:\/\//i.test(text) ||
+    /^\\\\[^\\]/.test(text)
+  );
+}
+
+function cleanLocalPath(value: unknown): string {
+  let path = String(value ?? "").trim().replace(/^["']|["']$/g, "");
+  if (/^file:\/\//i.test(path)) {
+    try {
+      path = decodeURIComponent(path.replace(/^file:\/\/\/?/i, ""));
+    } catch {
+      // keep encoded path as-is
+    }
+    if (/^\/[A-Za-z]:/.test(path)) path = path.slice(1);
+  }
+  return path.replace(/[.,;:!?)\]]+$/, "");
+}
+
+function openLocalPathInSystem(path: string): void {
+  const target = cleanLocalPath(path);
+  if (!target || !window.bridge?.openPath) return;
+  void window.bridge.openPath(target).then((result) => {
+    if (!result.ok) {
+      useAppStore
+        .getState()
+        .setNotice(`Could not open ${target}`, "error", result.error ?? "The file or folder could not be opened.");
+    }
+  });
+}
+
+function LocalPathLink({ path, label, className }: { path: string; label: string; className?: string }) {
+  return (
+    <a
+      href={path}
+      title={`Open ${path} in File Explorer`}
+      className={
+        className ??
+        "break-all text-accent underline underline-offset-2 hover:opacity-80"
+      }
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openLocalPathInSystem(path);
+      }}
+    >
+      {label}
+    </a>
+  );
+}
+
+/** Turn bare Windows/UNC file and folder paths in prose into clickable links. */
+function remarkLocalPaths() {
+  return (tree: unknown) => {
+    const visit = (node: MdNode) => {
+      if (
+        !node ||
+        !node.children ||
+        node.type === "code" ||
+        node.type === "inlineCode" ||
+        node.type === "link" ||
+        node.type === "linkReference"
+      ) {
+        return;
+      }
+      const next: MdNode[] = [];
+      for (const child of node.children) {
+        if (child.type === "text" && typeof child.value === "string") {
+          const text = child.value;
+          const regex = new RegExp(LOCAL_PATH_RE.source, "g");
+          let match: RegExpExecArray | null;
+          let last = 0;
+          let changed = false;
+          while ((match = regex.exec(text))) {
+            const quoted = Boolean(match[1]);
+            const raw = match[0];
+            const source = quoted ? match[1].slice(1, -1) : match[2];
+            const path = cleanLocalPath(source);
+            if (!path) continue;
+            changed = true;
+            const before = text.slice(last, match.index);
+            if (before) next.push({ type: "text", value: before });
+            next.push({
+              type: "link",
+              url: path,
+              title: `Open ${path} in File Explorer`,
+              children: [{ type: "text", value: path }],
+              data: { hProperties: { className: "local-path-link" } },
+            });
+            const trailing = quoted ? "" : source.slice(path.length);
+            if (trailing) next.push({ type: "text", value: trailing });
+            last = match.index + raw.length - trailing.length;
+          }
+          if (!changed) {
+            next.push(child);
+          } else if (last < text.length) {
+            next.push({ type: "text", value: text.slice(last) });
+          }
+        } else {
+          visit(child);
+          next.push(child);
+        }
+      }
+      node.children = next;
+    };
+    visit(tree as MdNode);
+  };
+}
+
 function MDContent({ text, diff }: { text: string; diff?: MarkdownLineDiff }) {
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkMarkdownDiff(diff) as never]}
+      remarkPlugins={[remarkGfm, remarkLocalPaths, remarkMarkdownDiff(diff) as never]}
       rehypePlugins={[rehypeHighlight]}
+      urlTransform={(url) => (isLocalPath(url) ? url : defaultUrlTransform(url))}
       components={{
         h1: (props) => <h1 className="mt-4 text-xl font-semibold text-ink-900" {...props} />,
         h2: (props) => <h2 className="mt-4 text-lg font-semibold text-ink-900" {...props} />,
@@ -304,6 +422,9 @@ function MDContent({ text, diff }: { text: string; diff?: MarkdownLineDiff }) {
                 ? children.join("")
                 : "";
           if (!href) return <span {...props}>{children}</span>;
+          if (isLocalPath(href)) {
+            return <LocalPathLink path={cleanLocalPath(href)} label={label || cleanLocalPath(href)} {...props} />;
+          }
           // A numbered marker or a source-style label is a citation: chip it.
           if (/^(\[\d+\]|\d+\.?)$/.test(label.trim()) || /^(source|citation|\[\d+\])/i.test(label)) {
             return <CitationChip href={href} label={label.trim()} />;
@@ -360,6 +481,16 @@ function MDContent({ text, diff }: { text: string; diff?: MarkdownLineDiff }) {
         },
         code: ({ children, className, ...rest }) => {
           const isBlock = /language-/.test(className ?? "") || String(children).includes("\n");
+          const inlineText = String(children ?? "").trim();
+          if (!isBlock && isLocalPath(inlineText)) {
+            return (
+              <LocalPathLink
+                path={cleanLocalPath(inlineText)}
+                label={inlineText}
+                className="rounded bg-surface-tertiary px-1.5 py-0.5 font-mono text-[0.9em] text-accent underline underline-offset-2 hover:opacity-80"
+              />
+            );
+          }
           return isBlock ? (
             <code className={`${className ?? ""} font-mono`} {...rest}>
               {children}

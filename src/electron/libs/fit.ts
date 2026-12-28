@@ -4,6 +4,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rea
 import { homedir, tmpdir, totalmem } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { getSettings } from "./settings.js";
+import { checkGpuLoadSafety, gameBlockingLoad } from "./performance.js";
 import type {
   BenchmarkResult,
   FitReport,
@@ -502,20 +503,44 @@ export async function getFitReport(): Promise<FitReport> {
 }
 
 /** Load a local model now, so the first message is not paying for the load. */
-export async function warmModel(handle: string): Promise<{ ok: boolean; model: string }> {
+export async function warmModel(
+  handle: string,
+): Promise<{ ok: boolean; model: string; detail?: string; cancelled?: boolean }> {
   const model = handle.replace(/^ollama\//, "");
   if (!handle.includes("ollama")) return { ok: false, model };
+  const gpuCheck = await checkGpuLoadSafety();
+  if (!gpuCheck.ok) {
+    return { ok: false, model, cancelled: true, detail: `Load paused: ${gpuCheck.reason ?? "GPU is not available"}` };
+  }
+  const controller = new AbortController();
+  let cancelledBy: string | null = null;
+  const timer = AbortSignal.timeout(180_000);
+  const onTimeout = () => controller.abort();
+  timer.addEventListener("abort", onTimeout, { once: true });
+  const watcher = setInterval(() => {
+    void gameBlockingLoad()
+      .then((reason) => {
+        if (!reason) return;
+        cancelledBy = reason;
+        controller.abort();
+      })
+      .catch(() => undefined);
+  }, 2000);
   try {
     const response = await fetch(`${OLLAMA}/api/generate`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       // An empty prompt exists only to pull the weights into memory and hold them.
       body: JSON.stringify({ model, prompt: "", stream: false, keep_alive: "20m" }),
-      signal: AbortSignal.timeout(180_000),
+      signal: controller.signal,
     });
     return { ok: response.ok, model };
   } catch {
+    if (cancelledBy) return { ok: false, model, cancelled: true, detail: `Load paused: ${cancelledBy}` };
     return { ok: false, model };
+  } finally {
+    clearInterval(watcher);
+    timer.removeEventListener("abort", onTimeout);
   }
 }
 
@@ -678,7 +703,7 @@ function llamaCacheDir(): string {
 export async function loadModel(
   handle: string,
   contextWindow: number | null = null,
-): Promise<{ ok: boolean; model: string; detail?: string }> {
+): Promise<{ ok: boolean; model: string; detail?: string; cancelled?: boolean }> {
   const model = handle.replace(/^ollama\//, "");
   const file = model.split(/[\\/]/).pop() ?? model;
   // A served model is named by its GGUF's file name, while a pick can be the
@@ -717,6 +742,15 @@ export async function loadModel(
   // case is the 150-second wait, so a server holding this file is adopted.
   const resident = await serverFor(path, port);
   if (resident) return { ok: true, model: resident, detail: `already served on ${port}` };
+  const gpuCheck = await checkGpuLoadSafety();
+  if (!gpuCheck.ok) {
+    return {
+      ok: false,
+      model,
+      cancelled: true,
+      detail: `Load paused: ${gpuCheck.reason ?? "GPU is not available for loading a model"}`,
+    };
+  }
   if (await portListening(port)) {
     // Something else owns the port; a second server on it would only fail
     // after loading the weights, so it is stopped first.
@@ -811,6 +845,20 @@ export async function loadModel(
 
   for (let i = 0; i < 1200; i++) {
     await new Promise((resolve) => setTimeout(resolve, 500));
+    // A game or Performance Mode can begin after the pre-spawn check. Catch it
+    // while weights are still loading instead of returning a process-exit error.
+    if (i % 4 === 3) {
+      const blocked = await gameBlockingLoad();
+      if (blocked) {
+        try {
+          child.kill();
+        } catch {
+          // already gone
+        }
+        clearPending();
+        return { ok: false, model, cancelled: true, detail: `Load paused: ${blocked}` };
+      }
+    }
     if (spawnState.error) {
       return { ok: false, model, detail: `could not start ${binary}: ${spawnState.error.message}` };
     }
@@ -823,6 +871,10 @@ export async function loadModel(
     }
     if (child.exitCode !== null) {
       clearPending();
+      const blocked = await gameBlockingLoad();
+      if (blocked) {
+        return { ok: false, model, cancelled: true, detail: `Load paused: ${blocked}` };
+      }
       return {
         ok: false,
         model,

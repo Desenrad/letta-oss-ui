@@ -7,12 +7,12 @@
  * Ollama, Strata), providers, voice, settings and model preloading. If you add
  * a bridge method, update types.ts, preload.cts and the test mock together.
  */
-import { BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain } from "electron";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, shell } from "electron";
+import { copyFileSync, mkdirSync, statSync } from "node:fs";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { app } from "electron";import type { AppEvent, AppRequests } from "./types.js";
+import type { AppEvent, AppRequests } from "./types.js";
 import {
   applyPermissionMode,
   archiveConversation,
@@ -33,6 +33,8 @@ import {
   getAgentToolset,
   setAgentToolset,
   getDreamStatus,
+  activeTurnCount,
+  pauseDream,
   getSupervisorState,
   stopSupervisor,
   resumeSupervisor,
@@ -57,11 +59,12 @@ import {
   readMemoryFileAt,
   writeMemoryFile,
 } from "./libs/memory.js";
-import { connectLlamaCppProvider, connectProvider, disconnectProvider, listModels, listProviders } from "./libs/providers.js";
+import { connectLlamaCppProvider, connectProvider, disconnectProvider, getApiModelCatalog, getApiModelLimits, listModels, listProviders } from "./libs/providers.js";
 import { getAppearance, setZoomFactor } from "./libs/appearance.js";
 import { detectStrataLoading, ensureStrata, isStrataStarting, probeStrataModels, stopStrata, STRATA_BASE_URL, STRATA_PORT } from "./libs/strata.js";
 import { getUsageSummary } from "./libs/usage.js";
-import { getPerformanceStatus, setPerformanceMode } from "./libs/performance.js";
+import { checkGpuLoadSafety, getPerformanceStatus, setPerformanceMode } from "./libs/performance.js";
+import { getHardwareStats } from "./libs/hardware.js";
 import {
   benchmarkModel,
   getFitReport,
@@ -161,6 +164,8 @@ const handlers: Handlers = {
   updateAgent,
   deleteAgent,
   listModels,
+  getApiModelCatalog,
+  getApiModelLimits,
   listProviders,
   connectProvider,
   disconnectProvider,
@@ -211,9 +216,44 @@ const handlers: Handlers = {
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   },
+  openPath: async (target: string) => {
+    try {
+      let value = String(target || "").trim().replace(/^["']|["']$/g, "");
+      if (/^file:\/\//i.test(value)) {
+        value = decodeURIComponent(value.replace(/^file:\/\/\/?/i, ""));
+        if (/^\/[A-Za-z]:/.test(value)) value = value.slice(1);
+      }
+      if (value === "~" || value.startsWith("~/") || value.startsWith("~\\")) {
+        value = join(homedir(), value.slice(1));
+      }
+      if (!value || !isAbsolute(value)) {
+        return { ok: false, error: "Only absolute local file or folder paths can be opened." };
+      }
+      const info = statSync(value);
+      if (info.isDirectory()) {
+        const error = await shell.openPath(value);
+        return error ? { ok: false, error } : { ok: true };
+      }
+      shell.showItemInFolder(value);
+      return { ok: true };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : "The file or folder does not exist.",
+      };
+    }
+  },
   getAppearance,
+  cleanRestart: () => {
+    setTimeout(() => {
+      app.relaunch();
+      app.exit(0);
+    }, 150);
+    return { ok: true };
+  },
   setZoomFactor,
   getFitReport,
+  getHardwareStats,
   getLoadedModels,
   getModelCapabilities,
   benchmarkModel,
@@ -262,6 +302,8 @@ const handlers: Handlers = {
     const settings = getSettings();
     const level = settings.reasoningLevel || "default";
     try {
+      const gpuCheck = await checkGpuLoadSafety();
+      if (!gpuCheck.ok) return { ok: false, error: gpuCheck.reason ?? "GPU is not available for loading a model" };
       if (settings.localEngine === "strata" || settings.lastModel?.startsWith("openai-compatible/")) {
         await stopStrata();
         const result = await ensureStrata();
@@ -295,6 +337,8 @@ const handlers: Handlers = {
     const settings = getSettings();
     const limit = settings.contextWindowLimit;
     try {
+      const gpuCheck = await checkGpuLoadSafety();
+      if (!gpuCheck.ok) return { ok: false, error: gpuCheck.reason ?? "GPU is not available for loading a model" };
       if (settings.localEngine === "strata" || settings.lastModel?.startsWith("openai-compatible/")) {
         await stopStrata();
         const result = await ensureStrata();
@@ -330,7 +374,13 @@ const handlers: Handlers = {
   },
   compactConversation: async (conversationId: string): Promise<{ ok: boolean; error?: string }> =>
     compactConversationRequest(conversationId),
-  runDream: async (agentId: string, conversationId: string, args?: string) => runDreamRequest(agentId, conversationId, args),
+  runDream: async (agentId: string, conversationId: string, args?: string) => {
+    if (activeTurnCount() > 0) {
+      return { ok: false, error: "A chat turn is still running. Dream can start after it ends." };
+    }
+    return runDreamRequest(agentId, conversationId, args);
+  },
+  pauseDream: async (agentId: string) => pauseDream(agentId),
   getSupervisorState: async (conversationId: string) => getSupervisorState(conversationId),
   stopSupervisor: async (conversationId: string) => stopSupervisor(conversationId),
   resumeSupervisor: async (conversationId: string) => resumeSupervisor(conversationId),
@@ -338,8 +388,9 @@ const handlers: Handlers = {
   updateConversationContext: async (
     conversationId: string,
     contextWindowLimit: number,
+    maxTokens?: number,
   ): Promise<{ ok: boolean; error?: string }> =>
-    updateConversationContextRequest(conversationId, contextWindowLimit),
+    updateConversationContextRequest(conversationId, contextWindowLimit, maxTokens),
   getReflectionSettings: async (agentId: string, conversationId: string) =>
     getReflectionSettingsRequest(agentId, conversationId),
   setReflectionSettings: async (
@@ -394,6 +445,33 @@ const handlers: Handlers = {
   },
   // Media is copied into the app's data directory: a file on a network share or
   // in a temp folder would leave a dead entry in the list once it moved.
+  unloadLocalModels: async (): Promise<{ ok: boolean; unloaded: string[]; strataStopped: boolean; error?: string }> => {
+    const unloaded: string[] = [];
+    let error: string | undefined;
+    try {
+      const loaded = await getLoadedModels();
+      for (const model of loaded.models) {
+        const result = await unloadModel(model.name).catch(() => ({ ok: false, model: model.name }));
+        if (result.ok) unloaded.push(model.name);
+      }
+      await stopAllLlamaServers();
+      let strataStopped = false;
+      try {
+        const serving = await probeStrataModels();
+        if (serving.length > 0) strataStopped = Boolean(await stopStrata());
+      } catch {
+        // Strata not running
+      }
+      return { ok: !error, unloaded, strataStopped, ...(error ? { error } : {}) };
+    } catch (cause) {
+      return {
+        ok: false,
+        unloaded,
+        strataStopped: false,
+        error: cause instanceof Error ? cause.message : String(cause),
+      };
+    }
+  },
   unloadStrata: async (): Promise<{ ok: boolean; error?: string }> => {
     try {
       const stopped = await stopStrata();
@@ -439,6 +517,8 @@ const handlers: Handlers = {
     const engine = input?.engine === "strata" ? "strata" : "llama";
     const settings = getSettings();
     try {
+      const gpuCheck = await checkGpuLoadSafety();
+      if (!gpuCheck.ok) return { ok: false, engine, error: gpuCheck.reason ?? "GPU is not available for loading a model" };
       if (engine === "strata") {
         await stopAllLlamaServers();
         const result = await ensureStrata();

@@ -10,6 +10,7 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getSettings } from "./settings.js";
+import { checkGpuLoadSafety, gameBlockingLoad } from "./performance.js";
 import type { AppEvent } from "../types.js";
 
 /** The port Strata serves its OpenAI-compatible API on. */
@@ -248,7 +249,7 @@ function checkStrataPresetFiles(): { ok: true } | { ok: false; error: string } {
 export async function ensureStrata(
   pollMs = 2000,
   maxPolls = 90,
-): Promise<{ ok: boolean; model?: string; error?: string }> {
+): Promise<{ ok: boolean; model?: string; error?: string; cancelled?: boolean }> {
   let models = await probeStrataModels();
   if (models.length > 0) strataStarting = false;
   if (models.length === 0) {
@@ -262,6 +263,14 @@ export async function ensureStrata(
     }
     const preflight = checkStrataPresetFiles();
     if (!preflight.ok) return { ok: false, error: preflight.error };
+    const gpuCheck = await checkGpuLoadSafety();
+    if (!gpuCheck.ok) {
+      return {
+        ok: false,
+        cancelled: true,
+        error: `Strata load paused: ${gpuCheck.reason ?? "GPU is not available for Strata"}`,
+      };
+    }
     if (await detectStrataLoading()) {
       strataStarting = true;
     } else if (!launchStrataPreset()) {
@@ -269,6 +278,12 @@ export async function ensureStrata(
     }
     for (let i = 0; i < maxPolls; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, pollMs));
+      const blocked = await gameBlockingLoad();
+      if (blocked) {
+        await stopStrata();
+        strataStarting = false;
+        return { ok: false, cancelled: true, error: `Strata load paused: ${blocked}` };
+      }
       models = await probeStrataModels();
       if (models.length > 0) break;
     }

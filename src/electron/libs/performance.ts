@@ -149,6 +149,61 @@ export function findRunningGame(processNames: string[]): { exe: string; name: st
   return null;
 }
 
+/**
+ * Pre-load safety check: refuse local model/Strata loads while a game or other
+ * heavy GPU workload is active, or when there is no usable NVIDIA GPU / free
+ * VRAM. The caller returns this reason as a warning to the user.
+ */
+export async function checkGpuLoadSafety(): Promise<{ ok: boolean; reason?: string }> {
+  const [processes, gpu] = await Promise.all([listProcessNames(), sampleGpu()]);
+  const runningGame = findRunningGame(processes);
+  if (runningGame) {
+    return {
+      ok: false,
+      reason: `${runningGame.name} is using the GPU. Loading a model now will starve the entire system for VRAM and cause severe lag. Turn off the game first, then try loading the model again.`,
+    };
+  }
+  const status = getPerformanceStatus();
+  if (mode !== "off" && active) {
+    return {
+      ok: false,
+      reason: `Performance Mode is active (${status.reason}). Loading a model now would compete with the active GPU workload and starve the entire system for VRAM. Close games or wait for the GPU to be free, then try again.`,
+    };
+  }
+  if (gpu.totalMb === null || gpu.usedMb === null) {
+    return {
+      ok: false,
+      reason:
+        "No NVIDIA GPU was detected by nvidia-smi. Make sure the GPU and driver are available before loading a local model; loading without one can fail or fall back to CPU.",
+    };
+  }
+  const freeMb = gpu.totalMb - gpu.usedMb;
+  if (gpu.totalMb > 0 && freeMb < 1024) {
+    return {
+      ok: false,
+      reason: `Only ${Math.round(freeMb)} MiB of GPU VRAM is free. Loading a model now will starve the entire system for VRAM and cause severe lag. Close games or other GPU apps first, then try again.`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Lightweight mid-load guard: true when a game starts while a model is already
+ * loading, or Performance Mode becomes active. Used by the load polling loops
+ * so a late game launch cancels cleanly instead of surfacing a process crash.
+ */
+export async function gameBlockingLoad(): Promise<string | null> {
+  const runningGame = findRunningGame(await listProcessNames());
+  if (runningGame) {
+    return `${runningGame.name} started using the GPU. The load was paused so the game is not starved for VRAM. Close the game, then load the model again.`;
+  }
+  const status = getPerformanceStatus();
+  if (mode !== "off" && active) {
+    return `Performance Mode became active (${status.reason}). The load was paused so it does not compete for GPU memory.`;
+  }
+  return null;
+}
+
 /** Our own local engines must not look like foreign GPU contention. */
 export function hasOwnEngineProcess(processNames: string[]): boolean {
   return processNames.some((name) =>
@@ -304,7 +359,9 @@ async function sampleTick(): Promise<void> {
     if (active) {
       const gpuQuiet =
         gpu.utilPct === null || gpu.utilPct <= CONFIG.exitGpuPercent;
-      const quiet = gpuQuiet && !ownEngine;
+      // An idle Ollama app process stays resident; only actual GPU utilisation
+      // decides when performance mode may clear, or it would never release.
+      const quiet = gpuQuiet;
       quietStreak = quiet ? quietStreak + 1 : 0;
       if (quietStreak >= CONFIG.exitSamples) {
         quietStreak = 0;

@@ -3,6 +3,31 @@
 All notable changes to the OSS-UI fork are recorded here. Newest first.
 Every change commit updates this file (date, what changed, why, how verified).
 
+## 2026-12-27
+
+### API model support, provider usage, context limits, and API-first boot
+- Added OpenRouter/API model browser in ModelPicker: Local/API toggle, provider filter, search, capability filters (Tools, Vision, Thinking, Open weights), enriched OpenRouter metadata (`getApiModelCatalog`), detail pane with description/context/max-output/pricing/capabilities/modalities/cache/knowledge cutoff/HF id/moderation/created, and compact two-line API rows with readable color-coded cost (In/Out per million + Free/Low cost/Moderate/High/Very high) and a Context pill underneath. Hidden local context/download UI in API mode; hide the local load-into-memory check on the model chip for API selections.
+- API model reasoning: propagated OpenRouter reasoning metadata through `getApiModelLimits`; added API Thinking dropdown with provider defaults/efforts and `apiReasoningLevel` setting passed as `reasoningEffort` to API sessions.
+- API selection unloads local Ollama/llama/Strata through new `unloadLocalModels` IPC; startup `apiModelReady()` detects selected API model + connected provider key and skips/stops all local engines. Verified preview boot with OpenRouter selected started no `strata.exe` or `llama-server.exe`.
+- API context ring/limits: `getApiModelLimits` maps provider context length and caps output reserve at 32k, runtime syncs conversation window/max_tokens, store syncs history context and Composer shows provider-managed API ring without local GPU slider. Verified `local-conv-9`: 1,048,576 context, 32,768 output reserve, 74.7k/1.0M ring.
+- API Usage tab (moved directly after Providers): scans local conversation transcript assistant `usage` metadata for accurate API token counts/costs, merges legacy usage ledger without double counting, shows monthly/all-time spend, token breakdown, cost by model, recent responses, and live OpenRouter account/key billing from `/api/v1/credits` and `/api/v1/key` (numbers only; key never returned/logged). Added usage unload test coverage.
+- Settings: stray `?` glyphs fixed in usage/API labels; Developer mode adds bottom-left Clean restart button via `cleanRestart` IPC (`app.relaunch`).
+
+### Dream gating and live transcript
+- Reflection (Dream) status now authoritative and surfaced live: ChatView treats running reflection as active, hides completed checkmark, shows live activity status, polls subagent/history faster while active.
+- Dream only after turns: manual Run Dream/`/dream` queues behind active turns and auto-starts after last turn finishes; backend blocks `runDream` during active turns; supervisor auto-continuation waits while reflection is running.
+- Hardware notice + send gate: Dream pill says using model/GPU (~1 min), View Dream/Pause buttons, toast; sending during Dream opens modal with Let Dream finish (draft kept) or Pause Dream & send now (pauseDream abort IPC + pause until turn end). Paused state clears on next turn finish.
+
+### Hardware monitor, performance, and desktop fixes
+- HardwarePanel rebuilt live: 1s polling, 72px graphs, adaptive multi-GPU layout, Strata/loaded model display, removed model-fit tab. Hardware probes cached (one nvidia-smi metrics call/sec; GPU apps/tasklist/runtime probes cached 5s).
+- Game-aware Performance Mode (auto/off/always): game process detection, startup hold, unload/resume local engines, GPU hysteresis, banner/settings. Fixed cancellation while model loading.
+- FilePane: path-safe autosave, Ctrl+S, 1-minute periodic autosave dropdown, silent autosaves, path header/copy full path, scroll preservation, highlighted editing/minimap, persistent color pickers; fixed cross-file autosave corruption. NotesPane/FilePane glow and diff markers simplified.
+- Theme/icon fixes: per-theme `--icon-recolor` hue-rotate filters, restored spline `<img>` alignment, neutralized text tints in terminal/amber/cyberpunk, robot icon `tool-icons/agent.png` sized 24px; agent message ring restored.
+- Notices: dedupe main-process notices by sourceId and replace progress toasts in place; Dev diagnostics notice button.
+- Tool call +/- change counts restored for all file writes/edits (not just code extensions); setNotes remains plain.
+- Local backend: preview hooks copied/seeded; vendor `letta.js` patched for local subagent auto-fast alias inheritance; conversation context sync improvements.
+- Verification: typecheck clean; UI/electron targeted suites 143 tests passed (live Ollama unload-on-quit test still depends on local qwen3:8b availability).
+
 ## 2026-12-24
 
 ### Quick-fix batch from Dec 24 findings

@@ -14,6 +14,7 @@ const NOTICE_TIMEOUT_MS: Record<AppNotice["kind"], number> = {
   info: 4_000,
   progress: 0,
   done: 6_000,
+  warning: 10_000,
   error: 10_000,
 };
 
@@ -25,6 +26,7 @@ const NOTICE_TONE: Record<AppNotice["kind"], string> = {
   info: "border-border",
   progress: "border-accent/50",
   done: "border-success/50",
+  warning: "border-warning/60",
   error: "border-error/60",
 };
 
@@ -33,6 +35,7 @@ const NOTICE_LABEL: Record<AppNotice["kind"], string> = {
   info: "",
   progress: "",
   done: "Done",
+  warning: "Warning",
   error: "Error",
 };
 

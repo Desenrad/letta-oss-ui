@@ -172,12 +172,19 @@ function ThinkingMenu({
   value,
   models,
   onChange,
+  apiReasoning,
 }: {
   value: string | null;
   models: ModelOption[];
   onChange: (handle: string) => void;
+  apiReasoning?: {
+    supportsReasoning: boolean;
+    efforts: string[];
+    defaultEffort?: string | null;
+  } | null;
 }) {
   const savedLevel = useAppStore((state) => state.settings?.reasoningLevel ?? "");
+  const savedApiLevel = useAppStore((state) => state.settings?.apiReasoningLevel ?? "");
   const saveSettings = useAppStore((state) => state.saveSettings);
   const setNotice = useAppStore((state) => state.setNotice);
   const [applying, setApplying] = useState<string | null>(null);
@@ -189,10 +196,31 @@ function ThinkingMenu({
   const localHandle = /^(ollama|llama[.-]?cpp|openai-compatible|lmstudio)\//i;
   const isLocal = localHandle.test(base) || localHandle.test(value);
   const variants = models.filter((model) => baseHandle(model.handle) === base);
+  const apiEfforts = apiReasoning?.supportsReasoning
+    ? apiReasoning.efforts.length
+      ? apiReasoning.efforts
+      : ["none", "low", "medium", "high"]
+    : [];
+  const apiMenu = !isLocal && variants.length < 2 && apiEfforts.length > 0;
   // Local models ship no per-level variants; they take a reasoning effort instead.
-  // llama.cpp, Ollama and Strata (openai-compatible/) all use the local level menu.
-  if (!isLocal && variants.length < 2) return null;
+  // API models take reasoningEffort from the provider's catalog tiers.
+  if (!isLocal && variants.length < 2 && !apiMenu) return null;
   const localLevels = ["none", "minimal", "low", "medium", "high"];
+  const applyApiLevel = async (level: string) => {
+    setApplying(level);
+    try {
+      await saveSettings({ apiReasoningLevel: level === "default" ? "" : level });
+      setNotice(
+        `Thinking level set: ${level}`,
+        "info",
+        "API reasoning effort applies to messages from your next send.",
+      );
+    } catch (failure) {
+      setNotice("Could not save thinking level", "error", failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setApplying(null);
+    }
+  };
   const applyLevel = async (level: string) => {
     setApplying(level);
     // Tell the user immediately via a notification; the selector itself keeps
@@ -217,7 +245,12 @@ function ThinkingMenu({
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="chip" title="Reasoning effort. For local llama.cpp/Strata models this saves the level and reloads the model to apply it">
         <span className="truncate">
-          Thinking: {isLocal ? (applying ?? localLevel ?? "default") : effortLabel(value)}
+          Thinking:{" "}
+          {isLocal
+            ? (applying ?? localLevel ?? "default")
+            : apiMenu
+              ? (applying ?? (savedApiLevel || "default"))
+              : effortLabel(value)}
         </span>
         <ChevronDownIcon className="h-3 w-3 shrink-0" />
       </DropdownMenu.Trigger>
@@ -227,7 +260,32 @@ function ThinkingMenu({
             <div className="border-b border-border px-3 py-2 text-[10px] leading-snug text-muted">
               Changing the thinking level reloads the local LLM to apply it.
             </div>
+          ) : apiMenu ? (
+            <div className="border-b border-border px-3 py-2 text-[10px] leading-snug text-muted">
+              API reasoning effort is sent to the provider on your next message.
+            </div>
           ) : null}
+          {apiMenu
+            ? ["default", ...apiEfforts].map((level) => (
+                <DropdownMenu.Item
+                  key={level}
+                  className={menuItem}
+                  onSelect={() => void applyApiLevel(level)}
+                >
+                  <span className="w-4 shrink-0">
+                    {(level === "default" ? savedApiLevel === "" : savedApiLevel === level) ? (
+                      <CheckIcon className="h-4 w-4 text-accent" />
+                    ) : null}
+                  </span>
+                  <span className="block">
+                    {level}
+                    {level === "default" && apiReasoning?.defaultEffort
+                      ? ` (provider default: ${apiReasoning.defaultEffort})`
+                      : ""}
+                  </span>
+                </DropdownMenu.Item>
+              ))
+            : null}
           {isLocal
             ? localLevels.map((level) => (
                 <DropdownMenu.Item
@@ -242,23 +300,25 @@ function ThinkingMenu({
                 </DropdownMenu.Item>
               ))
             : null}
-          {variants.map((variant) => (
-            <DropdownMenu.Item
-              key={variant.handle}
-              className={menuItem}
-              onSelect={() => onChange(variant.handle)}
-            >
-              <span className="w-4 shrink-0">
-                {variant.handle === value ? <CheckIcon className="h-4 w-4 text-accent" /> : null}
-              </span>
-              <span className="min-w-0">
-                <span className="block">{effortLabel(variant.handle)}</span>
-                <span className="block truncate font-mono text-[11px] text-muted">
-                  {variant.handle}
-                </span>
-              </span>
-            </DropdownMenu.Item>
-          ))}
+          {!apiMenu
+            ? variants.map((variant) => (
+                <DropdownMenu.Item
+                  key={variant.handle}
+                  className={menuItem}
+                  onSelect={() => onChange(variant.handle)}
+                >
+                  <span className="w-4 shrink-0">
+                    {variant.handle === value ? <CheckIcon className="h-4 w-4 text-accent" /> : null}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block">{effortLabel(variant.handle)}</span>
+                    <span className="block truncate font-mono text-[11px] text-muted">
+                      {variant.handle}
+                    </span>
+                  </span>
+                </DropdownMenu.Item>
+              ))
+            : null}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -395,6 +455,7 @@ function ContextRing({
   modelMax,
   onCompact,
   compacting = false,
+  apiContext = false,
 }: {
   used: number;
   window: number;
@@ -403,6 +464,8 @@ function ContextRing({
   modelMax?: number | null;
   /** The largest context that makes sense here: what the GPU can serve. */
   ceiling: number;
+  /** API model: provider manages the window; no local load slider. */
+  apiContext?: boolean;
   /** What the automatic fit would serve, shown when nothing is pinned. */
   autoWindow: number | null;
   onSetWindow: (next: number | null) => void;
@@ -458,7 +521,9 @@ function ContextRing({
         title={
           compacting
             ? `Compacting context - summarizing earlier messages (${percent}% used). Click for status.`
-            : `~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Auto-compacts at 85%; watchdog at 90%+. Click to change the context window.`
+            : apiContext
+              ? `~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Auto-compacts at 85%; watchdog at 90%+. Click for provider context details.`
+              : `~${formatTokens(used)} of ${formatTokens(windowSize)} tokens used (${percent}%), estimated at ~4 characters per token since the last compaction. Auto-compacts at 85%; watchdog at 90%+. Click to change the context window.`
         }
       >
         {compacting ? (
@@ -497,52 +562,67 @@ function ContextRing({
               Compacting context - summarizing earlier messages...
             </p>
           ) : null}
-          {reserve && fullWindow ? (
-            <p className="mt-1 text-[10px] text-muted-light">
-              Prompt budget {formatTokens(windowSize)} = {formatTokens(fullWindow)} context ? {formatTokens(reserve)} reserved for output.
-            </p>
-          ) : null}
-          {modelMax ? (
-            <p className={`mt-1 text-[10px] ${fullWindow && fullWindow > modelMax ? "text-warning" : "text-muted-light"}`}>
-              {fullWindow && fullWindow > modelMax
-                ? `Above this model's native max (${formatTokens(modelMax)}): experimental scaling, answers may be less reliable.`
-                : fullWindow && fullWindow < modelMax
-                  ? `This model supports up to ${formatTokens(modelMax)}; raise the context in Cookbook to use more.`
-                  : `Using the model's native context limit (${formatTokens(modelMax)}).`}
-            </p>
-          ) : null}
-          <input
-            type="range"
-            min={min}
-            max={max}
-            step={step}
-            value={value}
-            onChange={(event) => setDraft(Number.parseInt(event.target.value, 10))}
-            onPointerUp={commit}
-            onKeyUp={commit}
-            onBlur={commit}
-            className="mt-2 w-full accent-[var(--color-accent)]"
-            aria-label="Context window size"
-          />
-          <div className="flex justify-between text-[10px] text-muted-light">
-            <span>{formatTokens(min)}</span>
-            <span title="The most this GPU can serve">{formatTokens(max)} (GPU max)</span>
-          </div>
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="text-[10px] text-muted">
-              {autoWindow
-                ? `Auto fit: ${formatTokens(autoWindow)}`
-                : "Auto fit: from the model and GPU"}
-            </span>
-            <button
-              type="button"
-              onClick={() => onSetWindow(null)}
-              className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted hover:bg-surface-tertiary hover:text-ink-800"
-              title="Forget the pinned value and use the automatic fit"
-            >
-              Auto
-            </button>
-          </div>
+          {apiContext ? (
+            <>
+              <p className="mt-1 text-[10px] text-muted-light">
+                Provider-managed context: {formatTokens(fullWindow ?? modelMax ?? windowSize)} tokens
+                {reserve ? ` (${formatTokens(reserve)} reserved for output)` : ""}.
+              </p>
+              <p className="mt-1 text-[10px] text-muted-light">
+                Prompt budget {formatTokens(windowSize)}. The API provider sets the context window and output limit;
+                the local GPU/llama.cpp slider does not apply.
+              </p>
+            </>
+          ) : (
+            <>
+              {reserve && fullWindow ? (
+                <p className="mt-1 text-[10px] text-muted-light">
+                  Prompt budget {formatTokens(windowSize)} = {formatTokens(fullWindow)} context - {formatTokens(reserve)} reserved for output.
+                </p>
+              ) : null}
+              {modelMax ? (
+                <p className={`mt-1 text-[10px] ${fullWindow && fullWindow > modelMax ? "text-warning" : "text-muted-light"}`}>
+                  {fullWindow && fullWindow > modelMax
+                    ? `Above this model's native max (${formatTokens(modelMax)}): experimental scaling, answers may be less reliable.`
+                    : fullWindow && fullWindow < modelMax
+                      ? `This model supports up to ${formatTokens(modelMax)}; raise the context in Cookbook to use more.`
+                      : `Using the model's native context limit (${formatTokens(modelMax)}).`}
+                </p>
+              ) : null}
+              <input
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={value}
+                onChange={(event) => setDraft(Number.parseInt(event.target.value, 10))}
+                onPointerUp={commit}
+                onKeyUp={commit}
+                onBlur={commit}
+                className="mt-2 w-full accent-[var(--color-accent)]"
+                aria-label="Context window size"
+              />
+              <div className="flex justify-between text-[10px] text-muted-light">
+                <span>{formatTokens(min)}</span>
+                <span title="The most this GPU can serve">{formatTokens(max)} (GPU max)</span>
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-[10px] text-muted">
+                  {autoWindow
+                    ? `Auto fit: ${formatTokens(autoWindow)}`
+                    : "Auto fit: from the model and GPU"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onSetWindow(null)}
+                  className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted hover:bg-surface-tertiary hover:text-ink-800"
+                  title="Forget the pinned value and use the automatic fit"
+                >
+                  Auto
+                </button>
+              </div>
+            </>
+          )}
           <div className="mt-2 flex items-center justify-between gap-2 border-t border-border pt-2">
             <span className="text-[10px] leading-snug text-muted">
               Compact summarizes earlier messages to free context.
@@ -558,8 +638,9 @@ function ContextRing({
             </button>
           </div>
           <p className="mt-2 text-[10px] leading-snug text-muted-light">
-            Applies the next time the model is loaded. The ring and the agent's
-            context are capped by what llama-server is actually serving.
+            {apiContext
+              ? "The API provider manages the context window. Compaction still summarizes earlier messages to free prompt budget."
+              : "Applies the next time the model is loaded. The ring and the agent's context are capped by what llama-server is actually serving."}
           </p>
         </div>
       ) : null}
@@ -807,6 +888,13 @@ export function Composer({
   };
   const model = useAppStore((state) => selectModel(state, key));
   const models = useAppStore((state) => state.models);
+  const apiModel = Boolean(
+    model &&
+      model.includes("/") &&
+      !["llama.cpp", "llama-cpp", "ollama", "lmstudio", "openai-compatible"].includes(
+        model.slice(0, model.indexOf("/")),
+      ),
+  );
   const settings = useAppStore((state) => state.settings);
   const saveSettings = useAppStore((state) => state.saveSettings);
   const presets = useMemo(() => settings?.presets ?? [], [settings?.presets]);
@@ -853,8 +941,41 @@ export function Composer({
   // What the automatic fit would serve, shown beside the slider as the value
   // the Auto button returns to.
   const [autoWindow, setAutoWindow] = useState<number | null>(null);
+  const [apiReasoning, setApiReasoning] = useState<{
+    supportsReasoning: boolean;
+    efforts: string[];
+    defaultEffort?: string | null;
+  } | null>(null);
   useEffect(() => {
     let live = true;
+    if (apiModel) {
+      void window.bridge
+        .getApiModelLimits(model!)
+        .then((limits) => {
+          if (!live) return;
+          setModelWindow(limits?.contextWindowLimit ?? null);
+          setWindowCeiling(limits?.contextWindowLimit ?? null);
+          setAutoWindow(null);
+          setApiReasoning(
+            limits?.supportsReasoning
+              ? {
+                  supportsReasoning: true,
+                  efforts: limits.reasoningEfforts ?? [],
+                  defaultEffort: limits.reasoningDefaultEffort ?? null,
+                }
+              : null,
+          );
+        })
+        .catch(() => {
+          if (live) {
+            setModelWindow(null);
+            setWindowCeiling(null);
+          }
+        });
+      return () => {
+        live = false;
+      };
+    }
     void window.bridge
       .getModelCapabilities()
       .then((caps) => {
@@ -862,6 +983,7 @@ export function Composer({
         const info = model ? caps[model.replace(/^[^/]+\//, "")] : undefined;
         setModelWindow(info?.window ?? info?.nativeWindow ?? null);
         setWindowCeiling(info?.nativeWindow ?? info?.window ?? null);
+        setApiReasoning(null);
       })
       .catch(() => {
         if (live) {
@@ -875,9 +997,9 @@ export function Composer({
     // models is a dependency on purpose: capabilities can be empty while a
     // model is still loading, and a refresh after it is served brings the
     // window back (the ring used to stay hidden until the app restarted).
-  }, [model, models]);
+  }, [model, models, apiModel]);
   useEffect(() => {
-    if (!model || model.startsWith("ollama/")) return;
+    if (!model || model.startsWith("ollama/") || apiModel) return;
     let live = true;
     window.bridge
       .plannedContextWindow(model)
@@ -891,7 +1013,7 @@ export function Composer({
   }, [model]);
   // An Ollama model has no GGUF fit to plan, so the stale value is dropped at
   // render time rather than from inside an effect.
-  const shownAutoWindow = model && !model.startsWith("ollama/") ? autoWindow : null;
+  const shownAutoWindow = model && !model.startsWith("ollama/") && !apiModel ? autoWindow : null;
 
   /**
    * Save the pinned window and say so. The value only takes effect when the
@@ -1004,13 +1126,8 @@ export function Composer({
       const reflectArgs = rest && !rest.startsWith("-") ? `-- ${rest}` : rest;
       setDraft("");
       setAttached([]);
-      const result = await window.bridge.runDream(agentId, activeId, reflectArgs);
-      if (result.ok) {
-        useAppStore
-          .getState()
-          .setNotice("Dream started", "info", result.output ?? "Reflection is running in the background. Open gear > Dreaming to watch status.");
-        void useAppStore.getState().refreshSubagents(agentId);
-      } else {
+      const result = await useAppStore.getState().requestDream(agentId, activeId, reflectArgs);
+      if (!result.ok) {
         useAppStore.getState().setNotice("Could not start Dream", "error", result.error);
       }
       return;
@@ -1082,9 +1199,9 @@ export function Composer({
       : raw;
     const paths = attached.map((item) => item.path);
     await send(raw, composed, paths);
-    setAttached([]);
+    if (!useAppStore.getState().dreamPrompt) setAttached([]);
   };
-  const windowLimit = settings?.contextWindowLimit ?? modelWindow ?? null;
+  const windowLimit = apiModel ? modelWindow : (settings?.contextWindowLimit ?? modelWindow ?? null);
   const activeChatLimits = useAppStore((state) => (state.activeId ? state.chats[state.activeId] : undefined));
   const backendWindow = activeChatLimits?.contextWindowLimit ?? null;
   const backendOutputReserve = activeChatLimits?.maxTokens ?? 0;
@@ -1278,7 +1395,7 @@ export function Composer({
                 });
               }}
             />
-            <ThinkingMenu value={model} models={models} onChange={setModel} />
+            <ThinkingMenu value={model} models={models} onChange={setModel} apiReasoning={apiReasoning} />
             <PermissionMenu />
             <PresetPicker
               presets={presets}
@@ -1340,6 +1457,7 @@ export function Composer({
               onSetWindow={setContextWindow}
               onCompact={activeId && !running ? () => void runCompact() : undefined}
               compacting={compacting}
+              apiContext={apiModel}
             />
           ) : null}
           <ChatSettingsMenu />

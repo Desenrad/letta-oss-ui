@@ -38,9 +38,11 @@ const settings: AppSettings = {
   monthlyBudgetUsd: 100,
   localEngine: "llama",
   reasoningLevel: "",
+  apiReasoningLevel: "",
   unloadOnQuit: false,
   performanceMode: "auto",
   developerMode: false,
+  showCommandConsole: false,
   voiceNoThink: false,
   voiceWakeName: "",
 };
@@ -82,6 +84,8 @@ function createBridge() {
     setAgentToolset: vi.fn(async () => ({ preference: "auto", current: null, available: [] })),
     getDreamStatus: vi.fn(async () => ({ exists: false, totalCompletedSteps: 0, reflectedCompletedSteps: 0, stepsSinceLastReflection: 0, lastReflectionStartedAt: null, lastReflectionSucceededAt: null, running: false })),
     runDream: vi.fn(async () => ({ ok: true, output: "Started a reflection pass." })),
+    pauseDream: vi.fn(async () => ({ ok: true })),
+    cleanRestart: vi.fn(async () => ({ ok: true })),
     getSupervisorState: vi.fn(async () => null),
     stopSupervisor: vi.fn(async () => undefined),
     resumeSupervisor: vi.fn(async () => null),
@@ -150,8 +154,32 @@ function createBridge() {
     stopTurn: vi.fn(),
     respondApproval: vi.fn(),
     selectDirectory: vi.fn(),
+    openPath: vi.fn(async () => ({ ok: true })),
     getAppearance: vi.fn(async () => ({ zoomFactor: 1 })),
     setZoomFactor: vi.fn(async () => ({ zoomFactor: 1 })),
+    getApiModelCatalog: vi.fn(async () => []),
+    getApiModelLimits: vi.fn(async () => null),
+    getHardwareStats: vi.fn(async () => ({
+      timestamp: Date.now(),
+      hostname: "test",
+      platform: "test",
+      uptimeSec: 0,
+      cpu: { model: "test", cores: 4, usagePct: 0, loadAvg: [0, 0, 0] },
+      memory: { totalMb: 16384, usedMb: 8192, freeMb: 8192, usagePct: 50 },
+      gpus: [],
+      engines: {
+        performanceMode: { mode: "auto", active: false, reason: "", game: null, startupHold: false, heldSince: null, gpuUtilPct: null, vramUsedMb: null, vramTotalMb: null, updatedAt: 0 },
+        localEngine: "llama",
+        activeModel: "",
+        loadedModels: [],
+        ollamaRunning: false,
+        llamaPorts: [],
+        strataRunning: false,
+        strataModels: [],
+        appRssMb: 128,
+      },
+      processes: [],
+    })),
     getFitReport: vi.fn(async () => ({
       gpuName: null,
       vramGb: 0,
@@ -188,6 +216,7 @@ function createBridge() {
     applyContextWindow: vi.fn(async () => ({ ok: true })),
     saveMapSettings: vi.fn(async () => true),
     unloadStrata: vi.fn(async () => ({ ok: true })),
+    unloadLocalModels: vi.fn(async () => ({ ok: true, unloaded: [] as string[], strataStopped: false })),
     compactConversation: vi.fn(async () => ({ ok: true })),
     updateConversationContext: vi.fn(async () => ({ ok: true })),
     getReflectionSettings: vi.fn(async () => null),
@@ -464,6 +493,26 @@ describe("models", () => {
     await state().send("hi");
 
     expect(bridge.sendMessage.mock.lastCall?.[0]).toMatchObject({ model: "llama.cpp/Qwen4-35B-A3B-IQ2_XXS" });
+  });
+
+  it("unloads local models when switching to an API model", async () => {
+    bridge.unloadLocalModels.mockResolvedValue({
+      ok: true,
+      unloaded: ["qwen4-q4"],
+      strataStopped: true,
+    });
+    useAppStore.setState({
+      activeId: "conv-1",
+      agentId: "agent-2",
+      conversations: [conversation("conv-1")],
+      models: [{ id: "openrouter/moonshotai/kimi-k2.6", handle: "openrouter/moonshotai/kimi-k2.6", label: "Kimi" }],
+      chats: {},
+    });
+
+    state().setModel("openrouter/moonshotai/kimi-k2.6");
+    await vi.waitFor(() => expect(bridge.unloadLocalModels).toHaveBeenCalled());
+    expect(state().modelOverrides["conv-1"]).toBe("openrouter/moonshotai/kimi-k2.6");
+    expect(state().notices.some((notice) => notice.message === "Local model unloaded")).toBe(true);
   });
 
   it("passes the force flag through to the backend", async () => {

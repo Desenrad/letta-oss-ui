@@ -126,7 +126,7 @@ const AssistantMessage = ({ row, agentName = "Dev" }: { row: ChatTextRow; agentN
   const stamp = formatStamp(row.at);
   return (
     <div className="spline-row spline-row--say relative w-full max-w-[74%]">
-      <img className="spline-agent-icon" src={agentIcon?.src ?? "/agent-icon.png"} alt="" aria-hidden="true" />
+      <img className="spline-agent-icon" src={agentIcon?.src ?? "/tool-icons/agent.png"} alt="" aria-hidden="true" />
       <div className="min-w-0 break-words rounded-2xl border border-border bg-surface-secondary px-4 py-2.5">
         <div className="mb-1 flex items-baseline gap-2">
           <span className="say-agent-name" title={agentName}>{agentName}</span>
@@ -411,8 +411,8 @@ function ToolCall({ row, running }: { row: ChatToolRow; running: boolean }) {
         alt=""
         aria-hidden="true"
         data-tool-icon={toolIconCategory(row.toolName)}
-        className={`absolute -left-[13px] top-0 h-[24px] w-[24px] rounded-md object-contain drop-shadow ${
-          failed ? "opacity-60 grayscale" : running ? "opacity-100" : "opacity-90"
+        className={`spline-tool-icon absolute -left-[13px] top-0 h-[24px] w-[24px] rounded-md object-contain drop-shadow ${
+          failed ? "is-failed opacity-60" : running ? "is-running opacity-100" : "is-idle opacity-90"
         }`}
       />
       <button

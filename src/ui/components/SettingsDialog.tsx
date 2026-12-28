@@ -21,15 +21,16 @@ import { copyText } from "../lib/clipboard";
 const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "connection", label: "Connection" },
   { id: "providers", label: "Providers" },
+  { id: "usage", label: "API Usage" },
   { id: "presets", label: "Presets" },
   { id: "permissions", label: "Permissions" },
   { id: "toolset", label: "Toolset" },
   { id: "voice", label: "Voice" },
   { id: "wire", label: "Wire" },
   { id: "remote", label: "Remote" },
-  { id: "usage", label: "Usage" },
   { id: "dream", label: "Dream" },
   { id: "features", label: "Features" },
+  { id: "developer", label: "Developer" },
 ];
 
 /** Tools worth a saved answer. Anything else still asks. */
@@ -52,11 +53,6 @@ const BACKENDS: Array<{ kind: BackendKind; label: string; detail: string }> = [
     kind: "local",
     label: "This computer",
     detail: "Agents and their memory are stored on this machine. No account needed.",
-  },
-  {
-    kind: "remote",
-    label: "Self-hosted server",
-    detail: "Connect to a Letta app server you run yourself.",
   },
 ];
 
@@ -821,21 +817,14 @@ const POLICY_OPTIONS: Array<{ value: ToolPolicy; label: string }> = [
   { value: "deny", label: "Block" },
 ];
 
-function PermissionsPanel({ policies }: { policies: Record<string, ToolPolicy> }) {
-  const saveSettings = useAppStore((state) => state.saveSettings);
+function DeveloperPanel() {
   const developerMode = useAppStore((state) => state.developerMode);
-  const tools = [...new Set([...KNOWN_TOOLS, ...Object.keys(policies)])].sort();
-
-  const setPolicy = (tool: string, value: ToolPolicy) => {
-    const next = { ...policies };
-    if (value === "ask") delete next[tool];
-    else next[tool] = value;
-    void saveSettings({ toolPolicies: next });
-  };
-
+  const settings = useAppStore((state) => state.settings);
+  const saveSettings = useAppStore((state) => state.saveSettings);
+  const showConsole = Boolean(settings?.showCommandConsole);
   return (
     <div className="mt-4 grid gap-2">
-      <label className="mb-2 flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-surface-secondary px-3 py-2 text-sm text-ink-800">
+      <label className="mb-1 flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-surface-secondary px-3 py-2 text-sm text-ink-800">
         <input
           type="checkbox"
           className="mt-0.5 accent-[var(--color-accent)]"
@@ -850,6 +839,38 @@ function PermissionsPanel({ policies }: { policies: Record<string, ToolPolicy> }
           </span>
         </span>
       </label>
+      <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-surface-secondary px-3 py-2 text-sm text-ink-800">
+        <input
+          type="checkbox"
+          className="mt-0.5 accent-[var(--color-accent)]"
+          checked={showConsole}
+          onChange={(event) => void saveSettings({ showCommandConsole: event.target.checked })}
+        />
+        <span>
+          <span className="block font-medium">Show in-app command console</span>
+          <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+            Shows hidden background commands and shell tool output in the left-center overlay console.
+            Off by default; command output remains available in tool history and files either way.
+          </span>
+        </span>
+      </label>
+    </div>
+  );
+}
+
+function PermissionsPanel({ policies }: { policies: Record<string, ToolPolicy> }) {
+  const saveSettings = useAppStore((state) => state.saveSettings);
+  const tools = [...new Set([...KNOWN_TOOLS, ...Object.keys(policies)])].sort();
+
+  const setPolicy = (tool: string, value: ToolPolicy) => {
+    const next = { ...policies };
+    if (value === "ask") delete next[tool];
+    else next[tool] = value;
+    void saveSettings({ toolPolicies: next });
+  };
+
+  return (
+    <div className="mt-4 grid gap-2">
       <p className="text-xs text-muted">
         Write and run tools ask by default. Reading a file, searching, or sending a message does
         not, because a prompt for those trains you to approve without reading. Any tool can be
@@ -965,6 +986,13 @@ function VoicePanel() {
             }
           : latest,
       );
+      setNote((current) => {
+        if (!current.startsWith("Saved. Loading")) return current;
+        if (latest.loaded) return "Voice model loaded and ready.";
+        if (latest.loadError) return "";
+        if (!latest.loading) return "Voice model is not loaded.";
+        return current;
+      });
     } catch {
       // keep the status we have; the panel already shows a load error if the service is down
     }
@@ -1026,6 +1054,7 @@ function VoicePanel() {
       apply(updated);
       await useAppStore.getState().saveSettings({ voiceWakeName: wakeName.trim() });
       setNote("Saved. Loading the voice in the preview service...");
+      void refreshStatus();
       return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -1038,6 +1067,13 @@ function VoicePanel() {
   const stopVoice = async () => {
     setStoppingVoice(true);
     setError(null);
+    try {
+      audioSourceRef.current?.stop();
+    } catch {
+      // already stopped
+    }
+    audioSourceRef.current = null;
+    setPlaying(false);
     try {
       const result = await window.bridge.stopVoice();
       if (!result.ok) throw new Error(result.error || "Could not stop voice");
@@ -1301,6 +1337,52 @@ function VoicePanel() {
   );
 }
 
+type UsageModelRowView = {
+  model: string;
+  provider: string;
+  turns: number;
+  costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+};
+
+type UsageTurnView = {
+  ts: number;
+  conversationId: string;
+  model: string;
+  provider: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+  costUsd: number;
+};
+
+type ProviderUsageView = {
+  id: string;
+  name: string;
+  connected: boolean;
+  fetchedAt: number;
+  keyUsageUsd: number | null;
+  keyLimitUsd: number | null;
+  keyRemainingUsd: number | null;
+  keyUsageDailyUsd: number | null;
+  keyUsageWeeklyUsd: number | null;
+  keyUsageMonthlyUsd: number | null;
+  accountTotalCreditsUsd: number | null;
+  accountTotalUsageUsd: number | null;
+  accountRemainingUsd: number | null;
+  byokUsageUsd: number | null;
+  isFreeTier: boolean | null;
+  error?: string;
+};
+
 type UsageSummaryView = {
   month: string;
   monthUsd: number;
@@ -1310,8 +1392,18 @@ type UsageSummaryView = {
   level: "ok" | "warn70" | "warn85" | "warn95" | "over";
   projectedUsd: number;
   turns: number;
-  byModel: Array<{ model: string; costUsd: number; turns: number }>;
-  recent: Array<{ ts: number; conversationId: string; model: string; costUsd: number }>;
+  monthInputTokens: number;
+  monthOutputTokens: number;
+  monthCacheReadTokens: number;
+  monthCacheWriteTokens: number;
+  monthReasoningTokens: number;
+  monthTotalTokens: number;
+  allTimeUsd: number;
+  allTimeTurns: number;
+  allTimeTotalTokens: number;
+  byModel: UsageModelRowView[];
+  recent: UsageTurnView[];
+  providers: ProviderUsageView[];
 };
 
 const USAGE_LEVELS: Record<string, { text: string; color: string }> = {
@@ -1322,18 +1414,35 @@ const USAGE_LEVELS: Record<string, { text: string; color: string }> = {
   over: { text: "Monthly API budget exceeded", color: "text-error" },
 };
 
-/** Monthly API usage; local models cost $0 and are not recorded. */
+function usageTokens(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) return "0";
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
+  return String(Math.round(value));
+}
+
+function usageMoney(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "-";
+  if (value > 0 && value < 1) return `$${value.toFixed(4)}`;
+  return `$${value.toFixed(2)}`;
+}
+
+/** API usage: scanned from per-response transcript metadata and provider billing endpoints. */
 function UsagePanel({ budget, onBudget }: { budget: number; onBudget: (next: number) => void }) {
   const [summary, setSummary] = useState<UsageSummaryView | null>(null);
   const [budgetText, setBudgetText] = useState(String(budget));
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   const load = async (limit = budget) => {
     try {
+      setLoading(true);
       setError(null);
       setSummary((await window.bridge.getUsageSummary(limit)) as UsageSummaryView);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -1350,13 +1459,14 @@ function UsagePanel({ budget, onBudget }: { budget: number; onBudget: (next: num
   };
 
   const level = USAGE_LEVELS[summary?.level ?? "ok"] ?? USAGE_LEVELS.ok;
-  const dollars = (value: number) => `$${value.toFixed(2)}`;
+  const openrouter = summary?.providers.find((provider) => provider.id === "openrouter" && provider.connected);
 
   return (
     <div className="mt-4 grid gap-4 text-sm">
       <p className="text-xs text-muted">
-        API providers report a dollar cost per turn; those turns are recorded here. Local models
-        (llama.cpp, Strata, Ollama) cost $0 and are not billed.
+        API token counts and costs are read from each assistant response's provider usage metadata in the local
+        conversation transcripts. Account balance is read live from the connected provider when available. Local
+        models (llama.cpp, Strata, Ollama) cost $0 and are excluded from API totals.
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="grid gap-1">
@@ -1373,8 +1483,8 @@ function UsagePanel({ budget, onBudget }: { budget: number; onBudget: (next: num
         <button type="button" className="button-secondary" onClick={saveBudget}>
           Save budget
         </button>
-        <button type="button" className="button-secondary" onClick={() => void load()}>
-          Refresh
+        <button type="button" className="button-secondary" onClick={() => void load()} disabled={loading}>
+          {loading ? "Refreshing..." : "Refresh"}
         </button>
       </div>
       {error ? <p className="text-xs text-error">{error}</p> : null}
@@ -1385,7 +1495,10 @@ function UsagePanel({ budget, onBudget }: { budget: number; onBudget: (next: num
           <div className="rounded-xl border border-border bg-surface-secondary p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="text-lg font-semibold tabular-nums text-ink-900">
-                {dollars(summary.monthUsd)} <span className="text-xs font-normal text-muted">of {dollars(summary.budgetUsd)} this month ({summary.month})</span>
+                {usageMoney(summary.monthUsd)}{" "}
+                <span className="text-xs font-normal text-muted">
+                  of {usageMoney(summary.budgetUsd)} this month ({summary.month})
+                </span>
               </div>
               <span className={`text-xs font-medium ${level.color}`}>{level.text}</span>
             </div>
@@ -1397,9 +1510,10 @@ function UsagePanel({ budget, onBudget }: { budget: number; onBudget: (next: num
             </div>
             <div className="mt-2 flex flex-wrap gap-4 text-xs text-muted">
               <span>{summary.percent.toFixed(1)}% used</span>
-              <span>Today: {dollars(summary.todayUsd)}</span>
-              <span>Projected month: {dollars(summary.projectedUsd)}</span>
-              <span>{summary.turns} billed turn{summary.turns === 1 ? "" : "s"}</span>
+              <span>Today: {usageMoney(summary.todayUsd)}</span>
+              <span>Projected month: {usageMoney(summary.projectedUsd)}</span>
+              <span>{summary.turns} API response{summary.turns === 1 ? "" : "s"} this month</span>
+              <span>All time: {usageMoney(summary.allTimeUsd)} - {summary.allTimeTurns} responses</span>
             </div>
             {summary.level !== "ok" ? (
               <p className={`mt-2 text-xs ${summary.level === "over" || summary.level === "warn95" ? "text-error" : "text-warning"}`}>
@@ -1409,20 +1523,107 @@ function UsagePanel({ budget, onBudget }: { budget: number; onBudget: (next: num
               </p>
             ) : null}
           </div>
+
+          {openrouter ? (
+            <div className="rounded-xl border border-border bg-surface-secondary p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-xs font-semibold text-ink-900">OpenRouter account</h3>
+                <span className="text-[10px] text-muted">
+                  live - updated {new Date(openrouter.fetchedAt).toLocaleTimeString()}
+                </span>
+              </div>
+              {openrouter.error ? (
+                <p className="mt-2 text-xs text-error">{openrouter.error}</p>
+              ) : (
+                <>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                    <div className="rounded-lg border border-border bg-surface p-2">
+                      <div className="text-[10px] uppercase tracking-wide text-muted">Account remaining</div>
+                      <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-accent">
+                        {usageMoney(openrouter.accountRemainingUsd)}
+                      </div>
+                      <div className="text-[10px] text-muted">
+                        {usageMoney(openrouter.accountTotalUsageUsd)} used of{" "}
+                        {usageMoney(openrouter.accountTotalCreditsUsd)} credits
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-border bg-surface p-2">
+                      <div className="text-[10px] uppercase tracking-wide text-muted">This API key</div>
+                      <div className="mt-0.5 font-mono text-sm tabular-nums text-ink-900">
+                        {usageMoney(openrouter.keyUsageUsd)}
+                      </div>
+                      <div className="text-[10px] text-muted">
+                        limit {usageMoney(openrouter.keyLimitUsd)} - remaining{" "}
+                        {usageMoney(openrouter.keyRemainingUsd)}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-border bg-surface p-2">
+                      <div className="text-[10px] uppercase tracking-wide text-muted">Key usage</div>
+                      <div className="mt-0.5 font-mono text-[11px] tabular-nums text-ink-800">
+                        day {usageMoney(openrouter.keyUsageDailyUsd)} - week {usageMoney(openrouter.keyUsageWeeklyUsd)}
+                      </div>
+                      <div className="font-mono text-[11px] tabular-nums text-ink-800">
+                        month {usageMoney(openrouter.keyUsageMonthlyUsd)}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-[10px] text-muted">
+                    Account remaining/credits come from OpenRouter's credits endpoint; key spend/limit from the key
+                    endpoint. BYOK usage: {usageMoney(openrouter.byokUsageUsd)}.
+                  </p>
+                </>
+              )}
+            </div>
+          ) : null}
+
+          <div className="rounded-xl border border-border bg-surface-secondary p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-xs font-semibold text-ink-900">API tokens this month</h3>
+              <span className="font-mono text-[11px] text-accent">
+                {usageTokens(summary.monthTotalTokens)} total
+              </span>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-5">
+              <div><div className="text-[10px] uppercase text-muted">Input</div><div className="font-mono tabular-nums text-ink-800">{usageTokens(summary.monthInputTokens)}</div></div>
+              <div><div className="text-[10px] uppercase text-muted">Output</div><div className="font-mono tabular-nums text-ink-800">{usageTokens(summary.monthOutputTokens)}</div></div>
+              <div><div className="text-[10px] uppercase text-muted">Cache read</div><div className="font-mono tabular-nums text-ink-800">{usageTokens(summary.monthCacheReadTokens)}</div></div>
+              <div><div className="text-[10px] uppercase text-muted">Cache write</div><div className="font-mono tabular-nums text-ink-800">{usageTokens(summary.monthCacheWriteTokens)}</div></div>
+              <div><div className="text-[10px] uppercase text-muted">Reasoning</div><div className="font-mono tabular-nums text-ink-800">{usageTokens(summary.monthReasoningTokens)}</div></div>
+            </div>
+            <p className="mt-2 text-[10px] text-muted">
+              All-time API tokens: {usageTokens(summary.allTimeTotalTokens)} - all-time cost:{" "}
+              {usageMoney(summary.allTimeUsd)}.
+            </p>
+          </div>
+
           {summary.byModel.length > 0 ? (
             <div>
-              <div className="mb-1 text-xs font-medium text-ink-700">Cost by model</div>
-              <div className="overflow-hidden rounded-xl border border-border">
+              <div className="mb-1 text-xs font-medium text-ink-700">API cost by model this month</div>
+              <div className="overflow-x-auto rounded-xl border border-border">
                 <table className="w-full text-xs">
                   <thead className="bg-surface-secondary text-left text-muted">
-                    <tr><th className="px-3 py-1.5">Model</th><th className="px-3 py-1.5 text-right">Turns</th><th className="px-3 py-1.5 text-right">Cost</th></tr>
+                    <tr>
+                      <th className="px-3 py-1.5">Model</th>
+                      <th className="px-3 py-1.5">Provider</th>
+                      <th className="px-3 py-1.5 text-right">Calls</th>
+                      <th className="px-3 py-1.5 text-right">In</th>
+                      <th className="px-3 py-1.5 text-right">Out</th>
+                      <th className="px-3 py-1.5 text-right">Cache</th>
+                      <th className="px-3 py-1.5 text-right">Total tokens</th>
+                      <th className="px-3 py-1.5 text-right">Cost</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {summary.byModel.map((row) => (
-                      <tr key={row.model} className="border-t border-border">
+                      <tr key={`${row.provider}:${row.model}`} className="border-t border-border">
                         <td className="break-all px-3 py-1.5 font-mono">{row.model}</td>
+                        <td className="px-3 py-1.5 text-muted">{row.provider}</td>
                         <td className="px-3 py-1.5 text-right tabular-nums">{row.turns}</td>
-                        <td className="px-3 py-1.5 text-right tabular-nums">{dollars(row.costUsd)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{usageTokens(row.inputTokens)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{usageTokens(row.outputTokens)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{usageTokens(row.cacheReadTokens)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{usageTokens(row.totalTokens)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{usageMoney(row.costUsd)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1430,8 +1631,44 @@ function UsagePanel({ budget, onBudget }: { budget: number; onBudget: (next: num
               </div>
             </div>
           ) : (
-            <p className="text-xs text-muted">No billed API turns recorded this month.</p>
+            <p className="text-xs text-muted">No billed API responses recorded this month.</p>
           )}
+
+          {summary.recent.length > 0 ? (
+            <div>
+              <div className="mb-1 text-xs font-medium text-ink-700">Recent API responses</div>
+              <div className="max-h-72 overflow-auto rounded-xl border border-border">
+                <table className="w-full text-[11px]">
+                  <thead className="sticky top-0 bg-surface-secondary text-left text-muted">
+                    <tr>
+                      <th className="px-3 py-1.5">Time</th>
+                      <th className="px-3 py-1.5">Model</th>
+                      <th className="px-3 py-1.5 text-right">In</th>
+                      <th className="px-3 py-1.5 text-right">Out</th>
+                      <th className="px-3 py-1.5 text-right">Cache</th>
+                      <th className="px-3 py-1.5 text-right">Total</th>
+                      <th className="px-3 py-1.5 text-right">Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.recent.map((turn, index) => (
+                      <tr key={`${turn.ts}:${index}`} className="border-t border-border">
+                        <td className="whitespace-nowrap px-3 py-1.5 text-muted">
+                          {new Date(turn.ts).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        </td>
+                        <td className="break-all px-3 py-1.5 font-mono">{turn.model}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{usageTokens(turn.inputTokens)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{usageTokens(turn.outputTokens)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{usageTokens(turn.cacheReadTokens)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{usageTokens(turn.totalTokens)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{usageMoney(turn.costUsd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
         </>
       )}
     </div>
@@ -2019,16 +2256,13 @@ function DreamPanel() {
     setRunMessage("");
     setError(null);
     try {
-      const result = await window.bridge.runDream(agentId, conversationId);
+      const result = await useAppStore.getState().requestDream(agentId, conversationId);
       if (result.ok) {
-        setRunMessage(result.output ?? "Started a reflection pass for this conversation.");
-        useAppStore
-          .getState()
-          .setNotice(
-            "Dream started",
-            "info",
-            "Watch Dream status here, or open its transcript in the Sub-Agents list below.",
-          );
+        setRunMessage(
+          result.queued
+            ? "A turn is running. Dream will start automatically after it ends."
+            : result.output ?? "Started a reflection pass for this conversation.",
+        );
         void refreshSubagents(agentId);
       } else {
         setError(result.error ?? "Could not start Dream.");
@@ -2393,6 +2627,7 @@ export function SettingsDialog() {
           {open && tab === "permissions" && settings && (
             <PermissionsPanel policies={settings.toolPolicies} />
           )}
+          {open && tab === "developer" && <DeveloperPanel />}
           {open && tab === "voice" && <VoicePanel />}
           {open && tab === "wire" && <WirePanel />}
           {open && tab === "remote" && <RemotePanel />}

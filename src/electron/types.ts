@@ -72,12 +72,16 @@ export type AppSettings = {
   plainAgentId?: string;
   /** Reasoning level for local models, or empty for the model's own default. */
   reasoningLevel: string;
+  /** Reasoning effort for API models, or empty for the provider default. */
+  apiReasoningLevel: string;
   /** Stop llama-server and Ollama models when the app quits. On unless turned off. */
   unloadOnQuit: boolean;
   /** Game-aware performance mode: auto yields local models, off disables, always pins. */
   performanceMode: PerformanceMode;
   /** Show in-app developer tools such as Inspect element. */
   developerMode: boolean;
+  /** Show the temporary in-app command console overlay. Off by default. */
+  showCommandConsole: boolean;
   /** Voice mode preference: reload the local model with thinking disabled. */
   voiceNoThink: boolean;
   /** Previous reasoning level saved while voiceNoThink is on. */
@@ -105,8 +109,12 @@ export type ConversationMedia = {
  */
 export type AppNotice = {
   id: number;
+  /** Original main-process notice id, used to update the same toast in place. */
+  sourceId?: number;
   message: string;
-  kind: "info" | "progress" | "done" | "error";
+  kind: "info" | "progress" | "done" | "warning" | "error";
+  /** When this notice was first seen (diagnostics history / error panel). */
+  at?: number;
   /** What the message was about, shown under it when a chat is not on screen. */
   detail?: string;
   /** Fraction complete, 0 to 1. 0 renders an indeterminate bar. */
@@ -339,7 +347,9 @@ export type SettingsUpdate = {
   lastLlamaModel?: string;
   plainAgentId?: string;
   reasoningLevel?: string;
+  apiReasoningLevel?: string;
   developerMode?: boolean;
+  showCommandConsole?: boolean;
   performanceMode?: PerformanceMode;
   voiceNoThink?: boolean;
   voiceRestoreLevel?: string;
@@ -477,6 +487,36 @@ export type AgentToolsetStatus = {
   preference: string;
   current: string | null;
   available: ToolsetOption[];
+};
+
+/** Enriched metadata for an API model (OpenRouter public catalog). */
+export type ApiModelInfo = {
+  provider: string;
+  id: string;
+  name: string;
+  description?: string;
+  contextLength?: number;
+  maxCompletionTokens?: number;
+  inputModalities?: string[];
+  outputModalities?: string[];
+  inputPricePerMillion?: number | null;
+  outputPricePerMillion?: number | null;
+  cacheReadPricePerMillion?: number | null;
+  cacheWritePricePerMillion?: number | null;
+  supportsTools?: boolean;
+  supportsVision?: boolean;
+  supportsReasoning?: boolean;
+  reasoningSupportedEfforts?: string[];
+  reasoningDefaultEffort?: string | null;
+  reasoningMandatory?: boolean;
+  reasoningDefaultEnabled?: boolean;
+  supportsStructuredOutputs?: boolean;
+  supportsParallelToolCalls?: boolean;
+  isModerated?: boolean;
+  isOpenWeight?: boolean;
+  huggingFaceId?: string | null;
+  knowledgeCutoff?: string | null;
+  created?: number;
 };
 
 export type ModelOption = {
@@ -746,6 +786,53 @@ export type PerformanceStatus = {
   updatedAt: number;
 };
 
+export type HardwareGpuProcess = { pid: number; name: string; usedMb: number | null };
+export type HardwareGpu = {
+  index: number;
+  uuid?: string;
+  name: string;
+  driverVersion?: string;
+  utilizationPct: number | null;
+  memoryUtilPct: number | null;
+  memoryUsedMb: number | null;
+  memoryTotalMb: number | null;
+  temperatureC: number | null;
+  powerDrawW: number | null;
+  powerLimitW: number | null;
+  fanPct: number | null;
+  clockSmMhz: number | null;
+  clockMaxSmMhz: number | null;
+  processes: HardwareGpuProcess[];
+};
+export type HardwareProcess = {
+  pid: number;
+  name: string;
+  memoryMb: number | null;
+  kind: "llm" | "game" | "app" | "other";
+};
+export type HardwareStats = {
+  timestamp: number;
+  hostname: string;
+  platform: string;
+  uptimeSec: number;
+  cpu: { model: string; cores: number; usagePct: number | null; loadAvg: number[] };
+  memory: { totalMb: number; usedMb: number; freeMb: number; usagePct: number };
+  gpus: HardwareGpu[];
+  engines: {
+    performanceMode: PerformanceStatus;
+    localEngine: "llama" | "strata";
+    activeModel: string;
+    loadedModels: LoadedModel[];
+    ollamaRunning: boolean;
+    llamaPorts: number[];
+    strataRunning: boolean;
+    strataModels: string[];
+    appRssMb: number;
+  };
+  processes: HardwareProcess[];
+};
+
+
 export type AppEvent =
   | { type: "connection"; state: ConnectionState }
   | { type: "performance.updated"; status: PerformanceStatus }
@@ -820,6 +907,10 @@ export type AppRequests = {
   setAgentToolset(agentId: string, preference: string): AgentToolsetStatus;
   getDreamStatus(agentId: string, conversationId: string): DreamStatus;
   runDream(agentId: string, conversationId: string, args?: string): Promise<{ ok: boolean; output?: string; error?: string }>;
+  /** Ask the active Dream reflection pass to stop. */
+  pauseDream(agentId: string): { ok: boolean; error?: string };
+  /** Relaunch the desktop app cleanly (Developer mode). */
+  cleanRestart(): { ok: boolean };
   createAgent(input: { name?: string; model?: string; personality?: string; description?: string }): AgentSummary;
   /** Create a local agent from an exported Letta Agent File (.af/.json) or memory folder. */
   importAgent(input: {
@@ -831,6 +922,16 @@ export type AppRequests = {
   updateAgent(agentId: string, update: AgentUpdate): AgentSummary;
   deleteAgent(agentId: string): void;
   listModels(refresh?: boolean): ModelOption[];
+  /** Public API model metadata (OpenRouter catalog) for model details cards. */
+  getApiModelCatalog(): ApiModelInfo[];
+  /** Context window and output reserve for an API model. */
+  getApiModelLimits(handle: string): {
+    contextWindowLimit?: number;
+    maxTokens?: number;
+    supportsReasoning?: boolean;
+    reasoningEfforts?: string[];
+    reasoningDefaultEffort?: string | null;
+  } | null;
   listProviders(): ProviderSummary[];
   connectProvider(input: {
     providerId: string;
@@ -926,18 +1027,23 @@ export type AppRequests = {
   stopTurn(conversationId: string): void;
   respondApproval(conversationId: string, requestId: string, decision: ApprovalDecision): void;
   selectDirectory(): string | null;
+  /** Open a local file (reveal in Explorer) or folder (open in Explorer). */
+  openPath(path: string): { ok: boolean; error?: string };
   getAppearance(): AppearanceState;
   setZoomFactor(factor: number): AppearanceState;
   getFitReport(): FitReport;
+  /** Live CPU/RAM/GPU/process/LLM hardware statistics for the Hardware panel. */
+  getHardwareStats(): Promise<HardwareStats>;
   getLoadedModels(): LoadedModelsReport;
   /** Pull a local model into memory now instead of on the first message. */
-  warmModel(handle: string): { ok: boolean; model: string };
+  warmModel(handle: string): { ok: boolean; model: string; detail?: string; cancelled?: boolean };
   unloadModel(handle: string): { ok: boolean; model: string };
   /** Start a llama-server for a served GGUF; the process keeps running until unloaded. */
   loadModel(handle: string, contextWindow?: number | null): {
     ok: boolean;
     model: string;
     detail?: string;
+    cancelled?: boolean;
   };
   /** The context window the automatic fit would serve this GGUF with, or null when it is not a servable file. */
   plannedContextWindow(handle: string): number | null;
@@ -978,7 +1084,7 @@ export type AppRequests = {
   /** Summarize earlier messages and shrink the conversation context. */
   compactConversation(conversationId: string): { ok: boolean; error?: string };
   /** Update the backend conversation's context window (e.g. Strata 256K). */
-  updateConversationContext(conversationId: string, contextWindowLimit: number): { ok: boolean; error?: string };
+  updateConversationContext(conversationId: string, contextWindowLimit: number, maxTokens?: number): { ok: boolean; error?: string };
   /** Dream/reflection settings: trigger on step count or compaction, merge mode and instructions. */
   getReflectionSettings(
     agentId: string,
@@ -1008,6 +1114,8 @@ export type AppRequests = {
   getStrataStatus(): { ok: boolean; running: boolean; loading?: boolean; url: string; models: string[]; error?: string };
   connectStrata(): { ok: boolean; handle?: string; model?: string; error?: string };
   unloadStrata(): { ok: boolean; error?: string };
+  /** Stop every local model/server (llama.cpp, Ollama, Strata) to free the GPU. */
+  unloadLocalModels(): { ok: boolean; unloaded: string[]; strataStopped: boolean; error?: string };
   switchLocalEngine(input: { engine: "llama" | "strata" }): {
     ok: boolean;
     engine: "llama" | "strata";

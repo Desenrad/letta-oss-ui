@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  ApiModelInfo,
   CookbookReport,
   CookbookRow,
   DepReport,
@@ -95,6 +96,11 @@ const HUB_CLASS: Record<HubModelRepo["verdict"], string> = {
 };
 
 const LOAD_HINT_KEY = "oss-ui.model.loadHintDone";
+const LOCAL_HANDLE_PREFIXES = new Set(["llama.cpp", "llama-cpp", "ollama", "lmstudio", "openai-compatible"]);
+function isApiModelHandle(handle: string | null | undefined): boolean {
+  if (!handle || !handle.includes("/")) return false;
+  return !LOCAL_HANDLE_PREFIXES.has(handle.slice(0, handle.indexOf("/")));
+}
 
 function LoadHint() {
   return (
@@ -173,6 +179,7 @@ function measuredSpeedFor(
 
 export function ModelPicker({
   value,
+  models,
   onChange,
   className,
   running = false,
@@ -211,6 +218,32 @@ export function ModelPicker({
   const [strataUnloading, setStrataUnloading] = useState(false);
   const [strataMessage, setStrataMessage] = useState("");
   const [strataBusy, setStrataBusy] = useState(false);
+  const [sourceMode, setSourceMode] = useState<"local" | "api">(() => (isApiModelHandle(value) ? "api" : "local"));
+  const [apiProvider, setApiProvider] = useState("all");
+  const [apiQuery, setApiQuery] = useState("");
+  const [apiCaps, setApiCaps] = useState({ tools: false, vision: false, thinking: false, openWeight: false });
+  const [apiCatalog, setApiCatalog] = useState<ApiModelInfo[]>([]);
+  const [apiCatalogLoading, setApiCatalogLoading] = useState(false);
+  const [apiDetailHandle, setApiDetailHandle] = useState<string | null>(null);
+  const providerSummaries = useAppStore((state) => state.providers);
+
+  useEffect(() => {
+    if (!open || sourceMode !== "api") return;
+    let live = true;
+    if (apiCatalog.length === 0) setApiCatalogLoading(true);
+    window.bridge
+      .getApiModelCatalog()
+      .then((list) => {
+        if (live) setApiCatalog(Array.isArray(list) ? list : []);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (live) setApiCatalogLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [open, sourceMode]);
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -614,7 +647,12 @@ export function ModelPicker({
   const strataSelected = Boolean(value?.startsWith("openai-compatible/"));
   const strataChecked = strataStatus !== null;
   const strataLoaded = strataSelected && strataStatus?.running === true;
-  const loadedNow = strataSelected ? Boolean(strataStatus?.running) : Boolean(selectedLoaded);
+  const apiSelected = isApiModelHandle(value);
+  const loadedNow = apiSelected
+    ? true
+    : strataSelected
+      ? Boolean(strataStatus?.running)
+      : Boolean(selectedLoaded);
   // A model being pulled into memory: loading is not instant (11s warm on this
   // machine), and without this the chip just sat on "cold" while nothing happened.
   const [loadingModel, setLoadingModel] = useState<string | null>(null);
@@ -694,6 +732,80 @@ export function ModelPicker({
     setOpen(false);
   };
 
+  const apiModels = useMemo(
+    () => models.filter((model) => isApiModelHandle(model.handle)),
+    [models],
+  );
+  const apiProviders = useMemo(
+    () =>
+      [...new Set(apiModels.map((model) => model.handle.slice(0, model.handle.indexOf("/"))))]
+        .filter(Boolean)
+        .sort(),
+    [apiModels],
+  );
+  const apiInfoByHandle = useMemo(() => {
+    const map = new Map<string, ApiModelInfo>();
+    for (const info of apiCatalog) map.set(`openrouter/${info.id}`, info);
+    return map;
+  }, [apiCatalog]);
+  const filteredApiModels = useMemo(() => {
+    const needle = apiQuery.trim().toLowerCase();
+    return apiModels.filter((model) => {
+      const provider = model.handle.slice(0, model.handle.indexOf("/"));
+      if (apiProvider !== "all" && provider !== apiProvider) return false;
+      const info = apiInfoByHandle.get(model.handle);
+      if (apiCaps.tools && !info?.supportsTools) return false;
+      if (apiCaps.vision && !info?.supportsVision) return false;
+      if (apiCaps.thinking && !info?.supportsReasoning) return false;
+      if (apiCaps.openWeight && !info?.isOpenWeight) return false;
+      if (!needle) return true;
+      return `${model.label} ${model.handle} ${info?.description ?? ""}`.toLowerCase().includes(needle);
+    });
+  }, [apiModels, apiProvider, apiQuery, apiCaps, apiInfoByHandle]);
+  useEffect(() => {
+    if (!open || sourceMode !== "api") return;
+    if (apiDetailHandle && apiModels.some((model) => model.handle === apiDetailHandle)) return;
+    const current = apiModels.find((model) => model.handle === value);
+    const match = filteredApiModels.some((model) => model.handle === current?.handle) ? current : null;
+    setApiDetailHandle(match?.handle ?? filteredApiModels[0]?.handle ?? null);
+  }, [open, sourceMode, filteredApiModels, apiDetailHandle, value, apiModels]);
+  const apiCapabilityCount = Object.values(apiCaps).filter(Boolean).length;
+  const clearApiFilters = () => {
+    setApiCaps({ tools: false, vision: false, thinking: false, openWeight: false });
+    setApiProvider("all");
+    setApiQuery("");
+  };
+  const apiDetailModel = apiDetailHandle
+    ? apiModels.find((model) => model.handle === apiDetailHandle) ?? null
+    : null;
+  const apiDetailInfo = apiDetailModel ? apiInfoByHandle.get(apiDetailModel.handle) : undefined;
+  const chooseApiModel = (handle: string) => {
+    onChange(handle);
+    setOpen(false);
+  };
+  const pricePerMillion = (value: number | null | undefined): string => {
+    if (value === null || value === undefined) return "-";
+    return `$${value < 1 ? value.toFixed(4) : value.toFixed(2)}/M`;
+  };
+  const apiCostTier = (info?: ApiModelInfo) => {
+    const input = info?.inputPricePerMillion ?? null;
+    const output = info?.outputPricePerMillion ?? null;
+    if (input === null && output === null) {
+      return { label: "Price N/A", className: "border-border bg-surface-secondary text-muted" };
+    }
+    const total = (input ?? 0) + (output ?? 0);
+    if (total === 0) return { label: "Free", className: "border-success/40 bg-success/10 text-success" };
+    if (total <= 1) return { label: "Low cost", className: "border-success/40 bg-success/10 text-success" };
+    if (total <= 5) return { label: "Moderate", className: "border-warning/40 bg-warning/10 text-warning" };
+    if (total <= 20) return { label: "High", className: "border-error/40 bg-error/10 text-error" };
+    return { label: "Very high", className: "border-error/60 bg-error/15 text-error" };
+  };
+  const providerLabel = (id: string) =>
+    providerSummaries?.find((provider) => provider.id === id)?.name ??
+    id
+      .split("-")
+      .map((part) => (part ? part[0]!.toUpperCase() + part.slice(1) : part))
+      .join(" ");
   const loading = loadingModel !== null;
   const strataLoading = Boolean(strataSelected && (strataStatus?.loading || preloading?.active));
   const chipLoading = loading || strataLoading;
@@ -725,12 +837,14 @@ export function ModelPicker({
         const name = handle.replace(/^ollama\//, "").split(/[\\/]/).pop() ?? handle;
         const notice = startNotice(`Loading ${name}...`, "Pulling the weights into memory");
         const result = handle.startsWith("ollama/")
-          ? await window.bridge.warmModel(handle).then((entry) => ({ ok: entry.ok, model: entry.model, detail: undefined as string | undefined }))
+          ? await window.bridge.warmModel(handle).then((entry) => ({ ok: entry.ok, model: entry.model, detail: entry.detail, cancelled: entry.cancelled }))
           : await window.bridge.loadModel(handle, windowLimit);
         if (result.ok) {
           notice.finish(`${result.model} loaded`, "done");
           markLoadHintDone();
           onChange(result.model);
+        } else if (result.cancelled) {
+          notice.finish("Load paused", "warning", result.detail);
         } else {
           notice.finish(`Could not load ${result.model}`, "error", result.detail);
         }
@@ -757,17 +871,19 @@ export function ModelPicker({
             ? "Loading into memory. Ollama reports no percentage, so the bar cannot show one."
             : strataLoading
               ? preloading?.message ?? "Loading Strata model on :8091..."
+              : apiSelected
+              ? "API model - runs in the cloud; no local model needs the GPU."
               : strataSelected
-              ? !strataChecked
-                ? "Checking the Strata engine on :8091..."
-                : strataLoaded
-                  ? `Loaded by Strata on :8091 (${strataStatus?.models[0] ?? "model"}).`
-                  : "Strata engine is not answering on :8091. Open Cookbook to start it."
-              : selectedLoaded
-                ? `Loaded: ${selectedLoaded.sizeGb.toFixed(1)} GB, ${selectedLoaded.vramGb.toFixed(1)} GB on GPU.`
-                : value
-                  ? "Not loaded in memory right now."
-                  : "Click here to select model in the Cookbook."
+                ? !strataChecked
+                  ? "Checking the Strata engine on :8091..."
+                  : strataLoaded
+                    ? `Loaded by Strata on :8091 (${strataStatus?.models[0] ?? "model"}).`
+                    : "Strata engine is not answering on :8091. Open Cookbook to start it."
+                : selectedLoaded
+                  ? `Loaded: ${selectedLoaded.sizeGb.toFixed(1)} GB, ${selectedLoaded.vramGb.toFixed(1)} GB on GPU.`
+                  : value
+                    ? "Not loaded in memory right now."
+                    : "Click here to select model in the Cookbook."
         }
       >
         <button
@@ -875,7 +991,7 @@ export function ModelPicker({
             >
               {"\u2715"}
             </button>
-          ) : value ? (
+          ) : value && !apiSelected ? (
             <button
               type="button"
               aria-label="Load model"
@@ -906,13 +1022,15 @@ export function ModelPicker({
                   : strataLoaded
                     ? "strata"
                     : "strata down"
-                : selectedLoaded
-                  ? isServerModel(selectedLoaded.name)
-                    ? "served"
-                    : `loaded ${selectedLoaded.vramGb.toFixed(1)}/${selectedLoaded.sizeGb.toFixed(1)} GB gpu`
-                  : value
-                    ? "cold"
-                    : ""}
+                : apiSelected
+                  ? "api"
+                  : selectedLoaded
+                    ? isServerModel(selectedLoaded.name)
+                      ? "served"
+                      : `loaded ${selectedLoaded.vramGb.toFixed(1)}/${selectedLoaded.sizeGb.toFixed(1)} GB gpu`
+                    : value
+                      ? "cold"
+                      : ""}
           </span>
         </button>
       </span>
@@ -933,12 +1051,24 @@ export function ModelPicker({
           >
             <header className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2">
               <span className="text-sm font-semibold text-accent">Cookbook</span>
-              <span
-                className="rounded-full border border-border bg-surface-secondary px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted"
-                title="This catalog lists models that run on this machine (llama.cpp / Ollama / Strata). API-billed models come from connected providers/cloud backend."
-              >
-                Local only
-              </span>
+              <div className="flex items-center gap-0.5 rounded-full border border-border bg-surface-secondary p-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setSourceMode("local")}
+                  className={`rounded-full px-2 py-0.5 ${sourceMode === "local" ? "bg-accent text-brand-content" : "text-muted hover:text-ink-800"}`}
+                >
+                  Local
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSourceMode("api")}
+                  className={`rounded-full px-2 py-0.5 ${sourceMode === "api" ? "bg-accent text-brand-content" : "text-muted hover:text-ink-800"}`}
+                  title="Models from connected API providers (OpenRouter, OpenAI, etc.)"
+                >
+                  API {apiModels.length > 0 ? `(${apiModels.length})` : ""}
+                </button>
+              </div>
+              {sourceMode === "local" ? (
               <label
                 className="ml-4 flex items-center gap-1.5 text-[11px] text-muted"
                 title="Context window llama-server is asked to serve. Caps by available VRAM, so a value too big for the card is lowered, not refused. Blank uses the automatic fit."
@@ -980,6 +1110,7 @@ export function ModelPicker({
                   </span>
                 ) : null}
               </label>
+              ) : null}
               <button
                 type="button"
                 onClick={() => {
@@ -1000,6 +1131,261 @@ export function ModelPicker({
                 ✓
               </button>
             </header>
+            {sourceMode === "api" ? (
+              <div className="flex min-h-0 flex-1 overflow-hidden">
+                <div className="flex min-h-0 w-1/2 flex-col border-r border-border">
+                  <div className="shrink-0 border-b border-border p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-semibold text-ink-900">API models</h2>
+                      <span className="text-[10px] tabular-nums text-muted">
+                        {filteredApiModels.length} of {apiModels.length}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <select
+                        aria-label="Filter API provider"
+                        value={apiProvider}
+                        onChange={(event) => setApiProvider(event.target.value)}
+                        className="field h-7 py-0 text-xs"
+                      >
+                        <option value="all">All providers ({apiModels.length})</option>
+                        {apiProviders.map((provider) => (
+                          <option key={provider} value={provider}>
+                            {providerLabel(provider)} ({apiModels.filter((model) => model.handle.startsWith(`${provider}/`)).length})
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        value={apiQuery}
+                        onChange={(event) => setApiQuery(event.target.value)}
+                        placeholder="Search API models..."
+                        spellCheck={false}
+                        className="field h-7 min-w-[130px] flex-1 py-0 text-xs"
+                      />
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-1">
+                      {([
+                        ["tools", "Tools"],
+                        ["vision", "Vision"],
+                        ["thinking", "Thinking"],
+                        ["openWeight", "Open weights"],
+                      ] as const).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-pressed={apiCaps[key]}
+                          onClick={() => setApiCaps((current) => ({ ...current, [key]: !current[key] }))}
+                          className={`chip h-6 px-2 text-[10px] ${apiCaps[key] ? "bg-accent text-brand-content" : ""}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                      {apiCapabilityCount > 0 || apiProvider !== "all" || apiQuery.trim() ? (
+                        <button type="button" className="chip h-6 px-2 text-[10px]" onClick={clearApiFilters}>
+                          Clear filters
+                        </button>
+                      ) : null}
+                    </div>
+                    {apiCatalogLoading ? (
+                      <p className="mt-2 text-[10px] text-muted">Loading OpenRouter model metadata...</p>
+                    ) : null}
+                  </div>
+                  <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                    {apiModels.length === 0 ? (
+                      <div className="rounded-lg border border-border bg-surface-secondary p-3 text-xs text-muted">
+                        <p>No API models found. Connect a provider API key first.</p>
+                        <button
+                          type="button"
+                          className="chip mt-2"
+                          onClick={() => {
+                            setOpen(false);
+                            openSettings("providers");
+                          }}
+                        >
+                          Open Providers
+                        </button>
+                      </div>
+                    ) : filteredApiModels.length === 0 ? (
+                      <p className="p-3 text-xs text-muted">No API models match these filters.</p>
+                    ) : (
+                      <div className="grid gap-0.5">
+                        {filteredApiModels.map((model) => {
+                          const info = apiInfoByHandle.get(model.handle);
+                          const selected = model.handle === apiDetailHandle;
+                          const current = model.handle === value;
+                          const cost = apiCostTier(info);
+                          const priceLine =
+                            info && (info.inputPricePerMillion !== null || info.outputPricePerMillion !== null)
+                              ? `In ${pricePerMillion(info.inputPricePerMillion)} - Out ${pricePerMillion(info.outputPricePerMillion)}`
+                              : "Price N/A";
+                          return (
+                            <button
+                              key={model.handle}
+                              type="button"
+                              onClick={() => setApiDetailHandle(model.handle)}
+                              onDoubleClick={() => chooseApiModel(model.handle)}
+                              className={`flex items-center justify-between gap-3 rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
+                                selected
+                                  ? "border-accent/50 bg-accent/10"
+                                  : "border-transparent hover:border-border hover:bg-surface-secondary"
+                              }`}
+                            >
+                              <span className="min-w-0 flex-1">
+                                <span className="flex min-w-0 items-baseline gap-1.5">
+                                  <span className="truncate text-[13px] font-semibold text-ink-800">
+                                    {model.label || model.handle}
+                                  </span>
+                                  {current ? (
+                                    <span className="shrink-0 rounded bg-accent/15 px-1 py-[1px] text-[9px] uppercase text-accent">current</span>
+                                  ) : null}
+                                  <span className="truncate font-mono text-[10px] text-muted" title={model.handle}>{model.handle}</span>
+                                </span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                                  {info?.supportsTools ? <span className="rounded bg-accent/15 px-1 py-[1px] text-[9px] uppercase text-accent">tools</span> : info ? <span className="rounded bg-surface-tertiary px-1 py-[1px] text-[9px] uppercase text-error">no tools</span> : null}
+                                  {info?.supportsVision ? <span className="rounded bg-surface-tertiary px-1 py-[1px] text-[9px] uppercase text-muted">vision</span> : null}
+                                  {info?.supportsReasoning ? <span className="rounded bg-surface-tertiary px-1 py-[1px] text-[9px] uppercase text-muted">thinking</span> : null}
+                                  {info?.isOpenWeight ? <span className="rounded bg-surface-tertiary px-1 py-[1px] text-[9px] uppercase text-muted">open weights</span> : null}
+                                </span>
+                              </span>
+                              <span className="flex shrink-0 flex-col items-end gap-0.5">
+                                <span
+                                  className={`flex items-center gap-1 rounded border px-1.5 py-0.5 ${cost.className}`}
+                                  title="OpenRouter list price per million tokens. Lower is cheaper; high tiers can cost dollars per request."
+                                >
+                                  <span className="whitespace-nowrap font-mono text-[11px] font-semibold">{priceLine}</span>
+                                  <span className="text-[9px] font-bold uppercase">{cost.label}</span>
+                                </span>
+                                <span className="rounded-full border border-border bg-surface-secondary px-2 py-[1px] text-[10px] font-medium text-ink-700">
+                                  Context {info?.contextLength ? formatContextTokens(info.contextLength) : "unknown"}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                  <p className="shrink-0 border-t border-border px-3 py-2 text-[10px] leading-relaxed text-muted">
+                    Click a model to inspect it; double-click or use the button to switch. Switching unloads local models
+                    and stops Strata/llama.cpp to free the GPU.
+                  </p>
+                </div>
+                <div className="min-h-0 w-1/2 overflow-y-auto p-4">
+                  {apiDetailModel ? (
+                    <div className="grid gap-3">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h2 className="break-words text-base font-semibold text-ink-900">
+                            {apiDetailModel.label || apiDetailModel.handle}
+                          </h2>
+                          <p className="mt-0.5 break-all font-mono text-[11px] text-muted">{apiDetailModel.handle}</p>
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            <span className="rounded-full border border-border bg-surface-secondary px-2 py-0.5 text-[9px] uppercase tracking-wide text-muted">
+                              {providerLabel(apiDetailModel.handle.slice(0, apiDetailModel.handle.indexOf("/")))}
+                            </span>
+                            {value === apiDetailModel.handle ? (
+                              <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[9px] uppercase text-accent">current model</span>
+                            ) : null}
+                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${apiCostTier(apiDetailInfo).className}`}>
+                              {apiCostTier(apiDetailInfo).label}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="chip h-8 shrink-0 bg-accent px-3 text-brand-content"
+                          onClick={() => chooseApiModel(apiDetailModel.handle)}
+                        >
+                          {value === apiDetailModel.handle ? "Use model" : "Use this model"}
+                        </button>
+                      </div>
+                      {apiDetailInfo?.description ? (
+                        <p className="text-xs leading-relaxed text-ink-700">{apiDetailInfo.description}</p>
+                      ) : (
+                        <p className="rounded-lg border border-border bg-surface-secondary p-3 text-xs leading-relaxed text-muted">
+                          Detailed model metadata is available for OpenRouter models. This provider exposes only the
+                          model handle; switching will unload local models and call this API model directly.
+                        </p>
+                      )}
+                      {apiDetailInfo ? (
+                        <>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            <div className="rounded-lg border border-border bg-surface-secondary p-2">
+                              <div className="text-[9px] uppercase tracking-wide text-muted">Context</div>
+                              <div className="mt-0.5 font-mono text-sm text-ink-900">
+                                {apiDetailInfo.contextLength ? formatContextTokens(apiDetailInfo.contextLength) : "-"}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-border bg-surface-secondary p-2">
+                              <div className="text-[9px] uppercase tracking-wide text-muted">Max output</div>
+                              <div className="mt-0.5 font-mono text-sm text-ink-900">
+                                {apiDetailInfo.maxCompletionTokens ? formatContextTokens(apiDetailInfo.maxCompletionTokens) : "-"}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-border bg-surface-secondary p-2">
+                              <div className="text-[9px] uppercase tracking-wide text-muted">Input price</div>
+                              <div className="mt-0.5 font-mono text-sm text-ink-900">{pricePerMillion(apiDetailInfo.inputPricePerMillion)}</div>
+                            </div>
+                            <div className="rounded-lg border border-border bg-surface-secondary p-2">
+                              <div className="text-[9px] uppercase tracking-wide text-muted">Output price</div>
+                              <div className="mt-0.5 font-mono text-sm text-ink-900">{pricePerMillion(apiDetailInfo.outputPricePerMillion)}</div>
+                            </div>
+                          </div>
+                          <div className="rounded-xl border border-border bg-surface-secondary p-3">
+                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted">Capabilities</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                ["Tools", apiDetailInfo.supportsTools],
+                                ["Vision", apiDetailInfo.supportsVision],
+                                ["Thinking / reasoning", apiDetailInfo.supportsReasoning],
+                                ["Structured outputs", apiDetailInfo.supportsStructuredOutputs],
+                                ["Parallel tool calls", apiDetailInfo.supportsParallelToolCalls],
+                                ["Open weights", apiDetailInfo.isOpenWeight],
+                              ].map(([label, enabled]) => (
+                                <span
+                                  key={String(label)}
+                                  className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                                    enabled
+                                      ? "border-accent/40 bg-accent/10 text-accent"
+                                      : "border-border bg-surface text-muted opacity-55"
+                                  }`}
+                                >
+                                  {enabled ? "\u2713 " : "\u2014 "}
+                                  {String(label)}
+                                </span>
+                              ))}
+                            </div>
+                            <div className="mt-3 grid gap-1 text-[11px] text-ink-600">
+                              <div>Modalities: <span className="font-mono">{(apiDetailInfo.inputModalities ?? ["text"]).join(" + ")} ? {(apiDetailInfo.outputModalities ?? ["text"]).join(" + ")}</span></div>
+                              {apiDetailInfo.cacheReadPricePerMillion !== null && apiDetailInfo.cacheReadPricePerMillion !== undefined ? (
+                                <div>Cache read: <span className="font-mono">{pricePerMillion(apiDetailInfo.cacheReadPricePerMillion)}</span></div>
+                              ) : null}
+                              {apiDetailInfo.knowledgeCutoff ? (
+                                <div>Knowledge cutoff: <span className="font-mono">{apiDetailInfo.knowledgeCutoff}</span></div>
+                              ) : null}
+                              {apiDetailInfo.huggingFaceId ? (
+                                <div>Hugging Face: <span className="font-mono">{apiDetailInfo.huggingFaceId}</span></div>
+                              ) : null}
+                              {apiDetailInfo.isModerated !== undefined ? (
+                                <div>Moderation: <span className="font-mono">{apiDetailInfo.isModerated ? "moderated" : "not moderated"}</span></div>
+                              ) : null}
+                              {apiDetailInfo.created ? (
+                                <div>Added: <span className="font-mono">{new Date(apiDetailInfo.created * 1000).toLocaleDateString()}</span></div>
+                              ) : null}
+                            </div>
+                          </div>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-xs text-muted">
+                      Select an API model to view details.
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <>
 
             <div className="flex shrink-0 gap-4 border-b border-border px-4 pt-2 text-xs">
               {(["download", "serve", "dependencies"] as const).map((item) => {
@@ -1842,10 +2228,14 @@ export function ModelPicker({
               )}
             </div>
 
+              </>
+            )}
+            {sourceMode === "local" ? (
             <footer className="shrink-0 border-t border-border px-4 py-2 text-[10px] text-muted">
               Click a row to use that model in this chat. Params/quant/file size/context come from the model
               metadata; GPU/RAM/SSD needs and speed are estimates, not benchmarks.
             </footer>
+            ) : null}
           </div>
         </div>
       ) : null}

@@ -20,6 +20,15 @@ patch("    shell: false,\n    stdio: [\"pipe\", \"pipe\", \"pipe\"],\n    detach
 // runRipgrep spawn
 patch("const proc = cp.spawn(rg, [\"-n\", \"--no-heading\", \"-e\", pattern, \"--\", searchPath], {\n      ...signal ? { signal } : {}\n    });",
       "const proc = cp.spawn(rg, [\"-n\", \"--no-heading\", \"-e\", pattern, \"--\", searchPath], {\n      windowsHide: true,\n      ...signal ? { signal } : {}\n    });");
+
+// Local mode: hosted "auto"/"auto-fast" aliases resolve to cloud OpenAI with a
+// placeholder key. If a subagent explicitly passes one of those aliases, run
+// it on the parent's local model instead of failing with a 401.
+patch(
+  '  if (userModel && !userRequestedInheritance)\n    return userModel;',
+  '  if (userModel && !userRequestedInheritance) {\n    if (options.backendMode === "local" && /^(?:letta\\/)?auto(?:-fast|-chat)?$/.test(userModel))\n      return options.parentModelHandle ?? userModel;\n    return userModel;\n  }',
+);
+
 if (changed > 0) {
   writeFileSync(file, source, "utf8");
   console.log(`[patch-letta-code] patched ${changed} spawn site(s)`);

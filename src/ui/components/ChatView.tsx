@@ -20,6 +20,7 @@ import { Composer, FolderMenu } from "./Composer";
 import { DeveloperInspector } from "./DeveloperInspector";
 import { ModelPicker } from "./ModelPicker";
 import { NotesPane } from "./NotesPane";
+import { DebugNoticeButton } from "./DebugNoticeButton";
 import { TranscriptRow } from "./Transcript";
 import { SupervisorBar } from "./SupervisorBar";
 import { PerformanceBanner } from "./PerformanceBanner";
@@ -380,8 +381,10 @@ export function ChatView() {
       state.subagents.find((item) => item.id === state.agentId),
   );
   const isSubagent = Boolean(agent?.subagent);
+  const [reflectionRunning, setReflectionRunning] = useState(false);
   const subagents = useAppStore((state) => state.subagents);
   const notesOpen = useAppStore((state) => (activeId ? (state.notesOpen[activeId] ?? false) : false));
+  const developerMode = useAppStore((state) => state.developerMode);
   const toggleNotes = useAppStore((state) => state.toggleNotes);
   // Keep notes with the chat they belong to: open the panel's text on demand.
   const loadNotes = useAppStore((state) => state.loadNotes);
@@ -484,9 +487,11 @@ export function ChatView() {
   }, [visibleRows]);
 
   const running = activeId ? chat.running : pendingFirstMessage !== null;
+  const liveReflectionRunning = agent?.subagentType === "reflection" && reflectionRunning;
+  const displayRunning = running || liveReflectionRunning;
   const preview = useDesignPreview();
   const showRunning =
-    running || preview.running || preview.warmup || preview.preloading;
+    displayRunning || preview.running || preview.warmup || preview.preloading;
   const liveChanges = groupChangeTotals(turnGroups[turnGroups.length - 1]?.agents ?? []);
   // Tasks the agent made this conversation: TaskCreate/TaskUpdate (Claude
   // toolset) or UpdatePlan (Codex/Letta toolsets, which local models use).
@@ -532,7 +537,13 @@ export function ChatView() {
     }
     return [...byId.values()];
   }, [chat.rows]);
-  const activity = activeId ? chat.activity : pendingFirstMessage ? "Starting" : null;
+  const activity = liveReflectionRunning
+    ? "Dream is reviewing memory and using the local model/GPU..."
+    : activeId
+      ? chat.activity
+      : pendingFirstMessage
+        ? "Starting"
+        : null;
   const approval = activeId ? chat.approvals[0] : undefined;
   const loadingFirstPage = Boolean(activeId) && !chat.loaded;
   const showPlaceholder = rows.length === 0 && !loadingFirstPage && !chat.error;
@@ -560,7 +571,7 @@ export function ChatView() {
   }, []);
   // Place the active beam from the previous row icon down to the latest one.
   useEffect(() => {
-    if (!running) return;
+    if (!displayRunning) return;
     const group = runningGroupRef.current;
     if (!group) return;
     const compute = () => {
@@ -577,7 +588,7 @@ export function ChatView() {
     const observer = new ResizeObserver(compute);
     observer.observe(group);
     return () => observer.disconnect();
-  }, [running, rows, activeId]);
+  }, [displayRunning, rows, activeId]);
 
   const contentRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(true);
@@ -711,14 +722,43 @@ export function ChatView() {
     : (subagents.find(
         (item) => item.subagentType === "reflection" && item.subagentStatus === "running",
       ) ?? null);
-  const dreamReflection = preview.dream ? PREVIEW_DREAM : activeReflection;
+  const viewingReflectionRunning = agent?.subagentType === "reflection" && reflectionRunning;
+  const dreamReflection = preview.dream
+    ? PREVIEW_DREAM
+    : activeReflection ?? (viewingReflectionRunning && agent ? { id: agent.id, name: agent.name } : null);
 
   useEffect(() => {
-    if (!agent?.id || isSubagent) return;
-    const parentId = agent.id;
-    const timer = window.setInterval(() => void useAppStore.getState().refreshSubagents(parentId), 3_000);
+    if (agent?.subagentType !== "reflection") {
+      setReflectionRunning(false);
+      return;
+    }
+    const match = subagents.find((item) => item.id === agent.id);
+    setReflectionRunning(match?.subagentStatus === "running");
+  }, [agent?.id, agent?.subagentType, subagents]);
+
+  useEffect(() => {
+    const parentId = agent?.parentAgentId ?? (!isSubagent ? agent?.id : null);
+    if (!parentId) return;
+    void useAppStore.getState().refreshSubagents(parentId);
+    const timer = window.setInterval(
+      () => void useAppStore.getState().refreshSubagents(parentId),
+      isSubagent ? 1_000 : 2_000,
+    );
     return () => window.clearInterval(timer);
-  }, [agent?.id, isSubagent]);
+  }, [agent?.id, agent?.parentAgentId, isSubagent]);
+
+  const previousDreamNoticeRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = preview.dream ? null : dreamReflection?.id ?? null;
+    if (id && id !== previousDreamNoticeRef.current) {
+      useAppStore.getState().setNotice(
+        "Dream is using the local model/GPU",
+        "info",
+        "Dream is reviewing memory for about a minute. Sending a message will wait, or pause Dream until your next turn ends.",
+      );
+    }
+    previousDreamNoticeRef.current = id;
+  }, [dreamReflection?.id, preview.dream]);
 
   // Background Task subagents wake the harness conversation on their own; poll
   // an idle local transcript so their result (and any assistant follow-up)
@@ -727,9 +767,9 @@ export function ChatView() {
     if (!activeId || !chat.loaded || chat.running) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void syncHistory(activeId);
-    }, 2500);
+    }, liveReflectionRunning ? 1_000 : 2_500);
     return () => window.clearInterval(timer);
-  }, [activeId, chat.loaded, chat.running, syncHistory]);
+  }, [activeId, chat.loaded, chat.running, syncHistory, liveReflectionRunning]);
   const liveTps = useAppStore((state) => (state.activeId ? state.chats[state.activeId]?.liveTps : undefined));
   const turnProgress = useAppStore((state) => state.turnProgress);
   const preloading = useAppStore((state) => state.preloading);
@@ -857,7 +897,7 @@ export function ChatView() {
           {dreamReflection ? (
             <div className="flex max-w-[42vw] items-center gap-1.5 rounded-full border border-accent/35 bg-accent/10 px-2.5 py-1 text-[11px] text-ink-800 shadow-[0_0_12px_rgba(154,245,220,0.12)]">
               <Spinner className="h-3 w-3 shrink-0 text-accent" />
-              <span className="truncate font-medium text-accent">Dream is making memories</span>
+              <span className="truncate font-medium text-accent">Dream is using the model/GPU (~1 min)</span>
               <button
                 type="button"
                 onClick={() => {
@@ -871,6 +911,25 @@ export function ChatView() {
               >
                 View Dream
               </button>
+              {!preview.dream && agent?.id ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void window.bridge.pauseDream(agent.id).then((result) => {
+                      if (result.ok) {
+                        useAppStore.setState({ dreamPausedUntilTurnEnd: true });
+                        setNotice("Dream paused", "info", "Dream stopped using the model and will resume after your next turn ends.");
+                        void refreshSubagents(agent.id);
+                      } else {
+                        setNotice("Could not pause Dream", "error", result.error);
+                      }
+                    });
+                  }}
+                  className="shrink-0 rounded-full border border-warning/45 bg-warning/10 px-2 py-0.5 text-[10px] font-medium text-warning hover:bg-warning/20"
+                >
+                  Pause
+                </button>
+              ) : null}
             </div>
           ) : null}
           <DeveloperInspector />
@@ -1118,7 +1177,7 @@ export function ChatView() {
               }
               const agents = group.agents ?? [];
               const isLastGroup = group.key === turnGroups[turnGroups.length - 1]?.key;
-              const runningGroup = running && isLastGroup;
+              const runningGroup = displayRunning && isLastGroup;
               const mergedRun = agents.some((row) => row.kind === "user" && row.supervisorAuto);
               const recovered = !runningGroup || mergedRun ? recoverGroupStats(agents) : null;
               const terminalStats =
@@ -1150,9 +1209,9 @@ export function ChatView() {
                     >
                       <TranscriptRow
                         row={row}
-                        running={running}
+                        running={displayRunning}
                         agentName={agent?.name || "Dev"}
-                        active={running && row.key === visibleRows[visibleRows.length - 1]?.key}
+                        active={displayRunning && row.key === visibleRows[visibleRows.length - 1]?.key}
                       />
                     </div>
                   ))}
@@ -1523,6 +1582,7 @@ export function ChatView() {
               ))}
             </span>
           ) : null}
+          {developerMode ? <DebugNoticeButton /> : null}
         </div>
       </div>
         </div>

@@ -1,5 +1,5 @@
 /* Runtime model-provider management: list/connect/disconnect API or local providers via app-server control requests. */
-import type { ModelOption, ProviderField, ProviderSummary } from "../types.js";
+import type { ApiModelInfo, ModelOption, ProviderField, ProviderSummary } from "../types.js";
 import { request } from "./control.js";
 
 /**
@@ -121,6 +121,121 @@ export async function disconnectProvider(input: {
     ...(input.providerName ? { provider_name: input.providerName } : {}),
   });
   return reply.providers.map(toProviderSummary);
+}
+
+let apiCatalogCache: { at: number; value: ApiModelInfo[] } | null = null;
+
+/** Public OpenRouter model catalog: context, pricing, modalities and capability flags
+ *  used by the API tab's model cards. Cached for 10 minutes. */
+export async function getApiModelCatalog(): Promise<ApiModelInfo[]> {
+  if (apiCatalogCache && Date.now() - apiCatalogCache.at < 10 * 60_000) return apiCatalogCache.value;
+  try {
+    const response = await fetch("https://openrouter.ai/api/v1/models", {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) return apiCatalogCache?.value ?? [];
+    const body = (await response.json()) as {
+      data?: Array<{
+        id?: string;
+        name?: string;
+        description?: string;
+        context_length?: number;
+        architecture?: {
+          input_modalities?: string[];
+          output_modalities?: string[];
+        };
+        pricing?: Record<string, string | number | null | undefined>;
+        top_provider?: { max_completion_tokens?: number; is_moderated?: boolean };
+        supported_parameters?: string[];
+        is_open_weight?: boolean;
+        hugging_face_id?: string | null;
+        knowledge_cutoff?: string | null;
+        created?: number;
+        reasoning?: {
+          mandatory?: boolean;
+          default_enabled?: boolean;
+          supported_efforts?: string[];
+          default_effort?: string | null;
+        };
+      }>;
+    };
+    const price = (value: string | number | null | undefined): number | null => {
+      if (value === null || value === undefined) return null;
+      const parsed = typeof value === "number" ? value : Number(value);
+      if (!Number.isFinite(parsed) || parsed <= 0) return null;
+      return parsed * 1_000_000;
+    };
+    const value: ApiModelInfo[] = (body.data ?? [])
+      .filter((item) => typeof item.id === "string" && item.id)
+      .map((item) => {
+        const params = new Set(item.supported_parameters ?? []);
+        const inputs = item.architecture?.input_modalities ?? [];
+        const outputs = item.architecture?.output_modalities ?? [];
+        return {
+          provider: "openrouter",
+          id: item.id!,
+          name: item.name || item.id!,
+          description: item.description,
+          contextLength: item.context_length,
+          maxCompletionTokens: item.top_provider?.max_completion_tokens,
+          inputModalities: inputs,
+          outputModalities: outputs,
+          inputPricePerMillion: price(item.pricing?.prompt),
+          outputPricePerMillion: price(item.pricing?.completion),
+          cacheReadPricePerMillion: price(item.pricing?.input_cache_read),
+          cacheWritePricePerMillion: price(item.pricing?.input_cache_write),
+          supportsTools: params.has("tools") || params.has("tool_choice"),
+          supportsVision: inputs.includes("image"),
+          supportsReasoning: params.has("reasoning") || params.has("include_reasoning") || params.has("reasoning_effort") || Boolean(item.reasoning),
+          reasoningSupportedEfforts: item.reasoning?.supported_efforts,
+          reasoningDefaultEffort: item.reasoning?.default_effort ?? null,
+          reasoningMandatory: item.reasoning?.mandatory,
+          reasoningDefaultEnabled: item.reasoning?.default_enabled,
+          supportsStructuredOutputs: params.has("structured_outputs") || params.has("response_format"),
+          supportsParallelToolCalls: params.has("parallel_tool_calls"),
+          isModerated: item.top_provider?.is_moderated,
+          isOpenWeight: item.is_open_weight,
+          huggingFaceId: item.hugging_face_id ?? null,
+          knowledgeCutoff: item.knowledge_cutoff ?? null,
+          created: item.created,
+        };
+      });
+    apiCatalogCache = { at: Date.now(), value };
+    return value;
+  } catch {
+    return apiCatalogCache?.value ?? [];
+  }
+}
+
+/** Context/output limits for an API model handle (OpenRouter catalog). API
+ *  models share one large context window; cap the output reserve so the prompt
+ *  budget does not collapse to a few percent of a 1M window. */
+export async function getApiModelLimits(
+  handle: string,
+): Promise<{
+  contextWindowLimit?: number;
+  maxTokens?: number;
+  supportsReasoning?: boolean;
+  reasoningEfforts?: string[];
+  reasoningDefaultEffort?: string | null;
+} | null> {
+  if (!handle.startsWith("openrouter/")) return null;
+  const id = handle.slice("openrouter/".length);
+  const info = (await getApiModelCatalog()).find((model) => model.id === id);
+  if (!info?.contextLength) return null;
+  const standardEfforts = ["none", "minimal", "low", "medium", "high", "xhigh"];
+  const supported = (info.reasoningSupportedEfforts ?? [])
+    .filter((effort) => standardEfforts.includes(effort))
+    .sort((a, b) => standardEfforts.indexOf(a) - standardEfforts.indexOf(b));
+  const fallbackEfforts = info.reasoningMandatory ? ["low", "medium", "high"] : ["none", "low", "medium", "high"];
+  return {
+    contextWindowLimit: info.contextLength,
+    maxTokens: Math.min(info.maxCompletionTokens ?? 32_768, 32_768),
+    supportsReasoning: Boolean(info.supportsReasoning),
+    reasoningEfforts: supported.length > 0 ? supported : fallbackEfforts,
+    reasoningDefaultEffort: info.reasoningDefaultEffort ?? null,
+  };
 }
 
 /**

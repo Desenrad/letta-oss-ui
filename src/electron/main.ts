@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
+import { homedir } from "node:os";
 import { Readable } from "node:stream";
 import { broadcast, registerIpc } from "./ipc.js";
 import {
@@ -158,32 +159,67 @@ async function unloadLoadedModels(): Promise<void> {
   }
 }
 
-let localModelsBooted = false;
-let resumeLocalAfterPerformance = false;
-let resumeLocalTimer: NodeJS.Timeout | null = null;
-
-async function localModelsActive(): Promise<boolean> {
+function connectedProviderNames(): Set<string> {
   try {
-    const loaded = await getLoadedModels();
-    const strata = await probeStrataModels();
-    return loaded.models.length > 0 || strata.length > 0 || hasPendingLlamaLoad() || isStrataStarting();
+    const root = process.env.LETTA_LOCAL_BACKEND_DIR || join(homedir(), ".letta", "lc-local-backend");
+    const auth = JSON.parse(readFileSync(join(root, "providers", "auth.json"), "utf8")) as {
+      providers?: Record<string, unknown>;
+    };
+    return new Set(Object.keys(auth.providers ?? {}));
   } catch {
-    return false;
+    return new Set();
   }
 }
 
+/** True when the persisted model is a cloud API model whose provider is connected. */
+function apiModelReady(): boolean {
+  const remembered = getSettings().lastModel;
+  if (!remembered || !isRemoteApiHandle(remembered)) return false;
+  const provider = remembered.slice(0, remembered.indexOf("/"));
+  return connectedProviderNames().has(provider);
+}
+
 function bootLocalModels(): void {
-  localModelsBooted = true;
+  // With an API model selected and its provider connected, there is no reason
+  // to boot Strata or llama-server; stop any leftovers and stay lean.
+  if (apiModelReady()) {
+    void Promise.resolve(stopAllLlamaServers()).catch(() => undefined);
+    void stopStrata().catch(() => undefined);
+    broadcast({ type: "models.changed" });
+    return;
+  }
   // After the window exists, so a cold load never delays startup.
   void restoreLastModel().then(() => ensureLlamaCppServerConnected());
   // Bring Strata up in the background if it is the persisted engine.
   void ensureStrataEngine();
 }
 
+let lastPerformanceActive = false;
+let performanceNoticeId = Date.now();
+
 function setupPerformanceMode(): void {
   initPerformance(getSettings().performanceMode, {
     onChange: (status) => {
       broadcast({ type: "performance.updated", status });
+      if (status.active !== lastPerformanceActive) {
+        lastPerformanceActive = status.active;
+        const detail = status.active
+          ? status.startupHold
+            ? "Local model loading is paused until the GPU is free."
+            : "Local models were unloaded to free GPU memory."
+          : "GPU is free again. Local models will not start automatically; load one when you need it.";
+        broadcast({
+          type: "notice",
+          notice: {
+            id: performanceNoticeId++,
+            message: status.active
+              ? `Performance Mode on: ${status.game ?? status.reason}`
+              : "Performance Mode off - GPU is free",
+            kind: "info",
+            detail,
+          },
+        });
+      }
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.setTitle(
           status.active
@@ -193,34 +229,12 @@ function setupPerformanceMode(): void {
       }
     },
     onEngage: async () => {
-      if (resumeLocalTimer) {
-        clearTimeout(resumeLocalTimer);
-        resumeLocalTimer = null;
-      }
-      resumeLocalAfterPerformance = await localModelsActive();
       // Free Strata/llama/Ollama VRAM while a game or heavy GPU workload runs.
       await unloadLoadedModels();
     },
     onRelease: async () => {
-      if (resumeLocalTimer) {
-        clearTimeout(resumeLocalTimer);
-        resumeLocalTimer = null;
-      }
-      if (!localModelsBooted) {
-        bootLocalModels();
-        return;
-      }
-      if (!resumeLocalAfterPerformance) return;
-      resumeLocalAfterPerformance = false;
-      // Settle delay so a game exit/relaunch does not immediately re-claim VRAM.
-      resumeLocalTimer = setTimeout(() => {
-        resumeLocalTimer = null;
-        if (getPerformanceStatus().active) return;
-        void localModelsActive().then((activeNow) => {
-          if (activeNow || getPerformanceStatus().active) return;
-          bootLocalModels();
-        });
-      }, 20_000);
+      // Never auto-load a model or Strata when performance mode ends. The user
+      // starts the LLM explicitly when they need it.
     },
   });
 }
@@ -340,8 +354,15 @@ function preloadPromptCache(): void {
  * the preset up before the first send instead of failing into a dead endpoint.
  * Runs in the background so a cold load never delays startup.
  */
+function isRemoteApiHandle(handle: string | undefined | null): boolean {
+  if (!handle || !handle.includes("/")) return false;
+  const provider = handle.slice(0, handle.indexOf("/"));
+  return !["llama.cpp", "llama-cpp", "ollama", "lmstudio", "openai-compatible"].includes(provider);
+}
+
 async function ensureStrataEngine(): Promise<void> {
   if (getSettings().localEngine !== "strata") return;
+  if (apiModelReady()) return;
   try {
     const up = await probeStrataModels();
     if (up.length === 0) {
@@ -382,6 +403,10 @@ async function ensureStrataEngine(): Promise<void> {
       clearInterval(tick);
       broadcast({ type: "model.preloading", active: false });
       if (!result.ok) {
+        if (result.cancelled) {
+          console.log(`strata load paused: ${result.error ?? "game started"}`);
+          return;
+        }
         broadcast({
           type: "notice",
           notice: {
@@ -430,6 +455,8 @@ async function ensureLlamaCppServerConnected(): Promise<void> {
 async function restoreLastModel(): Promise<void> {
   const settings = getSettings();
   const remembered = settings.lastModel;
+  // API-billed models run in the cloud; do not boot a local engine for them.
+  if (isRemoteApiHandle(remembered)) return;
   // Strata (OpenAI-compatible) models are owned by the Strata engine on :8091,
   // not llama-server/GGUF disk; loading them through fit.ts fails with file not found.
   if (settings.localEngine === "strata" && remembered?.startsWith("openai-compatible/")) {
@@ -497,7 +524,7 @@ async function restoreLastModel(): Promise<void> {
   // touched; an unrelated process on the port is left to loadModel's error.
   const portOwner = (await getLoadedModels()).models.find((model) => model.port === port);
   let result = await loadModel(path, settings.contextWindowLimit);
-  if (!result.ok && portOwner) {
+  if (!result.ok && !result.cancelled && portOwner) {
     await unloadModel(portOwner.name).catch(() => undefined);
     result = await loadModel(path, settings.contextWindowLimit);
   }
@@ -518,16 +545,24 @@ async function restoreLastModel(): Promise<void> {
           kind: "done",
           detail: `Ready in ${elapsed()}s`,
         }
-      : {
-          id: 1,
-          message: `Could not load ${name}`,
-          kind: "error",
-          detail: result.detail ?? "unknown error",
-        },
+      : result.cancelled
+        ? {
+            id: 1,
+            message: `${name} load paused for Performance Mode`,
+            kind: "info",
+            detail: result.detail ?? "A game started while the model was loading.",
+          }
+        : {
+            id: 1,
+            message: `Could not load ${name}`,
+            kind: "error",
+            detail: result.detail ?? "unknown error",
+          },
   });
   if (!result.ok) {
     broadcast({ type: "model.preloading", active: false });
-    console.error(`could not restore ${path}: ${result.detail ?? "unknown"}`);
+    if (result.cancelled) console.log(`restore paused: ${result.detail ?? "game started"}`);
+    else console.error(`could not restore ${path}: ${result.detail ?? "unknown"}`);
   }
   // What is remembered is the served id, the only handle the harness can
   // resolve; a path saved here is what produced "Unknown model ... llama-cpp".

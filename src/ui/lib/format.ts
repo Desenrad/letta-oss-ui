@@ -445,17 +445,15 @@ export function describeToolCallParts(
   const path = inputPath(input);
   const fileChange = extractToolFileChange(name, input);
   if (fileChange) {
-    const showCounts = !path || isCodePath(path);
     return {
       label: fileChange.label,
       target: fileChange.target,
-      added: showCounts ? textLineCount(fileChange.addedText) : 0,
-      removed: showCounts ? textLineCount(fileChange.removedText) : 0,
+      added: textLineCount(fileChange.addedText),
+      removed: textLineCount(fileChange.removedText),
     };
   }
   const size = changeSize(input);
-  const changed = { added: size?.added ?? 0, removed: size?.removed ?? 0 };
-  const counts = path && !isCodePath(path) ? plain : changed;
+  const counts = { added: size?.added ?? 0, removed: size?.removed ?? 0 };
 
   if ((short.includes("delete") || short.includes("remove") || short.includes("unlink")) && path) {
     return { label: "Delete", target: baseName(path), ...plain };

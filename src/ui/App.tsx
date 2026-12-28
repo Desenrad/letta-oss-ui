@@ -6,7 +6,7 @@
  * recovery banner, developer-mode Ctrl+Shift+J toggle + red border/watermark
  * overlay, notices, onboarding and optional build watermark.
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AgentSettingsDialog } from "./components/AgentSettingsDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConnectionBanner } from "./components/ConnectionBanner";
@@ -49,6 +49,59 @@ function useNoticeChime(): void {
     void playChime("notify");
   }, [id, kind, message]);
 }
+function DreamSendGate() {
+  const prompt = useAppStore((state) => state.dreamPrompt);
+  const dismissDreamPrompt = useAppStore((state) => state.dismissDreamPrompt);
+  const pauseDreamAndSend = useAppStore((state) => state.pauseDreamAndSend);
+  const [busy, setBusy] = useState(false);
+  if (!prompt) return null;
+  return (
+    <div className="fixed inset-0 z-[160] flex items-center justify-center bg-black/55 p-4" role="dialog" aria-modal="true" aria-label="Dream is using the local model">
+      <div className="w-full max-w-md rounded-xl border border-accent/40 bg-surface p-4 shadow-elevated">
+        <div className="flex items-center gap-2">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+          <h2 className="text-sm font-semibold text-ink-900">Dream is using the local model/GPU</h2>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-ink-700">
+          Dream is reviewing recent conversation and updating memory. This usually takes about a minute and uses the
+          GPU/model at full speed. Sending another message now would compete with it and slow both down.
+        </p>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            className="chip justify-center"
+            onClick={() => {
+              dismissDreamPrompt();
+              useAppStore.getState().setNotice(
+                "Message not sent",
+                "info",
+                "Your draft is still in the composer. Send it after Dream finishes, or pause Dream next time.",
+              );
+            }}
+          >
+            Let Dream finish
+          </button>
+          <button
+            type="button"
+            className="chip justify-center border-warning/50 bg-warning/10 text-warning disabled:opacity-50"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void pauseDreamAndSend().finally(() => setBusy(false));
+            }}
+          >
+            {busy ? "Pausing Dream..." : "Pause Dream & send now"}
+          </button>
+        </div>
+        <p className="mt-2 text-[10px] leading-relaxed text-muted">
+          Let Dream finish keeps your text in the composer. Pause stops this Dream pass and lets your message run;
+          automatic Dream stays paused until your next turn ends.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const view = useAppStore((state) => state.view);
   const sidebarHidden = useAppStore((state) => state.sidebarHidden);
@@ -142,6 +195,20 @@ export default function App() {
       <AudioToast />
       <NoticeStack />
       <CommandConsole />
+      <DreamSendGate />
+      {developerMode ? (
+        <button
+          type="button"
+          data-dev-ignore="true"
+          className="fixed bottom-3 left-3 z-[150] rounded-md border border-border bg-surface-secondary/95 px-2.5 py-1.5 text-[11px] font-medium text-ink-700 shadow-soft backdrop-blur hover:border-accent/50 hover:text-accent"
+          title="Relaunch the app cleanly"
+          onClick={() => {
+            void window.bridge.cleanRestart();
+          }}
+        >
+          Clean restart
+        </button>
+      ) : null}
       <Onboarding />
       {developerMode ? (
         <div

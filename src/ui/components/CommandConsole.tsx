@@ -28,6 +28,7 @@ export function CommandConsole() {
   const activeId = useAppStore((state) => state.activeId);
   const chat = useAppStore((state) => (state.activeId ? state.chats[state.activeId] : undefined));
   const backgroundConsole = useAppStore((state) => state.commandConsole);
+  const showConsole = useAppStore((state) => state.settings?.showCommandConsole ?? false);
   const previewConsole = useDesignPreview((state) => state.commandConsole);
   const [view, setView] = useState<ConsoleView | null>(null);
   const [fading, setFading] = useState(false);
@@ -77,7 +78,7 @@ export function CommandConsole() {
 
   // Output of hidden background commands (e.g. Strata launcher / engine load).
   useEffect(() => {
-    if (previewConsole || !backgroundConsole || backgroundConsole.id === dismissedKey) return;
+    if (!showConsole || previewConsole || !backgroundConsole || backgroundConsole.id === dismissedKey) return;
     setFading(false);
     setView({
       key: backgroundConsole.id,
@@ -90,11 +91,11 @@ export function CommandConsole() {
     if (backgroundConsole.running) clearTimers();
     else scheduleFade(backgroundConsole.id);
     return () => clearTimers();
-  }, [backgroundConsole, dismissedKey, previewConsole]);
+  }, [backgroundConsole, dismissedKey, previewConsole, showConsole]);
 
   // Shell tool commands from the active chat.
   useEffect(() => {
-    if (previewConsole || backgroundConsole || !activeId || !lastTool || lastTool.key === dismissedKey) return;
+    if (!showConsole || previewConsole || backgroundConsole || !activeId || !lastTool || lastTool.key === dismissedKey) return;
     const running = !lastTool.result || lastTool.status === "streaming";
     setFading(false);
     setView({
@@ -108,11 +109,18 @@ export function CommandConsole() {
     if (running) clearTimers();
     else scheduleFade(lastTool.key);
     return () => clearTimers();
-  }, [activeId, backgroundConsole, dismissedKey, lastTool, previewConsole]);
+  }, [activeId, backgroundConsole, dismissedKey, lastTool, previewConsole, showConsole]);
+
+  // Turning the setting off clears any console already on screen.
+  useEffect(() => {
+    if (showConsole || previewConsole) return;
+    clearTimers();
+    setView(null);
+  }, [showConsole, previewConsole]);
 
   useEffect(() => () => clearTimers(), []);
 
-  if (!view) return null;
+  if (!view || (!showConsole && !previewConsole)) return null;
   const allLines = view.output.replace(/\r/g, "").split("\n");
   while (allLines.length > 0 && allLines[allLines.length - 1] === "") allLines.pop();
   const hiddenCount = Math.max(0, allLines.length - 15);

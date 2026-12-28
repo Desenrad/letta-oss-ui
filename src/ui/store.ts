@@ -89,7 +89,7 @@ export type MemoryState = {
   files: MemoryFile[];
 };
 
-export type SettingsTab = "connection" | "providers" | "presets" | "permissions" | "toolset" | "voice" | "wire" | "remote" | "usage" | "dream" | "features";
+export type SettingsTab = "connection" | "providers" | "presets" | "permissions" | "toolset" | "voice" | "wire" | "remote" | "usage" | "dream" | "features" | "developer";
 export type SearchMode = "auto" | "always" | "off";
 
 const EMPTY_CHAT: ChatState = {
@@ -181,7 +181,7 @@ type AppState = {
   /** Remove the highlighted target line from the open code pane. */
   clearPaneLine: () => void;
   closePane: () => void;
-  savePane: (text: string) => Promise<void>;
+  savePane: (text: string, path?: string, silent?: boolean) => Promise<void>;
   /** Adopt text that changed on disk without writing it back. */
   setPaneText: (text: string) => void;
   addReference: (reference: FileRef) => void;
@@ -196,6 +196,9 @@ type AppState = {
    * and a finished turn can overlap, and the older message used to vanish.
    */
   notices: AppNotice[];
+  /** Session history of error/warning notices, kept after toasts expire. */
+  diagnostics: AppNotice[];
+  clearDiagnostics: () => void;
   settingsOpen: boolean;
   settingsTab: SettingsTab;
   newAgentOpen: boolean;
@@ -293,6 +296,7 @@ type AppState = {
     outbound?: string,
     attachments?: string[],
     supervisor?: SupervisorMode,
+    bypassDream?: boolean,
   ) => Promise<void>;
   /** Harness-level long research/task supervisor state per chat. */
   supervisors: Record<string, SupervisorState>;
@@ -351,6 +355,24 @@ type AppState = {
   setSettingsOpen: (open: boolean) => void;
   setNewAgentOpen: (open: boolean, mode?: "create" | "import") => void;
   setAgentSettingsOpen: (open: boolean) => void;
+  /** A send held while Dream is using the local model; resolved by the user. */
+  dreamPrompt: {
+    rawText: string;
+    outboundText?: string;
+    attachments?: string[];
+    supervisor?: SupervisorMode;
+  } | null;
+  /** Manual Dream request deferred until active turns finish. */
+  pendingDream: { agentId: string; conversationId: string; args?: string } | null;
+  /** While true, auto/manual Dream waits until the user's next turn ends. */
+  dreamPausedUntilTurnEnd: boolean;
+  dismissDreamPrompt: () => void;
+  pauseDreamAndSend: () => Promise<void>;
+  requestDream: (
+    agentId: string,
+    conversationId: string,
+    args?: string,
+  ) => Promise<{ ok: boolean; output?: string; error?: string; queued?: boolean }>;
 };
 
 function errorMessage(error: unknown): string {
@@ -723,6 +745,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   messageStats: readMessageStats(),
   references: [],
   notices: [],
+  diagnostics: [],
   commandConsole: null,
   settingsOpen: false,
   settingsTab: "connection",
@@ -1075,6 +1098,18 @@ export const useAppStore = create<AppState>((set, get) => ({
           });
           setTimeout(() => void get().resumeSupervisor(event.conversationId), 250);
         }
+        // When the last running turn ends, release a paused Dream and start any
+        // manual Dream request that was queued behind the turn.
+        setTimeout(() => {
+          const state = get();
+          if (Object.values(state.chats).some((chat) => chat.running)) return;
+          if (state.dreamPausedUntilTurnEnd) set({ dreamPausedUntilTurnEnd: false });
+          const queued = state.pendingDream;
+          if (queued) {
+            set({ pendingDream: null });
+            void state.requestDream(queued.agentId, queued.conversationId, queued.args);
+          }
+        }, 350);
         // Reconcile live stream rows with persisted history right away; live
         // stream deltas can use synthetic keys, so leaving them until the idle
         // poll made completed turns flash duplicated reasoning/tool rows.
@@ -1233,27 +1268,34 @@ export const useAppStore = create<AppState>((set, get) => ({
         void get().loadProviders();
         break;
       case "notice": {
-        // Main-process jobs (the startup model load) reuse the same toast. The
-        // sender keeps one fixed id per job, so a repeated progress event has to
-        // update its toast in place while a changed message re-arms the timer.
+        // Main-process jobs (startup model / Strata loads) keep one fixed source
+        // id while emitting progress every second. Retain that source id on the
+        // toast so repeated progress updates replace the same toast instead of
+        // stacking one per tick, and an outcome replaces its progress toast.
         const { notice } = event;
+        const sourceId = notice.id;
         set((state) => {
-          const existing = state.notices.find((item) => item.id === notice.id);
+          const existing = state.notices.find(
+            (item) => item.sourceId === sourceId || item.id === sourceId,
+          );
           // Same message: refresh the progress text, keep the id and its timer.
           if (existing && existing.message === notice.message && existing.kind === notice.kind) {
             return {
               notices: state.notices.map((item) =>
-                item.id === notice.id
+                item.id === existing.id
                   ? { ...item, detail: notice.detail, progress: notice.progress }
                   : item,
               ),
             };
           }
-          // New message or outcome: a fresh id, so the timer and chime re-arm.
+          // New message or outcome: replace this job's previous toast and give
+          // the result a fresh store id so the timer and chime re-arm.
           return {
             notices: [
-              ...state.notices.filter((item) => item.id !== notice.id),
-              { ...notice, id: nextNoticeId() },
+              ...state.notices.filter(
+                (item) => item.sourceId !== sourceId && item.id !== sourceId,
+              ),
+              { ...notice, id: nextNoticeId(), sourceId },
             ].slice(-MAX_NOTICES),
           };
         });
@@ -1568,10 +1610,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       // engine actually serves (Strata /v1/models or llama/Ollama capabilities).
       // Never assume a fixed 128K/256K: query the authoritative served window.
       let engineWindow: number | undefined;
+      let engineMaxTokens: number | undefined;
       try {
         const isLocal = get().connection?.backend === "local" || get().settings?.backend === "local";
         if (isLocal) {
           const handle = selectModel(get(), conversationId) ?? "";
+          if (handle && !handle.startsWith("openai-compatible/") && !isLocalProvider(handle)) {
+            const limits = await api.getApiModelLimits(handle).catch(() => null);
+            if (limits?.contextWindowLimit) engineWindow = limits.contextWindowLimit;
+            if (limits?.maxTokens) engineMaxTokens = limits.maxTokens;
+          }
           // Strata models: while the engine is down/loading, capabilities can
           // report a placeholder window instead of the served 256K context.
           // Never overwrite a conversation's context limit from that fallback.
@@ -1615,18 +1663,25 @@ export const useAppStore = create<AppState>((set, get) => ({
       } catch {
         // capabilities unavailable; keep backend reported limit
       }
-      const needsContextSync =
+      const windowChanged =
         engineWindow !== undefined &&
         history.contextWindowLimit !== undefined &&
         history.contextWindowLimit !== engineWindow;
-      if (needsContextSync && engineWindow) {
-        const syncedWindow = engineWindow;
+      const reserveChanged =
+        engineMaxTokens !== undefined &&
+        history.maxTokens !== undefined &&
+        history.maxTokens !== engineMaxTokens;
+      const syncedWindow = engineWindow ?? history.contextWindowLimit;
+      if ((windowChanged || reserveChanged) && syncedWindow) {
         void api
-          .updateConversationContext(conversationId, syncedWindow)
+          .updateConversationContext(conversationId, syncedWindow, engineMaxTokens ?? history.maxTokens)
           .then((result) => {
             if (result.ok) {
               set((state) =>
-                patchChat(state, conversationId, () => ({ contextWindowLimit: syncedWindow })),
+                patchChat(state, conversationId, () => ({
+                  contextWindowLimit: syncedWindow,
+                  ...(engineMaxTokens !== undefined ? { maxTokens: engineMaxTokens } : {}),
+                })),
               );
             }
           })
@@ -1639,7 +1694,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           loading: false,
           hasMore: history.hasMore,
           contextWindowLimit: engineWindow ?? history.contextWindowLimit,
-          maxTokens: history.maxTokens,
+          maxTokens: engineMaxTokens ?? history.maxTokens,
           running: history.running,
           activity: history.running ? (chat.activity ?? history.activity) : null,
           approvals: history.approvals,
@@ -1666,11 +1721,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   // Creates the conversation/optimistic row when needed, attaches media notes
   // and preset blocks, queues mid-turn sends, reconciles streamed rows and
   // restores the draft on failure.
-  send: async (rawText, outboundText, attachments, supervisor) => {
+  send: async (rawText, outboundText, attachments, supervisor, bypassDream = false) => {
     const text = rawText.trim();
     const state = get();
     const { agentId, activeId } = state;
     if (!text || !agentId) return;
+    if (!bypassDream) {
+      const runningDream = state.subagents.some(
+        (item) => item.subagentType === "reflection" && item.subagentStatus === "running",
+      );
+      if (runningDream && !state.dreamPausedUntilTurnEnd) {
+        set({ dreamPrompt: { rawText, outboundText, attachments, supervisor } });
+        return;
+      }
+    }
     const key = activeId ?? NEW_CHAT;
     // Presets shape this turn and the ones after it, so they are appended here
     // rather than pasted into the draft: the bubble keeps the user's words, and
@@ -2165,16 +2229,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ rightPane: { path: pane.path, text } });
   },
 
-  savePane: async (text) => {
-    const pane = get().rightPane;
-    if (!pane?.path) return;
-    const result = await api.writeTextFile(pane.path, text);
-    set({
-      rightPane: { path: pane.path, text },
+  savePane: async (text, targetPath, silent = false) => {
+    const target = targetPath ?? get().rightPane?.path;
+    if (!target) return;
+    const result = await api.writeTextFile(target, text);
+    set((state) => ({
+      ...(state.rightPane?.path === target ? { rightPane: { ...state.rightPane, text } } : {}),
       notices: result.ok
-        ? pushNotice(get().notices, "Saved", "done", pane.path)
-        : pushNotice(get().notices, result.error ?? "could not save", "error"),
-    });
+        ? silent
+          ? state.notices
+          : pushNotice(state.notices, "Saved", "done", target)
+        : pushNotice(state.notices, result.error ?? "could not save", "error"),
+    }));
   },
 
   addReference: (reference) =>
@@ -2442,6 +2508,27 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((current) => ({
       modelOverrides: { ...current.modelOverrides, [current.activeId ?? NEW_CHAT]: handle },
     }));
+    if (isRemoteApiModel(handle)) {
+      // Switching to a cloud/API model must free the GPU/VRAM held by local engines.
+      void api
+        .unloadLocalModels()
+        .then((result) => {
+          const freed = [
+            ...(result.unloaded ?? []),
+            ...(result.strataStopped ? ["Strata model"] : []),
+          ];
+          if (freed.length > 0) {
+            get().setNotice(
+              "Local model unloaded",
+              "info",
+              `Switched to API model ${handle}. Freed GPU memory from ${freed.join(", ")}.`,
+            );
+          } else if (!result.ok) {
+            get().setNotice("Could not unload local model", "error", result.error);
+          }
+        })
+        .catch(() => undefined);
+    }
     // Remember it in settings too: the picker lists it while nothing serves it,
     // and the app brings llama-server back up with it on the next launch.
     void get().saveSettings({ lastModel: handle }).catch(() => undefined);
@@ -2519,11 +2606,82 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   dismissNotice: (id) =>
     set((state) => ({ notices: state.notices.filter((notice) => notice.id !== id) })),
+  clearDiagnostics: () =>
+    set((state) => ({
+      diagnostics: [],
+      notices: state.notices.filter((notice) => notice.kind !== "error" && notice.kind !== "warning"),
+    })),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setNewAgentOpen: (newAgentOpen, mode) =>
     set((state) => ({ newAgentOpen, newAgentMode: mode ?? (newAgentOpen ? state.newAgentMode : "create") })),
   setAgentSettingsOpen: (agentSettingsOpen) => set({ agentSettingsOpen }),
+  dreamPrompt: null,
+  pendingDream: null,
+  dreamPausedUntilTurnEnd: false,
+  dismissDreamPrompt: () => set({ dreamPrompt: null }),
+  pauseDreamAndSend: async () => {
+    const pending = get().dreamPrompt;
+    const agentId = get().agentId;
+    if (!pending || !agentId) return;
+    set({ dreamPrompt: null });
+    const result = await api.pauseDream(agentId).catch((error: unknown) => ({
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    if (!result.ok) {
+      set({ dreamPrompt: pending });
+      get().setNotice("Could not pause Dream", "error", result.error);
+      return;
+    }
+    set({ dreamPausedUntilTurnEnd: true });
+    get().setNotice("Dream paused", "info", "Dream will stay paused until this turn ends.");
+    await get().send(pending.rawText, pending.outboundText, pending.attachments, pending.supervisor, true);
+  },
+  requestDream: async (agentId, conversationId, args) => {
+    const reflection = get().subagents.find(
+      (item) => item.subagentType === "reflection" && item.subagentStatus === "running",
+    );
+    if (reflection) {
+      get().setNotice("Dream is already running", "info", "Wait for the current Dream pass to finish.");
+      return { ok: false, error: "Dream is already running." };
+    }
+    const activeTurns = Object.values(get().chats).some((chat) => chat.running);
+    if (activeTurns) {
+      set({ pendingDream: { agentId, conversationId, args } });
+      get().setNotice("Dream queued", "info", "A chat turn is still running. Dream will start after it ends.");
+      return { ok: true, queued: true };
+    }
+    const result = await api.runDream(agentId, conversationId, args);
+    if (result.ok) {
+      get().setNotice(
+        "Dream started",
+        "info",
+        "Dream is using the local model and GPU for about a minute. Sending a message will wait until it finishes.",
+      );
+      void get().refreshSubagents(agentId);
+    } else {
+      get().setNotice("Could not start Dream", "error", result.error);
+    }
+    return result;
+  },
 }));
+
+// Capture error/warning notices in the diagnostics history even after their
+// toast expires; the debug error button reads both live notices and this list.
+const MAX_DIAGNOSTICS = 60;
+useAppStore.subscribe((state) => {
+  const active = state.notices.filter((notice) => notice.kind === "error" || notice.kind === "warning");
+  const missing = active.filter((notice) => !state.diagnostics.some((item) => item.id === notice.id));
+  if (missing.length === 0) return;
+  const next = [...state.diagnostics];
+  for (const notice of missing) {
+    const entry = { ...notice, at: notice.at ?? Date.now() };
+    const previous = next.findIndex((item) => item.message === entry.message && item.kind === entry.kind);
+    if (previous >= 0) next.splice(previous, 1);
+    next.push(entry);
+  }
+  useAppStore.setState({ diagnostics: next.slice(-MAX_DIAGNOSTICS) });
+});
 
 // --- Selectors --------------------------------------------------------------
 
@@ -2604,6 +2762,12 @@ function providerKey(handle: string): [string, string] {
 /** Whether the handle addresses a model served by a local server. */
 function isLocalProvider(handle: string): boolean {
   return LOCAL_PROVIDERS.has(providerKey(handle)[0]);
+}
+
+/** API-billed cloud model (openrouter/openai/anthropic/...), not a local server. */
+function isRemoteApiModel(handle: string): boolean {
+  const provider = providerKey(handle)[0];
+  return Boolean(provider) && provider !== "openai-compatible" && !LOCAL_PROVIDERS.has(provider);
 }
 
 /** Whether the catalog already lists the handle under any provider spelling. */

@@ -142,8 +142,8 @@ describe("describeToolCallParts", () => {
   });
 });
 
-describe("notes and non-code change counts", () => {
-  it("never shows +/- counts on setNotes or markdown/text files", () => {
+describe("tool change counts", () => {
+  it("keeps notes plain but shows +/- counts for markdown/text/code file writes", () => {
     const write = describeToolCallParts(
       "setNotes",
       { operation: "append_section", section: "## Research backlog", text: "one\ntwo\nthree" },
@@ -153,13 +153,13 @@ describe("notes and non-code change counts", () => {
     const read = describeToolCallParts("setNotes", { operation: "read" }, "The notes are empty.");
     expect(read).toMatchObject({ label: "Notes", added: 0, removed: 0 });
     const markdown = describeToolCallParts("Write", { file_path: "notes/todo.md", content: "a\nb\nc" });
-    expect(markdown).toMatchObject({ label: "Write", added: 0, removed: 0 });
+    expect(markdown).toMatchObject({ label: "Write", added: 3, removed: 0 });
     const textFile = describeToolCallParts("Edit", {
       file_path: "C:/tmp/log.txt",
       old_string: "old",
       new_string: "new",
     });
-    expect(textFile).toMatchObject({ label: "Edit", added: 0, removed: 0 });
+    expect(textFile).toMatchObject({ label: "Edit", added: 1, removed: 1 });
     const code = describeToolCallParts("Write", { file_path: "src/a.ts", content: "a\nb\nc" });
     expect(code).toMatchObject({ label: "Write", added: 3 });
   });
