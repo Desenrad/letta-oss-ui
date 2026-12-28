@@ -110,13 +110,28 @@ export function startPortalBridge(options: {
   loadPortalConversation?: (
     conversationId: string,
     limit: number,
-  ) => Promise<{ ok: boolean; conversation?: Record<string, unknown>; rows?: Array<Record<string, unknown>>; cwd?: string | null; error?: string }>;
+  ) => Promise<{
+    ok: boolean;
+    conversation?: Record<string, unknown>;
+    rows?: Array<Record<string, unknown>>;
+    cwd?: string | null;
+    contextWindowLimit?: number | null;
+    contextPromptBudget?: number | null;
+    maxTokens?: number | null;
+    error?: string;
+  }>;
   /** Authoritative delete from the phone; removes the desktop local conversation. */
   deletePortalConversation?: (conversationId: string) => Promise<void>;
   /** Confirm a phone-sent message was stored in the desktop transcript. */
   verifyPortalMessage?: (conversationId: string, probe: string) => Promise<{ ok: boolean; messageId?: string }>;
   /** Whether a conversation still exists and its revision stamp. */
   portalConversationState?: (conversationId: string) => Promise<{ exists: boolean; rev?: string }>;
+  /** Live model/engine/API status for the phone status bar. */
+  getPortalState?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
+  /** Connected API models with catalog metadata for the phone Cookbook. */
+  getPortalApiModels?: (query: { q?: string; provider?: string; limit?: number }) => Promise<Record<string, unknown>> | Record<string, unknown>;
+  /** Select/persist an API model (or other listed model) from the phone. */
+  selectPortalModel?: (handle: string) => Promise<{ ok: boolean; model?: string; error?: string }>;
   log?: (line: string) => void;
 }): PortalBridge {
   const subscribers = new Set<Subscriber>();
@@ -473,6 +488,47 @@ export function startPortalBridge(options: {
           req.on("close", () => {
             subscribers.delete(sub);
           });
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/portal/state") {
+          try {
+            const state = (await options.getPortalState?.()) ?? { ok: false, error: "state unsupported" };
+            sendJson(res, 200, { ok: true, ...state });
+          } catch (error) {
+            sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/portal/api-models") {
+          try {
+            const q = (url.searchParams.get("q") ?? "").trim();
+            const provider = (url.searchParams.get("provider") ?? "").trim();
+            const limit = Math.max(1, Math.min(2000, Number(url.searchParams.get("limit") || 1000) || 1000));
+            const result = (await options.getPortalApiModels?.({ q, provider, limit })) ?? {
+              ok: false,
+              models: [],
+              providers: [],
+              error: "API model browsing unsupported",
+            };
+            sendJson(res, 200, result);
+          } catch (error) {
+            sendJson(res, 500, { ok: false, models: [], providers: [], error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/portal/select-model") {
+          try {
+            const body = await readJson(req);
+            const model = typeof body.model === "string" ? body.model.trim() : "";
+            if (!model) {
+              sendJson(res, 400, { ok: false, error: "model required" });
+              return;
+            }
+            const result = (await options.selectPortalModel?.(model)) ?? { ok: false, error: "model selection unsupported" };
+            sendJson(res, result.ok ? 200 : 400, result);
+          } catch (error) {
+            sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
           return;
         }
         sendJson(res, 404, { error: "not found" });

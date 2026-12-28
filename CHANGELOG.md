@@ -47,6 +47,13 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Fixed all ESLint errors (no-useless-assignment, unused vars, empty catches, hook order in markdown, config types, preserve-caught-error) and scoped the React Compiler advisory rules as non-blocking in eslint.config.js.
 - Made unload-on-quit integration tests skip automatically when the local llama binary/GGUF or Ollama model is unavailable (they previously failed in CI/other environments).
 - Verified `bun run check` (typecheck + lint + 202 tests) and production build both pass.
+### Portal: engine start status, API model browser, status bar, context and resend
+- Portal backend Strata now targets desktop port 8091 with the Qwen4 preset; model load/unload runs as a background job with live stage messages, elapsed feedback and a progress panel on Models.
+- Desktop portal bridge exposes `/portal/state`, `/portal/api-models` and `/portal/select-model`; portal status bar shows LOCAL up/down and API selected/usable state, polled every 5s.
+- Web portal API Models section supports search, provider filtering, context/price/capability metadata and selecting an API model (persisted to desktop settings/agent; used for portal sends).
+- Chat context ring now uses the desktop prompt budget and full window from conversation history instead of only settings.json.
+- Added a Resend button on portal user messages.
+- Portal mobile memory map starfield matches the single-sphere shell.
 ### Final voice polish
 - Voice capture timing & sensitivity settings moved beneath Speed in Settings > Voice and collapsed into a details panel (open only when needed).
 - Fresh-install defaults locked by tests: pause 3s, no-speech reset 9s, max phrase 60s, wake follow-up 15s, RMS threshold 0.012, with range clamps.

@@ -35,7 +35,7 @@ import {
   stopAllLlamaServers,
   unloadModel,
 } from "./libs/fit.js";
-import { connectLlamaCppProvider, connectProvider } from "./libs/providers.js";
+import { connectLlamaCppProvider, connectProvider, getApiModelCatalog, listModels } from "./libs/providers.js";
 import { ensureStrata, isStrataStarting, probeStrataModels, setStrataConsoleEmitter, stopStrata, STRATA_BASE_URL } from "./libs/strata.js";
 import { getConversationCwd, getPortalSearchMode, getSettings, updateSettings } from "./libs/settings.js";
 import {
@@ -45,7 +45,7 @@ import {
   stopPerformance,
 } from "./libs/performance.js";
 import { ensureBundledSkills } from "./libs/bundledSkills.js";
-import { deleteConversation as deleteRuntimeConversation, disconnect, initRuntime, listConversations as listRuntimeConversations, loadHistory as loadRuntimeHistory, sendMessage, stopTurn, warmupAgent } from "./libs/runtime.js";
+import { deleteConversation as deleteRuntimeConversation, disconnect, initRuntime, listConversations as listRuntimeConversations, loadHistory as loadRuntimeHistory, sendMessage, stopTurn, updateAgent, warmupAgent } from "./libs/runtime.js";
 import { visibleUserText } from "./libs/transcript.js";
 import { registerLocalSendHandler, startPortalBridge, type PortalBridge } from "./libs/portal-bridge.js";
 import { duckduckgoBrowserSearch, googleBrowserSearch } from "./libs/browserSearch.js";
@@ -1096,6 +1096,18 @@ if (!app.requestSingleInstanceLock()) {
       return requestingOrigin.startsWith(DEV_URL) || requestingOrigin.startsWith("file://");
     });
     const portalTurns = new Set<string>();
+    let portalModelCache: { at: number; models: Awaited<ReturnType<typeof listModels>> } | null = null;
+    const isPortalApiHandle = (handle: string): boolean => {
+      if (!handle || !handle.includes("/")) return false;
+      const prefix = handle.slice(0, handle.indexOf("/"));
+      return !["llama.cpp", "llama-cpp", "ollama", "lmstudio", "openai-compatible"].includes(prefix);
+    };
+    const portalModels = async () => {
+      if (portalModelCache && Date.now() - portalModelCache.at < 4000) return portalModelCache.models;
+      const models = await listModels(false).catch(() => []);
+      portalModelCache = { at: Date.now(), models };
+      return models;
+    };
     portalBridge = startPortalBridge({
       port: Number(process.env.OSS_UI_PORTAL_BRIDGE_PORT ?? 9881),
       send: async (input) => {
@@ -1145,6 +1157,16 @@ if (!app.requestSingleInstanceLock()) {
         const meta = list.find((item) => item.id === conversationId && !item.archived);
         if (!meta) return { ok: false, error: "conversation no longer exists on the desktop" };
         const history = await loadRuntimeHistory(conversationId, limit);
+        const fullWindow = history.contextWindowLimit ?? null;
+        const outputReserve = history.maxTokens ?? 0;
+        const modelHandle = String((meta as { model?: string }).model || getSettings().lastModel || "");
+        const apiModel = isPortalApiHandle(modelHandle);
+        const reserve = apiModel
+          ? outputReserve > 0
+            ? Math.min(outputReserve, 32 * 1024)
+            : 32 * 1024
+          : outputReserve;
+        const promptBudget = fullWindow !== null ? Math.max(1024, fullWindow - reserve) : null;
         return {
           ok: true,
           conversation: {
@@ -1157,6 +1179,9 @@ if (!app.requestSingleInstanceLock()) {
             rawConversationTiming(conversationId),
           ),
           cwd: getConversationCwd(conversationId) ?? null,
+          contextWindowLimit: fullWindow,
+          contextPromptBudget: promptBudget,
+          maxTokens: history.maxTokens ?? null,
         };
       },
       deletePortalConversation: async (conversationId) => {
@@ -1179,6 +1204,89 @@ if (!app.requestSingleInstanceLock()) {
         const meta = list.find((item) => item.id === conversationId && !item.archived);
         if (!meta) return { exists: false };
         return { exists: true, rev: `${meta.id}:${meta.updatedAt ?? ""}:${meta.title ?? ""}` };
+      },
+      getPortalState: async () => {
+        const settings = getSettings();
+        const selected = settings.lastModel || "";
+        const models = await portalModels();
+        const apiModels = models.filter((model) => isPortalApiHandle(model.handle));
+        const apiReady = Boolean(
+          isPortalApiHandle(selected) && apiModels.some((model) => model.handle === selected),
+        );
+        const loaded = await getLoadedModels().catch(() => ({ models: [] as Array<{ name: string; port?: number }> }));
+        const strataModels = await probeStrataModels().catch(() => []);
+        const localModels = loaded.models.map((model) => ({ name: model.name, port: model.port ?? null }));
+        return {
+          lastModel: selected,
+          localEngine: settings.localEngine,
+          contextWindowLimit: settings.contextWindowLimit ?? null,
+          localModels,
+          strataRunning: strataModels.length > 0,
+          strataModels,
+          localUp: localModels.length > 0 || strataModels.length > 0,
+          apiModelCount: apiModels.length,
+          apiReady,
+          apiModel: apiReady ? selected : null,
+          apiProvider: apiReady ? selected.slice(0, selected.indexOf("/")) : null,
+        };
+      },
+      getPortalApiModels: async (query) => {
+        const models = await portalModels();
+        const apiModels = models.filter((model) => isPortalApiHandle(model.handle));
+        const catalog = await getApiModelCatalog().catch(() => []);
+        const infoByHandle = new Map(catalog.map((entry) => [`openrouter/${entry.id}`, entry]));
+        const providers = [...new Set(apiModels.map((model) => model.handle.slice(0, model.handle.indexOf("/"))))].sort();
+        const needle = String(query.q || "").trim().toLowerCase();
+        const provider = String(query.provider || "").trim();
+        const rows = apiModels
+          .filter((model) => {
+            const modelProvider = model.handle.slice(0, model.handle.indexOf("/"));
+            if (provider && provider !== "all" && modelProvider !== provider) return false;
+            if (!needle) return true;
+            const info = infoByHandle.get(model.handle);
+            return `${model.label} ${model.handle} ${info?.description ?? ""}`.toLowerCase().includes(needle);
+          })
+          .map((model) => {
+            const info = infoByHandle.get(model.handle);
+            const modelProvider = model.handle.slice(0, model.handle.indexOf("/"));
+            return {
+              handle: model.handle,
+              label: model.label || model.handle,
+              provider: modelProvider,
+              contextLength: info?.contextLength ?? null,
+              inputPrice: info?.inputPricePerMillion ?? null,
+              outputPrice: info?.outputPricePerMillion ?? null,
+              tools: Boolean(info?.supportsTools),
+              vision: Boolean(info?.supportsVision),
+              reasoning: Boolean(info?.supportsReasoning),
+              usage: info?.usage ?? 0,
+              description: String(info?.description ?? "").slice(0, 260),
+              selected: model.handle === getSettings().lastModel,
+            };
+          })
+          .sort((a, b) => b.usage - a.usage || a.label.localeCompare(b.label));
+        return {
+          ok: true,
+          models: rows.slice(0, Math.max(1, Number(query.limit) || 1000)),
+          total: rows.length,
+          totalAll: apiModels.length,
+          providers,
+          selected: getSettings().lastModel || "",
+        };
+      },
+      selectPortalModel: async (handle) => {
+        const models = await portalModels();
+        if (!models.some((model) => model.handle === handle)) {
+          return { ok: false, error: "That model is not available from the connected providers." };
+        }
+        updateSettings({ lastModel: handle });
+        portalModelCache = null;
+        const agentId = readPortalContext().agentId ?? getSettings().agentId;
+        if (agentId && isPortalApiHandle(handle)) {
+          await updateAgent(agentId, { model: handle }).catch(() => undefined);
+        }
+        broadcast({ type: "models.changed" });
+        return { ok: true, model: handle };
       },
       // The renderer shows the phone's own message as a bubble right away, then
       // opens the chat and streams the turn live as its rows arrive.
