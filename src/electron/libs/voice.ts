@@ -123,6 +123,7 @@ export type VoiceBackendOption = {
 };
 
 export type VoiceSettingsPayload = {
+  wake_name: string;
   backend: string;
   voice: string;
   style: string;
@@ -172,6 +173,7 @@ export async function setVoiceSettings(input: {
   voice: string;
   style?: string;
   speed?: number;
+  wake_name?: string;
 }): Promise<VoiceSettingsPayload> {
   const config = requireConfig();
   const response = await fetch(`${config.base}/api/voice/settings`, {
@@ -183,6 +185,19 @@ export async function setVoiceSettings(input: {
   const body = (await response.json().catch(() => ({}))) as VoiceSettingsPayload & { ok?: boolean; error?: string };
   if (!response.ok || body.ok === false) throw new Error(body.error || `voice service HTTP ${response.status}`);
   return body;
+}
+
+export async function stopVoice(): Promise<{ ok: boolean; error?: string }> {
+  const config = requireConfig();
+  const response = await fetch(`${config.base}/api/voice/unload`, {
+    method: "POST",
+    headers: { Cookie: `lr_portal=${config.token}`, Origin: config.base, "Content-Type": "application/json" },
+    body: "{}",
+    signal: AbortSignal.timeout(15_000),
+  });
+  const body = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  if (!response.ok || body.ok === false) return { ok: false, error: body.error || `voice service HTTP ${response.status}` };
+  return { ok: true };
 }
 
 export async function testVoice(): Promise<VoiceTestResult> {

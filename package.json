@@ -12,6 +12,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
+    "postinstall": "node scripts/patch-letta-code.mjs",
     "dev": "concurrently -k --kill-others-on-fail \"bun run dev:react\" \"bun run dev:electron\"",
     "dev:react": "vite",
     "dev:electron": "bun run transpile:electron && cross-env NODE_ENV=development electron .",

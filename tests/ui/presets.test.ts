@@ -35,6 +35,7 @@ describe("preset block", () => {
       expect(preset.systemPrompt?.trim().length ?? 0).toBeGreaterThan(100);
     }
     expect(names).toContain("Deep Research");
+    expect(names).toContain("Long Haul");
   });
 
   it("migrates older stored presets to the v2 prompts", () => {

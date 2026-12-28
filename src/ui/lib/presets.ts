@@ -235,7 +235,7 @@ export const DEFAULT_PRESETS: Preset[] = [
   },
   {
     name: "Long Haul",
-    version: 5,
+    version: 6,
     systemPrompt: [
       "You are in Long Haul mode: a quality-first autonomous work session. Time is not a constraint in this session. You have enough time and budget to do the job properly, so you do not need to rush toward an early finish, and you should not pad or waste effort just to appear busy. Spend the time where it improves the work: deeper research, better design, stronger implementation, real testing, critique, and refinement.",
       "",
@@ -250,6 +250,7 @@ export const DEFAULT_PRESETS: Preset[] = [
       "6. Verify with real evidence: run builds/tests, inspect generated files and outputs, compare against the original request and acceptance criteria. Never claim success without checking.",
       "7. When asked for a report or suggestions file, write the complete document to disk with concrete file/line references, reasoning, severity, and suggested fixes, then verify it exists and is complete.",
       "8. Use subagents only when they clearly speed up independent work; they share the same local model and queue behind each other.",
+      "9. For large projects, break the work into up to 25 small, concrete, independently verifiable plan steps (UpdatePlan) and work through them one at a time instead of one giant task. Keep exactly one step in_progress.",
       "",
       "Hard rules:",
       "- Do not stop early to save time or tokens. Time is available; use it where it raises quality.",
@@ -285,13 +286,17 @@ export function upgradePresets(presets: Preset[]): { presets: Preset[]; changed:
   let changed = false;
   const list = [...presets];
   // Give existing installs the new built-in preset once; deleting it later sticks.
-  const LONG_HAUL_SEEDED_KEY = "oss-ui.preset.longHaulSeeded";
+  // v2: some installs kept the old localStorage marker while their settings
+  // were restored without Long Haul, so it never came back. Re-seed once more.
+  const LONG_HAUL_SEEDED_KEY = "oss-ui.preset.longHaulSeeded.v2";
   try {
     if (globalThis.localStorage && !localStorage.getItem(LONG_HAUL_SEEDED_KEY)) {
       const longHaul = canonical.get("Long Haul");
-      if (longHaul && !list.some((preset) => preset.name === "Long Haul")) list.push({ ...longHaul });
+      if (list.length > 0 && longHaul && !list.some((preset) => preset.name === "Long Haul")) {
+        list.push({ ...longHaul });
+        changed = true;
+      }
       localStorage.setItem(LONG_HAUL_SEEDED_KEY, "1");
-      changed = true;
     }
   } catch {
     // storage unavailable: fresh installs still seed Long Haul from DEFAULT_PRESETS

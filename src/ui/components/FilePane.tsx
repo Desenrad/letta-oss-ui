@@ -16,6 +16,7 @@ import { SplitHandle } from "./SplitHandle";
 import { diffLineHighlights, type LineDiffHighlights } from "../lib/textDiff";
 import { isCodePath } from "../lib/format";
 import { reportGlow } from "../lib/glowDebug";
+import { findHexColors, replaceHexColor } from "../lib/colorCode";
 
 const CODE_LANGUAGES: Record<string, string> = {
   ts: "typescript",
@@ -103,6 +104,16 @@ export function FilePane() {
   const base = pane?.text ?? "";
   const value = edited ?? base;
   const dirty = edited !== null && edited !== base;
+  const editColor = (lineIndex: number, tokenStart: number, nextHex: string) => {
+    const lines = value.split("\n");
+    const current = lines[lineIndex] ?? "";
+    const token = findHexColors(current).find((item) => item.start === tokenStart);
+    if (!token) return;
+    lines[lineIndex] = replaceHexColor(current, token, nextHex);
+    setEdited(lines.join("\n"));
+    setSelection(null);
+    setStatus("editing...");
+  };
   const highlightedLines = useMemo(() => {
     if (!path || value.length > 500_000) return null;
     const language = languageForPath(path);
@@ -331,7 +342,7 @@ export function FilePane() {
         data-glow-source="file"
         data-glow-active={flashActive ? "true" : "false"}
         className="relative z-40 flex min-w-0 shrink-0 flex-col border-l border-border bg-surface-secondary"
-        style={{ width: `${Math.round(paneWidth * 100)}%` }}
+        style={{ width: `${(paneWidth * 100).toFixed(2)}%` }}
       >
         {/* Same h-12 as the chat header so the top borders line up. */}
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border pl-3 pr-3">
@@ -552,6 +563,20 @@ export function FilePane() {
                       if (cursor < line.length) parts.push(line.slice(cursor));
                       return parts;
                     })()}
+                    {findHexColors(line).map((token) => (
+                      <input
+                        key={`${token.start}:${token.raw}`}
+                        type="color"
+                        value={token.hex6}
+                        title={`Edit color ${token.raw}`}
+                        aria-label={`Edit color ${token.raw}`}
+                        data-color-picker={token.raw}
+                        className="file-color-swatch"
+                        onClick={(event) => event.stopPropagation()}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onChange={(event) => editColor(index, token.start, event.target.value)}
+                      />
+                    ))}
                   </div>
                 </Fragment>
               );

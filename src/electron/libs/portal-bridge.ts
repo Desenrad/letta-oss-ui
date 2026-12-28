@@ -1,6 +1,7 @@
 /* Loopback HTTP bridge for the LettaRemote phone portal: receives portal sends, mirrors desktop turns, exposes conversation/read/send routes. */
 import http from "node:http";
 import type { AppEvent } from "../types.js";
+import { visibleUserText } from "./transcript.js";
 
 /**
  * Loopback bridge for the LettaRemote phone portal.
@@ -18,6 +19,8 @@ export type PortalSendInput = {
   cwd: string;
   /** Client message id: lets the desktop show the phone's bubble with the same identity. */
   otid: string;
+  /** Search policy for this turn; falls back to the desktop's current composer mode. */
+  searchMode?: "auto" | "always" | "off";
   /** Voice conversation turn: turn the model's thinking off for a quick spoken reply. */
   fast?: boolean;
   model?: string;
@@ -90,6 +93,9 @@ export function startPortalBridge(options: {
   port: number;
   send: (input: PortalSendInput) => Promise<{ conversationId: string }>;
   activeAgent: () => string | null;
+  activeConversation?: () => string | null;
+  /** Current desktop composer search mode (auto/always/off). */
+  activeSearchMode?: () => "auto" | "always" | "off";
   /** Fired once the turn is accepted: (conversationId, message text, message otid). */
   onSent?: (conversationId: string, text: string, otid: string) => void;
   /** Progress updates posted by local tools/scripts for a conversation. */
@@ -98,6 +104,19 @@ export function startPortalBridge(options: {
   stop?: (conversationId: string) => void | Promise<void>;
   /** Web search for the phone's voice chat (uses the app's browser search). */
   search?: (query: string) => Promise<Array<{ title: string; url: string; snippet: string }>>;
+  /** Live desktop conversations for the phone's on-demand Chats sheet. */
+  listPortalConversations?: (agentId: string) => Promise<Array<Record<string, unknown>>>;
+  /** Live transcript for one conversation, converted to portal row shapes. */
+  loadPortalConversation?: (
+    conversationId: string,
+    limit: number,
+  ) => Promise<{ ok: boolean; conversation?: Record<string, unknown>; rows?: Array<Record<string, unknown>>; cwd?: string | null; error?: string }>;
+  /** Authoritative delete from the phone; removes the desktop local conversation. */
+  deletePortalConversation?: (conversationId: string) => Promise<void>;
+  /** Confirm a phone-sent message was stored in the desktop transcript. */
+  verifyPortalMessage?: (conversationId: string, probe: string) => Promise<{ ok: boolean; messageId?: string }>;
+  /** Whether a conversation still exists and its revision stamp. */
+  portalConversationState?: (conversationId: string) => Promise<{ exists: boolean; rev?: string }>;
   log?: (line: string) => void;
 }): PortalBridge {
   const subscribers = new Set<Subscriber>();
@@ -272,7 +291,7 @@ export function startPortalBridge(options: {
         }
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
         if (req.method === "GET" && url.pathname === "/portal/ping") {
-          sendJson(res, 200, { ok: true, agentId: options.activeAgent() });
+          sendJson(res, 200, { ok: true, agentId: options.activeAgent(), conversationId: options.activeConversation ? options.activeConversation() : null, searchMode: options.activeSearchMode ? options.activeSearchMode() : "off" });
           return;
         }
         if (req.method === "POST" && url.pathname === "/portal/stop") {
@@ -301,6 +320,72 @@ export function startPortalBridge(options: {
             sendJson(res, 200, { hits: hits.slice(0, 6) });
           } catch (error) {
             sendJson(res, 200, { hits: [], error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/portal/conversations") {
+          try {
+            const agentId = (url.searchParams.get("agentId") || options.activeAgent() || "").trim();
+            const conversations = agentId && options.listPortalConversations ? await options.listPortalConversations(agentId) : [];
+            sendJson(res, 200, { ok: true, conversations });
+          } catch (error) {
+            sendJson(res, 500, { ok: false, conversations: [], error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/portal/conversation") {
+          const conversationId = (url.searchParams.get("conversationId") || "").trim();
+          const limit = Math.max(1, Math.min(1000, Number(url.searchParams.get("limit") || 300) || 300));
+          if (!conversationId) {
+            sendJson(res, 400, { ok: false, error: "conversationId required" });
+            return;
+          }
+          try {
+            const result = (await options.loadPortalConversation?.(conversationId, limit)) ?? { ok: false, error: "bridge unsupported" };
+            sendJson(res, result.ok ? 200 : 404, result);
+          } catch (error) {
+            sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/portal/delete") {
+          const body = await readJson(req);
+          const conversationId = typeof body.conversationId === "string" ? body.conversationId.trim() : "";
+          if (!conversationId) {
+            sendJson(res, 400, { ok: false, error: "conversationId required" });
+            return;
+          }
+          try {
+            await options.deletePortalConversation?.(conversationId);
+            sendJson(res, 200, { ok: true });
+          } catch (error) {
+            sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/portal/verify") {
+          const body = await readJson(req);
+          const conversationId = typeof body.conversationId === "string" ? body.conversationId.trim() : "";
+          const probe = typeof body.probe === "string" ? body.probe : "";
+          if (!conversationId) {
+            sendJson(res, 400, { ok: false, error: "conversationId required" });
+            return;
+          }
+          try {
+            const result = (await options.verifyPortalMessage?.(conversationId, probe)) ?? { ok: false };
+            sendJson(res, 200, result);
+          } catch (error) {
+            sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/portal/watch") {
+          const conversationId = (url.searchParams.get("conversationId") || "").trim();
+          try {
+            const result = conversationId && options.portalConversationState ? await options.portalConversationState(conversationId) : { exists: false };
+            sendJson(res, 200, { ok: true, ...result });
+          } catch (error) {
+            sendJson(res, 500, { ok: false, exists: false, error: error instanceof Error ? error.message : String(error) });
           }
           return;
         }
@@ -347,6 +432,10 @@ export function startPortalBridge(options: {
           }
           const cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : process.cwd();
           const otid = typeof body.otid === "string" && body.otid ? body.otid : crypto.randomUUID();
+          const searchMode =
+            body.searchMode === "auto" || body.searchMode === "always" || body.searchMode === "off"
+              ? body.searchMode
+              : options.activeSearchMode?.() ?? "off";
           try {
             const summary = await options.send({
               agentId,
@@ -354,10 +443,11 @@ export function startPortalBridge(options: {
               text,
               cwd,
               otid,
+              searchMode,
               ...(body.fast === true ? { fast: true } : {}),
               ...(typeof body.model === "string" && body.model ? { model: body.model } : {}),
             });
-            noteUserMessage(summary.conversationId, text, otid);
+            noteUserMessage(summary.conversationId, visibleUserText(text), otid);
             options.onSent?.(summary.conversationId, text, otid);
             sendJson(res, 200, { ok: true, conversationId: summary.conversationId });
           } catch (error) {

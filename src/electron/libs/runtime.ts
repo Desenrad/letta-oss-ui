@@ -782,6 +782,45 @@ export async function deleteSubagent(agentId: string): Promise<void> {
   }
 }
 
+function reflectionStateForAgent(parentAgentId: string): boolean | null {
+  const safe = (value: string) => value.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const root =
+    process.env.LETTA_TRANSCRIPT_ROOT?.trim() || join(homedir(), ".letta", "transcripts");
+  const dir = join(root, safe(parentAgentId));
+  if (!existsSync(dir)) return null;
+  let sawState = false;
+  try {
+    for (const name of readdirSync(dir)) {
+      const statePath = join(dir, name, "state.json");
+      if (!existsSync(statePath)) continue;
+      sawState = true;
+      try {
+        const raw = JSON.parse(readFileSync(statePath, "utf8")) as {
+          last_reflection_started_at?: string | null;
+          last_reflection_succeeded_at?: string | null;
+        };
+        const started = raw.last_reflection_started_at || null;
+        const succeeded = raw.last_reflection_succeeded_at || null;
+        if (!started) continue;
+        const startedAt = Date.parse(started);
+        const succeededAt = succeeded ? Date.parse(succeeded) : NaN;
+        const running =
+          (!succeeded ||
+            (Number.isFinite(startedAt) &&
+              (!Number.isFinite(succeededAt) || startedAt > succeededAt))) &&
+          Number.isFinite(startedAt) &&
+          Date.now() - startedAt < 10 * 60_000;
+        if (running) return true;
+      } catch {
+        // unreadable state file: ignore
+      }
+    }
+  } catch {
+    return null;
+  }
+  return sawState ? false : null;
+}
+
 export function listSubagents(parentAgentId: string): AgentSummary[] {
   if (!parentAgentId) return [];
   const conversations = readLocalSubagentConversations();
@@ -792,25 +831,48 @@ export function listSubagents(parentAgentId: string): AgentSummary[] {
       latestByAgent.set(conversation.agentId, conversation);
     }
   }
-  return readLocalAgentRecords()
-    .filter(
-      (record) =>
-        record.tags.includes("role:subagent") && record.tags.includes(`parent:${parentAgentId}`),
-    )
+  const records = readLocalAgentRecords().filter(
+    (record) =>
+      record.tags.includes("role:subagent") && record.tags.includes(`parent:${parentAgentId}`),
+  );
+  // Reflection (Dream) status has an authoritative transcript state; the 90s
+  // write-age heuristic kept "Dream is running" alive long after it finished.
+  const reflectionRunning = reflectionStateForAgent(parentAgentId);
+  const latestReflectionId =
+    records
+      .filter((record) => record.tags.includes("type:reflection"))
+      .sort(
+        (a, b) =>
+          (latestByAgent.get(b.id)?.updatedAt ?? 0) - (latestByAgent.get(a.id)?.updatedAt ?? 0),
+      )[0]?.id ?? null;
+  return records
     .map((record) => {
       const conversation = latestByAgent.get(record.id);
       const updatedAt = conversation?.updatedAt ?? 0;
       const typeTag = record.tags.find((tag) => tag.startsWith("type:"));
+      const subagentType = typeTag ? typeTag.slice("type:".length) : null;
       const ageMs = updatedAt > 0 ? Date.now() - updatedAt : Number.POSITIVE_INFINITY;
+      const isReflection = subagentType === "reflection";
+      const reflectionStatus = isReflection
+        ? reflectionRunning === null
+          ? record.id === latestReflectionId && ageMs < 90_000
+          : reflectionRunning && record.id === latestReflectionId
+        : null;
       return {
         id: record.id,
         name: record.name,
         description: record.description,
         model: record.model,
         subagent: true,
-        subagentType: typeTag ? typeTag.slice("type:".length) : null,
+        subagentType,
         parentAgentId,
-        subagentStatus: ageMs < 90_000 ? "running" : "idle",
+        subagentStatus: isReflection
+          ? reflectionStatus
+            ? "running"
+            : "idle"
+          : ageMs < 90_000
+            ? "running"
+            : "idle",
         subagentUpdatedAt: updatedAt,
       } satisfies AgentSummary;
     })
@@ -890,6 +952,7 @@ export async function setAgentToolset(agentId: string, preference: string): Prom
       throw new Error("This harness version does not support changing the toolset.");
     }
     await capable.updateToolset(preference);
+    toolsetPreferenceByAgent.set(agentId, preference);
     return await readSessionToolset(session);
   } finally {
     session.close();
@@ -897,6 +960,47 @@ export async function setAgentToolset(agentId: string, preference: string): Prom
 }
 
 const migratedToolsetAgents = new Set<string>();
+const toolsetPreferenceByAgent = new Map<string, string>();
+
+/** Toolset the user last chose in this app session, or the stored preference, or Letta default. */
+function configuredToolsetPreference(agentId: string | undefined): string {
+  if (agentId && toolsetPreferenceByAgent.has(agentId)) return toolsetPreferenceByAgent.get(agentId)!;
+  try {
+    const parsed = JSON.parse(readFileSync(join(homedir(), ".letta", "settings.json"), "utf8")) as {
+      agents?: Array<{ agentId?: string; toolset?: string }>;
+    };
+    const entry = agentId ? parsed.agents?.find((agent) => agent?.agentId === agentId) : undefined;
+    if (entry?.toolset) return entry.toolset;
+  } catch {
+    // fall through to the app default
+  }
+  return "letta";
+}
+
+const appliedConversationToolset = new Map<string, string>();
+
+/**
+ * The SDK only reads settings.toolset for the default conversation; a real
+ * conversation id needs toolsetsByConversation[id] or it falls back to auto.
+ * Apply the selected preference to this conversation's session before its turn.
+ */
+async function applyConversationToolset(
+  session: unknown,
+  agentId: string | undefined,
+  conversationId: string,
+): Promise<void> {
+  const preference = configuredToolsetPreference(agentId);
+  const key = `${agentId ?? ""}:${conversationId}`;
+  if (appliedConversationToolset.get(key) === preference) return;
+  const capable = session as { updateToolset?: (next: string) => Promise<void> };
+  if (typeof capable.updateToolset !== "function") return;
+  try {
+    await capable.updateToolset(preference);
+    appliedConversationToolset.set(key, preference);
+  } catch {
+    // Best effort: keep the turn usable if the harness rejects a preference.
+  }
+}
 
 /** True when the agent's settings already contain an explicit toolset choice. */
 function agentHasExplicitToolset(agentId: string): boolean {
@@ -928,7 +1032,10 @@ async function preferLettaToolset(sdk: Awaited<ReturnType<typeof ensureClient>>,
     });
     try {
       const capable = session as LettaCodeSession & { updateToolset?: (next: string) => Promise<void> };
-      if (typeof capable.updateToolset === "function") await capable.updateToolset("letta");
+      if (typeof capable.updateToolset === "function") {
+        await capable.updateToolset("letta");
+        toolsetPreferenceByAgent.set(agentId, "letta");
+      }
     } finally {
       session.close();
     }
@@ -1372,6 +1479,42 @@ export async function archiveConversation(conversationId: string): Promise<void>
   forgetConversation(conversationId);
 }
 
+export async function unarchiveConversation(conversationId: string): Promise<ConversationSummary> {
+  const sdk = await ensureClient();
+  const updated = await sdk.conversations.update(conversationId, { archived: false });
+  conversations.delete(conversationId);
+  forgetConversation(conversationId);
+  return toConversationSummary(updated);
+}
+
+function localConversationDirectory(conversationId: string): string {
+  const root =
+    process.env.LETTA_LOCAL_BACKEND_DIR?.trim() || join(homedir(), ".letta", "lc-local-backend");
+  const encoded = Buffer.from(`conversation:${conversationId}`)
+    .toString("base64")
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+  return join(root, "conversations", encoded);
+}
+
+/** Permanently remove a conversation (local transcript folder; cloud delete if SDK exposes it). */
+export async function deleteConversation(conversationId: string): Promise<void> {
+  const sdk = await ensureClient();
+  await stopTurn(conversationId);
+  if (getSettings().backend === "local") {
+    rmSync(localConversationDirectory(conversationId), { recursive: true, force: true });
+  } else {
+    const maybe = sdk.conversations as unknown as { delete?: (id: string) => Promise<void> };
+    if (typeof maybe.delete !== "function") {
+      throw new Error("Deleting conversations is only supported for local chats.");
+    }
+    await maybe.delete(conversationId);
+  }
+  conversations.delete(conversationId);
+  forgetConversation(conversationId);
+}
+
 export async function forkConversation(
   conversationId: string,
   messageId?: string | null,
@@ -1553,6 +1696,23 @@ function noteCompactionForMemory(conversationId: string): void {
   );
 }
 
+/**
+ * Emit the newest on-disk compaction divider once per key. Local automatic
+ * compaction writes the record mid-turn even when the SDK stream does not
+ * surface a row for it; polling the local transcript during the turn keeps the
+ * context ring and chat divider accurate instead of waiting for finishTurn.
+ */
+function emitPendingCompaction(turn: Turn): boolean {
+  const localAfter = loadLocalConversationRows(turn.conversationId);
+  const newestCompaction = localAfter?.filter((row) => row.kind === "compaction").at(-1);
+  if (!newestCompaction || lastSentCompaction.get(turn.conversationId) === newestCompaction.key) {
+    return false;
+  }
+  lastSentCompaction.set(turn.conversationId, newestCompaction.key);
+  emit({ type: "turn.rows", conversationId: turn.conversationId, rows: [newestCompaction] });
+  return true;
+}
+
 function finishTurn(turn: Turn, error?: string, costUsd?: number): void {
   if (turn.finished) return;
   turn.finished = true;
@@ -1570,15 +1730,8 @@ function finishTurn(turn: Turn, error?: string, costUsd?: number): void {
     });
   }
   flushRows(turn);
-  // Live compaction divider: the local transcript records the compaction even
-  // when the SDK stream does not surface a row for it; emit the newest divider
-  // once per key so the chat shows the collapsed "Context compacted" block.
-  const localAfter = loadLocalConversationRows(turn.conversationId);
-  const newestCompaction = localAfter?.filter((row) => row.kind === "compaction").at(-1);
-  if (newestCompaction && lastSentCompaction.get(turn.conversationId) !== newestCompaction.key) {
-    lastSentCompaction.set(turn.conversationId, newestCompaction.key);
-    emit({ type: "turn.rows", conversationId: turn.conversationId, rows: [newestCompaction] });
-  }
+  // Safety net for a compaction recorded right before the turn ended.
+  emitPendingCompaction(turn);
   // The accumulator's rows are the turn's transcript, and a compaction shows up
   // there as a row (the same projection the UI uses to reset its context ring).
   const compacted = turn.accumulator.rows().some((row) => toChatRow(row).kind === "compaction");
@@ -1757,6 +1910,7 @@ async function runTurn(turn: Turn, text: string, otid: string, searchMode: "auto
     const outboundText = `${baseOutbound}${searchNote}${migrationNote}`;
     await turn.session.send(outboundText, { otid });
 
+    let lastCompactionPoll = 0;
     for await (const message of turn.session.stream()) {
       if (turn.finished) return;
       switch (message.type) {
@@ -1798,6 +1952,13 @@ async function runTurn(turn: Turn, text: string, otid: string, searchMode: "auto
           turn.responded = true;
           turn.accumulator.apply(message);
           scheduleFlush(turn);
+          // Auto-compaction fires mid-turn; surface its local divider promptly
+          // so the ring resets from the backend's context_tokens_after while
+          // the agent keeps working, not only after the turn stops.
+          if (Date.now() - lastCompactionPoll > 500) {
+            lastCompactionPoll = Date.now();
+            emitPendingCompaction(turn);
+          }
       }
     }
   } catch (error) {
@@ -1837,6 +1998,7 @@ export async function warmupAgent(agentId?: string | null): Promise<{ ok: boolea
             tools: memoryDisabled ? [...webTools] : [...webTools, notesToolFor(conversation.id)],
           }),
     });
+    await applyConversationToolset(session, id, conversation.id);
     await session.send("Warm-up only. Reply with the single word READY and do not use tools or change memory.", {
       otid: randomUUID(),
     });
@@ -2024,10 +2186,11 @@ export async function sendMessage(
     }
   }
   await ensureLlamaCppProviderFor(effectiveModel);
+  const sessionAgentId = input.agentId ?? conversation.agentId ?? getSettings().agentId ?? undefined;
   const turn: Turn = {
     conversationId: conversation.id,
     cwd: input.cwd,
-    agentId: input.agentId ?? conversation.agentId ?? getSettings().agentId ?? undefined,
+    agentId: sessionAgentId,
     accumulator: createTranscriptAccumulator(),
     sent: new Map(),
     rowTimes: new Map(),
@@ -2089,7 +2252,25 @@ export async function sendMessage(
         }),
     }),
   };
+  await applyConversationToolset(turn.session, sessionAgentId, conversation.id);
   turns.set(conversation.id, turn);
+  // A user message in a chat with a stopped/paused supervisor means "keep the
+  // run going": resume it now so the harness evaluates this turn and continues
+  // automatically afterwards. Explicit new supervisor starts and supervisor
+  // continuations are already handled above.
+  if (!input.supervisor && !options?.fromSupervisor) {
+    try {
+      const existing = loadSupervisorState(conversation.id, input.cwd);
+      if (
+        existing &&
+        ["paused", "stopped", "stalled", "blocked", "failed"].includes(existing.status)
+      ) {
+        resumeSupervisorRun(conversation.id, input.cwd);
+      }
+    } catch {
+      // supervisor resume must never block sending a normal message
+    }
+  }
   emit({
     type: "turn.started",
     conversationId: conversation.id,

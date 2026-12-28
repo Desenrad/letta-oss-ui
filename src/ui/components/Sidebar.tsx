@@ -11,6 +11,8 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { relativeTime } from "../lib/format";
 import { copyText } from "../lib/clipboard";
 import { useAppStore } from "../store";
+import { PhoneLinkButton } from "./PhoneConnect";
+import { formatConnectionDetail } from "../lib/connectionDisplay";
 import type { ConnectionState, ConversationSummary } from "../types";
 import { ChatMedia } from "./ChatMedia";
 import {
@@ -22,6 +24,7 @@ import {
   PlusIcon,
   SettingsIcon,
   Spinner,
+  TrashIcon,
 } from "./icons";
 
 const isMac = window.bridge.platform === "darwin";
@@ -178,11 +181,15 @@ function ConversationItem({
   now,
   onRename,
   onResume,
+  onDelete,
+  showTrash,
 }: {
   conversation: ConversationSummary;
   now: number;
   onRename: (conversation: ConversationSummary) => void;
   onResume: (conversation: ConversationSummary) => void;
+  onDelete: (conversation: ConversationSummary, quick: boolean) => void;
+  showTrash: boolean;
 }) {
   const active = useAppStore(
     (state) => state.view === "chat" && state.activeId === conversation.id,
@@ -191,6 +198,7 @@ function ConversationItem({
   const waiting = useAppStore((state) => (state.chats[conversation.id]?.approvals.length ?? 0) > 0);
   const openChat = useAppStore((state) => state.openChat);
   const archiveConversation = useAppStore((state) => state.archiveConversation);
+  const unarchiveConversation = useAppStore((state) => state.unarchiveConversation);
   const pinned = useAppStore((state) => state.pinned.includes(conversation.id));
   const togglePin = useAppStore((state) => state.togglePin);
   const branchChat = useAppStore((state) => state.branchChat);
@@ -222,6 +230,21 @@ function ConversationItem({
           </span>
         )}
       </button>
+      {showTrash ? (
+        <button
+          type="button"
+          aria-label="Delete chat"
+          title="Delete chat permanently (Shift held - no confirmation)"
+          className="mr-1 shrink-0 rounded-md p-1 text-muted hover:bg-error/10 hover:text-error"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onDelete(conversation, true);
+          }}
+        >
+          <TrashIcon className="h-3.5 w-3.5" />
+        </button>
+      ) : null}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger
           aria-label="Chat options"
@@ -247,11 +270,26 @@ function ConversationItem({
               {pinned ? "Unpin" : "Pin to top"}
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            {!conversation.archived ? (
+              <DropdownMenu.Item
+                className={menuItem}
+                onSelect={() => void archiveConversation(conversation.id)}
+              >
+                Archive
+              </DropdownMenu.Item>
+            ) : (
+              <DropdownMenu.Item
+                className={menuItem}
+                onSelect={() => void unarchiveConversation(conversation.id)}
+              >
+                Unarchive
+              </DropdownMenu.Item>
+            )}
             <DropdownMenu.Item
               className={`${menuItem} text-error`}
-              onSelect={() => void archiveConversation(conversation.id)}
+              onSelect={() => onDelete(conversation, false)}
             >
-              Archive
+              Delete chat
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
@@ -273,10 +311,10 @@ function ConnectionBadge({ connection }: { connection: ConnectionState | null })
   return (
     <span
       className="flex min-w-0 items-center gap-2 text-xs text-muted"
-      title={ready ? connection.detail : connection.error}
+      title={ready ? formatConnectionDetail(connection.detail, connection.backend) : connection.error}
     >
       <span className={`h-2 w-2 shrink-0 rounded-full ${ready ? "bg-success" : "bg-error"}`} />
-      <span className="truncate">{ready ? connection.detail : "Not connected"}</span>
+      <span className="truncate">{ready ? `Connected to ${formatConnectionDetail(connection.detail, connection.backend)}` : "Not connected"}</span>
     </span>
   );
 }
@@ -324,6 +362,54 @@ function RenameDialog({
               </button>
             </div>
           </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function DeleteChatDialog({
+  conversation,
+  onClose,
+}: {
+  conversation: ConversationSummary;
+  onClose: () => void;
+}) {
+  const deleteConversation = useAppStore((state) => state.deleteConversation);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={dialogOverlay} />
+        <Dialog.Content className={dialogContent} aria-describedby={undefined}>
+          <Dialog.Title className="text-base font-semibold text-ink-900">Delete chat?</Dialog.Title>
+          <Dialog.Description className="mt-1 text-sm text-muted">
+            Permanently delete "{conversation.title || "New chat"}" and its transcript. This cannot be undone.
+          </Dialog.Description>
+          {error ? <p className="mt-2 text-xs text-error">{error}</p> : null}
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" className="button-secondary" disabled={busy} onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="rounded-lg border border-error/60 bg-error/15 px-3 py-1.5 text-xs font-medium text-error hover:bg-error/25 disabled:opacity-50"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                setError("");
+                void deleteConversation(conversation.id)
+                  .then(() => onClose())
+                  .catch((failure: unknown) => {
+                    setError(failure instanceof Error ? failure.message : String(failure));
+                    setBusy(false);
+                  });
+              }}
+            >
+              {busy ? "Deleting..." : "Delete permanently"}
+            </button>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -398,12 +484,42 @@ export function Sidebar() {
   const setNotice = useAppStore((state) => state.setNotice);
   const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
   const [resuming, setResuming] = useState<ConversationSummary | null>(null);
+  const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
+  const [showTrash, setShowTrash] = useState(false);
+  const deleteConversation = useAppStore((state) => state.deleteConversation);
+  const handleDelete = (conversation: ConversationSummary, quick: boolean) => {
+    if (quick) {
+      // Holding Shift is the explicit approval: delete immediately, no dialog.
+      void deleteConversation(conversation.id);
+    } else {
+      setDeleting(conversation);
+    }
+  };
   const [now, setNow] = useState(() => Date.now());
 
   // Keep the relative timestamps fresh.
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  // Hold Shift to reveal trash buttons on every chat for quick cleanup.
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.key === "Shift") setShowTrash(true);
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.key === "Shift") setShowTrash(false);
+    };
+    const blur = () => setShowTrash(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+    };
   }, []);
 
   // The job ledger: which chats are working right now, and for how long.
@@ -536,6 +652,8 @@ export function Sidebar() {
                 now={now}
                 onRename={setRenaming}
                 onResume={setResuming}
+                onDelete={handleDelete}
+                showTrash={showTrash}
               />
             ))}
           </div>
@@ -553,6 +671,8 @@ export function Sidebar() {
               now={now}
               onRename={setRenaming}
               onResume={setResuming}
+              onDelete={handleDelete}
+              showTrash={showTrash}
             />
           ))}
         </div>
@@ -569,6 +689,8 @@ export function Sidebar() {
               now={now}
               onRename={setRenaming}
               onResume={setResuming}
+              onDelete={handleDelete}
+              showTrash={showTrash}
             />
           ))}
         </div>
@@ -579,7 +701,10 @@ export function Sidebar() {
       {!memoryOpen ? <ChatMedia /> : null}
 
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3.5 py-2.5">
-        <ConnectionBadge connection={connection} />
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <ConnectionBadge connection={connection} />
+          <PhoneLinkButton />
+        </div>
         <button
           type="button"
           data-tour="settings"
@@ -594,6 +719,7 @@ export function Sidebar() {
 
       {renaming && <RenameDialog conversation={renaming} onClose={() => setRenaming(null)} />}
       {resuming && <ResumeDialog conversation={resuming} onClose={() => setResuming(null)} />}
+      {deleting && <DeleteChatDialog conversation={deleting} onClose={() => setDeleting(null)} />}
     </aside>
   );
 }

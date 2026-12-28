@@ -223,6 +223,11 @@ function ThinkingMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={menuContent} side="top" align="start" sideOffset={8}>
+          {isLocal ? (
+            <div className="border-b border-border px-3 py-2 text-[10px] leading-snug text-muted">
+              Changing the thinking level reloads the local LLM to apply it.
+            </div>
+          ) : null}
           {isLocal
             ? localLevels.map((level) => (
                 <DropdownMenu.Item

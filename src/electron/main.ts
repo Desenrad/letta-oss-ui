@@ -35,10 +35,16 @@ import {
   unloadModel,
 } from "./libs/fit.js";
 import { connectLlamaCppProvider, connectProvider } from "./libs/providers.js";
-import { ensureStrata, isStrataStarting, probeStrataModels, stopStrata, STRATA_BASE_URL } from "./libs/strata.js";
-import { getSettings, updateSettings } from "./libs/settings.js";
+import { ensureStrata, isStrataStarting, probeStrataModels, setStrataConsoleEmitter, stopStrata, STRATA_BASE_URL } from "./libs/strata.js";
+import { getConversationCwd, getPortalSearchMode, getSettings, updateSettings } from "./libs/settings.js";
+import {
+  beginPerformanceStartupCheck,
+  getPerformanceStatus,
+  initPerformance,
+  stopPerformance,
+} from "./libs/performance.js";
 import { ensureBundledSkills } from "./libs/bundledSkills.js";
-import { disconnect, initRuntime, sendMessage, stopTurn, warmupAgent } from "./libs/runtime.js";
+import { deleteConversation as deleteRuntimeConversation, disconnect, initRuntime, listConversations as listRuntimeConversations, loadHistory as loadRuntimeHistory, sendMessage, stopTurn, warmupAgent } from "./libs/runtime.js";
 import { visibleUserText } from "./libs/transcript.js";
 import { registerLocalSendHandler, startPortalBridge, type PortalBridge } from "./libs/portal-bridge.js";
 import { duckduckgoBrowserSearch, googleBrowserSearch } from "./libs/browserSearch.js";
@@ -152,6 +158,73 @@ async function unloadLoadedModels(): Promise<void> {
   }
 }
 
+let localModelsBooted = false;
+let resumeLocalAfterPerformance = false;
+let resumeLocalTimer: NodeJS.Timeout | null = null;
+
+async function localModelsActive(): Promise<boolean> {
+  try {
+    const loaded = await getLoadedModels();
+    const strata = await probeStrataModels();
+    return loaded.models.length > 0 || strata.length > 0 || hasPendingLlamaLoad() || isStrataStarting();
+  } catch {
+    return false;
+  }
+}
+
+function bootLocalModels(): void {
+  localModelsBooted = true;
+  // After the window exists, so a cold load never delays startup.
+  void restoreLastModel().then(() => ensureLlamaCppServerConnected());
+  // Bring Strata up in the background if it is the persisted engine.
+  void ensureStrataEngine();
+}
+
+function setupPerformanceMode(): void {
+  initPerformance(getSettings().performanceMode, {
+    onChange: (status) => {
+      broadcast({ type: "performance.updated", status });
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setTitle(
+          status.active
+            ? `OSS-UI - Performance Mode${status.startupHold ? " (held)" : ""}`
+            : "OSS-UI",
+        );
+      }
+    },
+    onEngage: async () => {
+      if (resumeLocalTimer) {
+        clearTimeout(resumeLocalTimer);
+        resumeLocalTimer = null;
+      }
+      resumeLocalAfterPerformance = await localModelsActive();
+      // Free Strata/llama/Ollama VRAM while a game or heavy GPU workload runs.
+      await unloadLoadedModels();
+    },
+    onRelease: async () => {
+      if (resumeLocalTimer) {
+        clearTimeout(resumeLocalTimer);
+        resumeLocalTimer = null;
+      }
+      if (!localModelsBooted) {
+        bootLocalModels();
+        return;
+      }
+      if (!resumeLocalAfterPerformance) return;
+      resumeLocalAfterPerformance = false;
+      // Settle delay so a game exit/relaunch does not immediately re-claim VRAM.
+      resumeLocalTimer = setTimeout(() => {
+        resumeLocalTimer = null;
+        if (getPerformanceStatus().active) return;
+        void localModelsActive().then((activeNow) => {
+          if (activeNow || getPerformanceStatus().active) return;
+          bootLocalModels();
+        });
+      }, 20_000);
+    },
+  });
+}
+
 let quitPromptPending = false;
 
 /**
@@ -206,6 +279,7 @@ async function promptQuitAndExit(): Promise<void> {
   }
   quitting = true;
   quitPromptPending = false;
+  stopPerformance();
   closePairPopup();
   portalBridge?.close();
   portalBridge = null;
@@ -500,7 +574,138 @@ const pairDismissed = new Set<string>();
 // A chat started on the phone portal writes portal-open.json here; the app
 // opens that conversation as soon as its turn creates it.
 const portalSignalPath = join(app.getPath("userData"), "portal-open.json");
+const portalContextPath = join(app.getPath("userData"), "portal-context.json");
 let lastPortalNonce = "";
+
+type PortalContext = { agentId?: string | null; conversationId?: string | null; agentName?: string | null };
+function readPortalContext(): PortalContext {
+  try {
+    const raw = readFileSync(portalContextPath, "utf8");
+    const data = JSON.parse(raw) as PortalContext;
+    return data && typeof data === "object" ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+function activePortalAgentId(): string {
+  return readPortalContext().agentId ?? getSettings().agentId ?? "";
+}
+
+type RawPortalTiming = { at: number; outputTokens: number; durationMs: number };
+function rawConversationTiming(conversationId: string): Map<string, RawPortalTiming> {
+  const out = new Map<string, RawPortalTiming>();
+  try {
+    const root =
+      process.env.LETTA_LOCAL_BACKEND_DIR?.trim() ||
+      join(process.env.USERPROFILE || process.env.HOME || ".", ".letta", "lc-local-backend");
+    const key = Buffer.from(`conversation:${conversationId}`).toString("base64url");
+    const file = join(root, "conversations", key, "messages.jsonl");
+    if (!existsSync(file)) return out;
+    let prevAt = 0;
+    for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      let row: Record<string, unknown>;
+      try {
+        row = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      const msg = (row.message && typeof row.message === "object" ? row.message : {}) as Record<string, unknown>;
+      const role = String(msg.role ?? "");
+      const rawWhen = String(row.timestamp ?? msg.timestamp ?? "");
+      const at = Date.parse(rawWhen);
+      const stamp = Number.isFinite(at) && at > 0 ? at : 0;
+      if (stamp > 0 && (role === "user" || role === "assistant" || role === "toolResult")) {
+        if (role === "assistant") {
+          const usage = (msg.usage && typeof msg.usage === "object" ? msg.usage : {}) as Record<string, unknown>;
+          const outputRaw = usage.output ?? usage.completion_tokens ?? usage.outputTokens ?? 0;
+          const outputTokens = Number(outputRaw);
+          const durationMs = prevAt > 0 && stamp > prevAt ? stamp - prevAt : 0;
+          const id = String(msg.id ?? row.id ?? "");
+          if (id) out.set(id, { at: stamp, outputTokens: Number.isFinite(outputTokens) ? outputTokens : 0, durationMs });
+        }
+        prevAt = stamp;
+      }
+    }
+  } catch {
+    // best effort
+  }
+  return out;
+}
+
+function toPortalRows(
+  rows: Array<Record<string, unknown>>,
+  timing?: Map<string, RawPortalTiming>,
+): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  let turnStartAt: number | null = null;
+  let turnEndAt: number | null = null;
+  let turnAssistant: Array<Record<string, unknown>> = [];
+  let turnTokens = 0;
+  const finishTurn = () => {
+    const endAt = turnEndAt ?? turnStartAt;
+    if (turnStartAt !== null && endAt !== null && endAt > turnStartAt) {
+      const secs = Math.max(0.1, (endAt - turnStartAt) / 1000);
+      if (turnTokens > 0 && secs >= 0.5) {
+        const rate = Math.round((turnTokens / secs) * 10) / 10;
+        for (const item of turnAssistant) if (item.turnTokPerSec === undefined) item.turnTokPerSec = rate;
+      }
+    }
+    turnStartAt = null;
+    turnEndAt = null;
+    turnAssistant = [];
+    turnTokens = 0;
+  };
+  let lastAt = Date.now();
+  for (const row of rows) {
+    const kind = String(row.kind ?? "");
+    const messageId = String(row.messageId ?? "");
+    const rawTiming = messageId ? timing?.get(messageId) : undefined;
+    const at = rawTiming?.at || (typeof row.at === "number" && row.at > 0 ? row.at : lastAt);
+    lastAt = Math.max(lastAt, at);
+    const time = new Date(at).toISOString();
+    if (kind === "user") {
+      if (turnStartAt !== null) finishTurn();
+      turnStartAt = at;
+      turnEndAt = at;
+      const text = visibleUserText(String(row.text ?? ""));
+      out.push({ kind: "user", text, time, messageId, tokens: Math.max(1, Math.ceil(text.length / 4)) });
+    } else if (kind === "assistant") {
+      const text = String(row.text ?? "");
+      const tokens = Math.max(1, Math.ceil(text.length / 4));
+      const item: Record<string, unknown> = { kind, text, time, messageId, tokens };
+      if (rawTiming && rawTiming.durationMs >= 100 && rawTiming.outputTokens > 0) {
+        item.turnTokPerSec = Math.round((rawTiming.outputTokens / (rawTiming.durationMs / 1000)) * 10) / 10;
+      }
+      out.push(item);
+      turnAssistant.push(item);
+      turnTokens += tokens;
+      turnEndAt = Math.max(turnEndAt ?? at, at);
+    } else if (kind === "reasoning") {
+      out.push({ kind: "thinking", text: String(row.text ?? ""), time });
+    } else if (kind === "tool_call") {
+      let inputText = "";
+      try {
+        inputText = typeof row.toolInput === "string" ? row.toolInput : JSON.stringify(row.toolInput ?? {});
+      } catch {
+        inputText = String(row.toolInput ?? "");
+      }
+      const result = row.result as { content?: string; isError?: boolean } | undefined;
+      out.push({
+        kind: "tool",
+        name: String(row.toolName ?? "tool"),
+        input: inputText.slice(0, 600),
+        result: String(result?.content ?? ""),
+        isError: Boolean(result?.isError),
+        time,
+        messageId,
+      });
+    }
+  }
+  if (turnStartAt !== null) finishTurn();
+  return out;
+}
 
 function readPortalNonce(): string {
   try {
@@ -829,6 +1034,7 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     loadDevEnv();
     inheritShellPath();
+    setStrataConsoleEmitter((event) => broadcast(event));
     // Make harness skills (deep research and future bundled skills) available
     // to every agent, not just machines with a manual ~/.letta/skills copy.
     try {
@@ -864,6 +1070,7 @@ if (!app.requestSingleInstanceLock()) {
           text: input.text,
           otid: input.otid || randomUUID(),
           cwd: input.cwd,
+          searchMode: input.searchMode ?? getPortalSearchMode(),
           ...(input.fast ? { fast: true } : {}),
           ...(input.model ? { model: input.model } : {}),
         });
@@ -884,7 +1091,60 @@ if (!app.requestSingleInstanceLock()) {
         }
         return [];
       },
-      activeAgent: () => null,
+      activeAgent: () => readPortalContext().agentId ?? getSettings().agentId ?? null,
+      activeConversation: () => readPortalContext().conversationId ?? null,
+      activeSearchMode: () => getPortalSearchMode(),
+      listPortalConversations: async (agentId) => {
+        const list = await listRuntimeConversations(agentId);
+        return list
+          .filter((item) => !item.archived)
+          .map((item) => ({
+            id: item.id,
+            title: item.title || "New chat",
+            updatedAt: item.updatedAt ?? "",
+          }));
+      },
+      loadPortalConversation: async (conversationId, limit) => {
+        const agentId = activePortalAgentId();
+        const list = await listRuntimeConversations(agentId);
+        const meta = list.find((item) => item.id === conversationId && !item.archived);
+        if (!meta) return { ok: false, error: "conversation no longer exists on the desktop" };
+        const history = await loadRuntimeHistory(conversationId, limit);
+        return {
+          ok: true,
+          conversation: {
+            id: meta.id,
+            title: meta.title || "New chat",
+            updatedAt: meta.updatedAt ?? "",
+          },
+          rows: toPortalRows(
+            history.rows as unknown as Array<Record<string, unknown>>,
+            rawConversationTiming(conversationId),
+          ),
+          cwd: getConversationCwd(conversationId) ?? null,
+        };
+      },
+      deletePortalConversation: async (conversationId) => {
+        await deleteRuntimeConversation(conversationId);
+        broadcast({ type: "conversation.deleted", conversationId });
+      },
+      verifyPortalMessage: async (conversationId, probe) => {
+        const history = await loadRuntimeHistory(conversationId, 25);
+        const needle = probe.slice(0, 48).toLowerCase();
+        for (const row of history.rows) {
+          if (row.kind !== "user") continue;
+          if (!needle || String(row.text ?? "").toLowerCase().includes(needle)) {
+            return { ok: true, messageId: row.messageId ?? "" };
+          }
+        }
+        return { ok: false };
+      },
+      portalConversationState: async (conversationId) => {
+        const list = await listRuntimeConversations(activePortalAgentId());
+        const meta = list.find((item) => item.id === conversationId && !item.archived);
+        if (!meta) return { exists: false };
+        return { exists: true, rev: `${meta.id}:${meta.updatedAt ?? ""}:${meta.title ?? ""}` };
+      },
       // The renderer shows the phone's own message as a bubble right away, then
       // opens the chat and streams the turn live as its rows arrive.
       onProgress: (conversationId, progress) => {
@@ -909,15 +1169,19 @@ if (!app.requestSingleInstanceLock()) {
         broadcast({ type: "portal.open", conversationId: event.conversationId });
       }
     });
-    ipcMain.on("app:renderer-ready", () => showMainWindow());
+    ipcMain.on("app:renderer-ready", () => {
+      showMainWindow();
+      broadcast({ type: "performance.updated", status: getPerformanceStatus() });
+    });
     createSplash();
     createWindow();
     revealSplashTimer = setTimeout(() => showMainWindow(), 15_000);
-    // After the window exists, so a cold load (minutes) never delays startup.
-    void restoreLastModel().then(() => ensureLlamaCppServerConnected());
-    // The Strata engine is a persisted choice; bring it up in the background if
-    // it is not already serving, so chats never point at a dead endpoint.
-    void ensureStrataEngine();
+    setupPerformanceMode();
+    // Pre-start gate: if a game/heavy GPU workload is already running, hold
+    // local model loading until the machine frees up (auto-recheck every 15s).
+    void beginPerformanceStartupCheck().then((held) => {
+      if (!held) bootLocalModels();
+    });
     // Device pairing for the phone portal: watch for requests and show the
     // small approval window when one arrives.
     setInterval(() => void pollPairing(), PAIR_POLL_MS);

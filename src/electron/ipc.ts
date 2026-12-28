@@ -11,10 +11,13 @@ import { BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain } from "electr
 import { copyFileSync, mkdirSync } from "node:fs";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { homedir } from "node:os";
 import { app } from "electron";import type { AppEvent, AppRequests } from "./types.js";
 import {
   applyPermissionMode,
   archiveConversation,
+  unarchiveConversation,
+  deleteConversation,
   forkConversation,
   createAgent,
   importAgent,
@@ -58,6 +61,7 @@ import { connectLlamaCppProvider, connectProvider, disconnectProvider, listModel
 import { getAppearance, setZoomFactor } from "./libs/appearance.js";
 import { detectStrataLoading, ensureStrata, isStrataStarting, probeStrataModels, stopStrata, STRATA_BASE_URL, STRATA_PORT } from "./libs/strata.js";
 import { getUsageSummary } from "./libs/usage.js";
+import { getPerformanceStatus, setPerformanceMode } from "./libs/performance.js";
 import {
   benchmarkModel,
   getFitReport,
@@ -86,12 +90,15 @@ import { getDependencies } from "./libs/deps.js";
 import { hubRepoDetail, pullHubFile, searchHub } from "./libs/hub.js";
 import { getNotes, getNotesPins, setNotes, setNotesPinned } from "./libs/notes.js";
 import { setReasoningEffort } from "./libs/runtime.js";
-import { getVoiceSettings, setVoiceSettings, testVoice, voiceSpeak, voiceTranscribe } from "./libs/voice.js";
+import { getVoiceSettings, setVoiceSettings, stopVoice, testVoice, voiceSpeak, voiceTranscribe } from "./libs/voice.js";
+import { getPhoneLinkInfo } from "./libs/phone.js";
+import { approveRemoteRequest, archiveRemoteBlock, denyRemoteRequest, getRemoteState, revokeRemoteDevice, unblockRemoteConnection } from "./libs/remote.js";
 import {
   addConversationMedia,
   getConversationMedia,
   getSearchConfig,
   getSettings,
+  setPortalSearchMode,
   removeConversationMedia,
   updateSettings,
 } from "./libs/settings.js";
@@ -112,8 +119,26 @@ export function broadcast(event: AppEvent): void {
 
 const handlers: Handlers = {
   getSettings,
+  setPortalSearchMode,
+  getPerformanceStatus,
+  getPhoneLinkInfo,
+  setPortalContext: (input) => {
+    try {
+      writeFileSync(join(app.getPath("userData"), "portal-context.json"), JSON.stringify(input), "utf8");
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  },
+  getRemoteState,
+  approveRemoteRequest,
+  denyRemoteRequest,
+  revokeRemoteDevice,
+  unblockRemoteConnection,
+  archiveRemoteBlock,
   updateSettings: (update) => {
     const { connectionChanged } = updateSettings(update);
+    if (update.performanceMode) setPerformanceMode(update.performanceMode);
     if (update.permissionMode) applyPermissionMode();
     // The renderer follows the reconnect through `connection` events.
     if (connectionChanged) void reconnect();
@@ -151,6 +176,7 @@ const handlers: Handlers = {
   voiceSpeak,
   getVoiceSettings,
   setVoiceSettings,
+  stopVoice,
   testVoice,
   listConversations,
   loadHistory,
@@ -167,6 +193,8 @@ const handlers: Handlers = {
   },
   renameConversation,
   archiveConversation,
+  unarchiveConversation,
+  deleteConversation,
   forkConversation,
   sendMessage: async (input) => {
     const summary = await sendMessage(input);
@@ -451,7 +479,7 @@ const handlers: Handlers = {
     }
   },
   getWireSettings: (): { ok: boolean; agentId: string; conversationId: string; url: string; error?: string } => {
-    const wireDir = process.env.LETTA_WIRE_DIR || "C:\\Users\\PC\\Documents\\LettaRemote\\wire";
+    const wireDir = process.env.LETTA_WIRE_DIR || join(homedir(), "Documents", "LettaRemote", "wire");
     try {
       const links = JSON.parse(readFileSync(join(wireDir, "links.json"), "utf8")) as Record<string, unknown>;
       const cloud = (links.cloud_chat ?? {}) as Record<string, unknown>;
@@ -464,7 +492,7 @@ const handlers: Handlers = {
     }
   },
   saveWireSettings: (input: { agentId: string; conversationId: string }): { ok: boolean; agentId: string; conversationId: string; url: string; error?: string } => {
-    const wireDir = process.env.LETTA_WIRE_DIR || "C:\\Users\\PC\\Documents\\LettaRemote\\wire";
+    const wireDir = process.env.LETTA_WIRE_DIR || join(homedir(), "Documents", "LettaRemote", "wire");
     const agentId = String(input?.agentId ?? "").trim();
     const conversationId = String(input?.conversationId ?? "").trim();
     if (!agentId || !conversationId) {

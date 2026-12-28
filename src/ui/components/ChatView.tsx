@@ -12,7 +12,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { EMPTY_CHAT, NEW_CHAT, selectCwd, selectModel, useAppStore } from "../store";
 import { describeToolCallParts, formatDuration } from "../lib/format";
 import { copyText } from "../lib/clipboard";
-import type { ChatRow, ChatToolRow } from "../types";
+import type { ApprovalRequest, ChatRow, ChatToolRow } from "../types";
 import { AppearanceBar } from "./AppearanceBar";
 import { ApprovalPanel } from "./ApprovalPanel";
 import { ArtifactsPanel } from "./ArtifactsPanel";
@@ -22,6 +22,8 @@ import { ModelPicker } from "./ModelPicker";
 import { NotesPane } from "./NotesPane";
 import { TranscriptRow } from "./Transcript";
 import { SupervisorBar } from "./SupervisorBar";
+import { PerformanceBanner } from "./PerformanceBanner";
+import { useDesignPreview } from "../lib/designPreview";
 import { ArrowDownIcon, CloseIcon, Spinner } from "./icons";
 
 const FOLLOW_THRESHOLD = 80;
@@ -269,7 +271,9 @@ type SubagentReplyNotice = {
 
 /** Task subagent completion notices arrive as hidden user rows; turn each into
  * a clickable reply card instead of swallowing them. */
-function parseSubagentReplies(rows: ChatRow[]): SubagentReplyNotice[] {
+type SubagentReplyRow = SubagentReplyNotice & { rowIndex: number };
+
+function parseSubagentReplies(rows: ChatRow[]): SubagentReplyRow[] {
   const taskAgents = new Map<string, string>();
   for (const row of rows) {
     if (row.kind !== "tool_call") continue;
@@ -281,9 +285,10 @@ function parseSubagentReplies(rows: ChatRow[]): SubagentReplyNotice[] {
       if (match[1] && match[2]) taskAgents.set(match[1], match[2]);
     }
   }
-  const notices: SubagentReplyNotice[] = [];
-  for (const row of rows) {
-    if (row.kind !== "user") continue;
+  const notices: SubagentReplyRow[] = [];
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    const row = rows[rowIndex];
+    if (!row || row.kind !== "user") continue;
     const text = row.text;
     if (!/^\s*<task-notification>/i.test(text)) continue;
     const taskId = /<task-id>\s*([^<]+?)\s*<\/task-id>/i.exec(text)?.[1]?.trim() ?? "";
@@ -292,7 +297,7 @@ function parseSubagentReplies(rows: ChatRow[]): SubagentReplyNotice[] {
       /<summary>\s*([\s\S]*?)\s*<\/summary>/i.exec(text)?.[1]?.replace(/\s+/g, " ").trim() ??
       "Sub-agent task completed";
     const agentId = /(?:^|\s)agent_id=([\w-]+)/i.exec(text)?.[1] ?? taskAgents.get(taskId) ?? null;
-    notices.push({ key: `${row.key}:${taskId}`, taskId, status, summary, agentId });
+    notices.push({ key: `${row.key}:${taskId}`, taskId, status, summary, agentId, rowIndex });
   }
   return notices;
 }
@@ -308,6 +313,35 @@ function groupChangeTotals(rows: ChatRow[]): { added: number; removed: number } 
   }
   return { added, removed };
 }
+
+const PREVIEW_APPROVAL: ApprovalRequest = {
+  requestId: "preview-approval",
+  toolCallId: "preview-tool-call",
+  toolName: "exec_command",
+  input: { command: "npm run build", description: "Design preview approval prompt" },
+  suggestions: [],
+};
+
+const PREVIEW_SUBAGENT_REPLIES: SubagentReplyRow[] = [
+  {
+    key: "preview:reply:1",
+    taskId: "task_preview_1",
+    status: "completed",
+    summary: 'Agent "Redesign player ship model" completed',
+    agentId: "preview-agent-1",
+    rowIndex: 0,
+  },
+  {
+    key: "preview:reply:2",
+    taskId: "task_preview_2",
+    status: "completed",
+    summary: 'Agent "Redesign enemy ship models" completed',
+    agentId: "preview-agent-2",
+    rowIndex: 0,
+  },
+];
+
+const PREVIEW_DREAM = { id: "preview-dream", name: "Neo" };
 
 export function ChatView() {
   const activeId = useAppStore((state) => state.activeId);
@@ -373,6 +407,7 @@ export function ChatView() {
   const models = useAppStore((state) => state.models);
   const setModel = useAppStore((state) => state.setModel);
   const [showTasks, setShowTasks] = useState(false);
+  const [dismissedReplies, setDismissedReplies] = useState<Set<string>>(() => new Set());
   const [inspectMenu, setInspectMenu] = useState<{ row: ChatRow; x: number; y: number } | null>(null);
   const [inspected, setInspected] = useState<ChatRow | null>(null);
 
@@ -449,6 +484,9 @@ export function ChatView() {
   }, [visibleRows]);
 
   const running = activeId ? chat.running : pendingFirstMessage !== null;
+  const preview = useDesignPreview();
+  const showRunning =
+    running || preview.running || preview.warmup || preview.preloading;
   const liveChanges = groupChangeTotals(turnGroups[turnGroups.length - 1]?.agents ?? []);
   // Tasks the agent made this conversation: TaskCreate/TaskUpdate (Claude
   // toolset) or UpdatePlan (Codex/Letta toolsets, which local models use).
@@ -605,7 +643,7 @@ export function ChatView() {
     const candidates = lastUser >= 0 ? rows.slice(lastUser + 1) : rows;
     return candidates.some((row) => row.kind !== "user" && row.kind !== "compaction");
   }, [chat.rows]);
-  const warmupHint = running && !turnHasOutput && elapsed >= 10;
+  const warmupHint = (running && !turnHasOutput && elapsed >= 10) || preview.warmup;
   // When the user scrolls up, keep the latest completed turn's end marker and
   // totals docked above the composer instead of losing them above the viewport.
   const stickyTurn = useMemo(() => {
@@ -637,21 +675,50 @@ export function ChatView() {
     }
     return { stats, changes, cancelled: isLast && Boolean(chat.lastTurnCancelled) };
   }, [turnGroups, running, chat.lastTurn, chat.lastTurnCancelled]);
-  const subagentReplies = useMemo(
-    () =>
-      isSubagent
-        ? []
-        : parseSubagentReplies(chat.rows)
-            .filter((reply) => Boolean(reply.agentId) && subagents.some((agent) => agent.id === reply.agentId))
-            .slice(-3),
-    [chat.rows, isSubagent, subagents],
-  );
+  const subagentReplies = useMemo(() => {
+    if (preview.subagentReplies) {
+      return PREVIEW_SUBAGENT_REPLIES.filter((reply) => !dismissedReplies.has(reply.key));
+    }
+    if (isSubagent || running) return [];
+    const parsed = parseSubagentReplies(chat.rows);
+    // Hide notices as soon as the next turn produces any activity (assistant,
+    // reasoning, tool, or a new user message). Contiguous task notifications at
+    // the tail remain visible until the agent starts or the user moves on.
+    let lastActivity = -1;
+    for (let index = 0; index < chat.rows.length; index += 1) {
+      const row = chat.rows[index];
+      if (!row) continue;
+      const isNotification =
+        row.kind === "user" &&
+        /^\s*<(?:task-notification|system-reminder)/i.test(row.text);
+      if (!isNotification) lastActivity = index;
+    }
+    return parsed
+      .filter((reply) => reply.rowIndex > lastActivity)
+      .filter((reply) => Boolean(reply.agentId) && subagents.some((agent) => agent.id === reply.agentId))
+      .filter((reply) => !dismissedReplies.has(reply.key))
+      .slice(-3);
+  }, [chat.rows, dismissedReplies, isSubagent, preview.subagentReplies, running, subagents]);
   const openSubagentReply = async (agentId: string | null) => {
     if (!agentId) return;
     const parentId = isSubagent ? (agent?.parentAgentId ?? null) : (agent?.id ?? null);
     if (parentId) await refreshSubagents(parentId);
     await selectAgent(agentId, { persist: false });
   };
+
+  const activeReflection = isSubagent
+    ? null
+    : (subagents.find(
+        (item) => item.subagentType === "reflection" && item.subagentStatus === "running",
+      ) ?? null);
+  const dreamReflection = preview.dream ? PREVIEW_DREAM : activeReflection;
+
+  useEffect(() => {
+    if (!agent?.id || isSubagent) return;
+    const parentId = agent.id;
+    const timer = window.setInterval(() => void useAppStore.getState().refreshSubagents(parentId), 3_000);
+    return () => window.clearInterval(timer);
+  }, [agent?.id, isSubagent]);
 
   // Background Task subagents wake the harness conversation on their own; poll
   // an idle local transcript so their result (and any assistant follow-up)
@@ -787,6 +854,25 @@ export function ChatView() {
     >
       <header className="app-drag relative flex h-12 shrink-0 items-center justify-center gap-2 border-b border-border px-6">
         <div className="absolute left-3 top-0 flex h-12 items-center gap-2">
+          {dreamReflection ? (
+            <div className="flex max-w-[42vw] items-center gap-1.5 rounded-full border border-accent/35 bg-accent/10 px-2.5 py-1 text-[11px] text-ink-800 shadow-[0_0_12px_rgba(154,245,220,0.12)]">
+              <Spinner className="h-3 w-3 shrink-0 text-accent" />
+              <span className="truncate font-medium text-accent">Dream is making memories</span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (preview.dream) {
+                    setNotice("Dream preview only", "info", "Toggle it off in Developer -> Preview UI.");
+                  } else {
+                    void openSubagentReply(dreamReflection.id);
+                  }
+                }}
+                className="shrink-0 rounded-full border border-accent/45 bg-accent/15 px-2 py-0.5 text-[10px] font-medium text-accent hover:bg-accent/25"
+              >
+                View Dream
+              </button>
+            </div>
+          ) : null}
           <DeveloperInspector />
         </div>
         <div className="absolute right-3 top-0 flex h-12 items-center gap-2">
@@ -839,14 +925,14 @@ export function ChatView() {
           <button
             type="button"
             onClick={() => setShowTasks((open) => !open)}
-            title="Tasks this conversation's agent created"
+            title="Plan items from UpdatePlan/TaskCreate (no fixed cap; up to 25 small steps recommended)"
             className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
               showTasks
                 ? "border-accent bg-accent/15 text-accent shadow-[0_0_10px_rgba(154,245,220,0.25)]"
                 : "border-border bg-surface-secondary/90 text-muted hover:border-accent/50 hover:text-ink-800 hover:shadow-[0_0_10px_rgba(154,245,220,0.18)]"
             }`}
           >
-            tasks{tasks.length > 0 ? ` ${tasks.filter((t) => t.status !== "completed").length}/${tasks.length}` : ""}
+            tasks{tasks.length > 0 ? ` ${tasks.length}` : ""}
           </button>
           {showTasks ? (
             <>
@@ -918,6 +1004,7 @@ export function ChatView() {
       </header>
 
       <SupervisorBar conversationId={activeId} />
+      <PerformanceBanner />
 
       {!isSubagent && subagentReplies.length > 0 ? (
         <div className="shrink-0 border-b border-border bg-surface/95">
@@ -927,25 +1014,41 @@ export function ChatView() {
               {subagentReplies.map((reply) => {
                 const ok = /completed|success|done/i.test(reply.status);
                 return (
-                  <button
-                    key={reply.key}
-                    type="button"
-                    disabled={!reply.agentId}
-                    onClick={() => void openSubagentReply(reply.agentId)}
-                    title={reply.agentId ? "Open this sub-agent's chat" : "Sub-agent no longer exists"}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-secondary/95 px-3 py-2 text-left text-xs text-ink-800 transition-colors hover:border-accent/50 hover:bg-surface-tertiary disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-success" : "bg-error"}`}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">
-                        <strong>Sub-agent replied:</strong> {reply.summary}
+                  <div key={reply.key} className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!reply.agentId}
+                      onClick={() => void openSubagentReply(reply.agentId)}
+                      title={reply.agentId ? "Open this sub-agent's chat" : "Sub-agent no longer exists"}
+                      className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl border border-border bg-surface-secondary/95 px-3 py-2 text-left text-xs text-ink-800 transition-colors hover:border-accent/50 hover:bg-surface-tertiary disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-success" : "bg-error"}`}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">
+                          <strong>Sub-agent replied:</strong> {reply.summary}
+                        </span>
                       </span>
-                    </span>
-                    <span className="shrink-0 text-[11px] font-medium text-accent">Open sub-agent chat</span>
-                  </button>
+                      <span className="shrink-0 text-[11px] font-medium text-accent">Open sub-agent chat</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Dismiss sub-agent reply notification"
+                      title="Dismiss notification"
+                      onClick={() =>
+                        setDismissedReplies((current) => {
+                          const next = new Set(current);
+                          next.add(reply.key);
+                          return next;
+                        })
+                      }
+                      className="shrink-0 rounded-md border border-border p-1.5 text-muted hover:bg-surface-tertiary hover:text-ink-800"
+                    >
+                      <CloseIcon className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -1096,7 +1199,7 @@ export function ChatView() {
                 </div>
               );
             })}
-            {running && (activity || preloading?.active) && (
+            {showRunning && (activity || preloading?.active || preview.running || preview.warmup || preview.preloading) && (
               <div className="turn-status relative flex items-center gap-2 pl-[30px] text-sm text-muted" role="status">
                 {!(turnGroups.length > 0 && (turnGroups[turnGroups.length - 1]?.agents?.length ?? 0) > 0) ? (
                   <span className="turn-status-origin" aria-hidden="true" />
@@ -1111,9 +1214,27 @@ export function ChatView() {
                   className="pointer-events-none absolute left-[12px] top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 animate-pulse rounded-full"
                   style={{ background: "#9af5dc", boxShadow: "0 0 8px rgba(154,245,220,0.72)" }}
                 />
-                <span>{preloading?.active ? "Booting up model..." : activity}</span>
-                {elapsed > 0 ? (
-                  <span className="tabular-nums text-xs text-muted-light">{formatDuration(elapsed)}</span>
+                <span className="shrink-0">
+                  {preview.preloading
+                    ? "Booting up model..."
+                    : preview.running || preview.warmup
+                      ? "Responding"
+                      : preloading?.active
+                        ? "Booting up model..."
+                        : activity}
+                </span>
+                {warmupHint ? (
+                  <span
+                    className="min-w-0 truncate text-xs text-muted-light"
+                    title="First response is warming up - a large local model can take 1-2 minutes to load before its first reply; nothing is stuck."
+                  >
+                    - First response is warming up (large model loading; timer keeps running)
+                  </span>
+                ) : null}
+                {(elapsed > 0 || preview.running || preview.warmup || preview.preloading) ? (
+                  <span className="tabular-nums text-xs text-muted-light">
+                    {formatDuration(preview.running || preview.warmup || preview.preloading ? 14 : elapsed)}
+                  </span>
                 ) : null}
                 {liveTps ? (
                   <span
@@ -1138,23 +1259,16 @@ export function ChatView() {
                 ) : null}
               </div>
             )}
-            {warmupHint ? (
-              <div
-                role="status"
-                className="turn-status ml-[30px] mt-2 max-w-2xl rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-xs leading-relaxed text-ink-800"
-              >
-                <strong>First response is warming up.</strong> A large local model can take 1-2 minutes to load
-                before its first reply. Nothing is stuck - the timer above keeps running.
-              </div>
-            ) : null}
-            {chat.error && (
+            {(chat.error || preview.error) && (
               <div
                 role="alert"
                 className="whitespace-pre-wrap break-words rounded-xl border border-error/20 bg-error-light px-3.5 py-2.5 text-sm text-error"
               >
-                {chat.error === "Stream ended without finish_reason"
-                  ? "The model's stream ended before it finished, which usually follows a failed tool call. Send again and it will continue from here."
-                  : chat.error}
+                {preview.error
+                  ? "Design preview: Could not reach the model provider. Check the connection settings and try again."
+                  : chat.error === "Stream ended without finish_reason"
+                    ? "The model's stream ended before it finished, which usually follows a failed tool call. Send again and it will continue from here."
+                    : chat.error}
               </div>
             )}
           </div>
@@ -1175,19 +1289,22 @@ export function ChatView() {
       )}
 
 
-      {turnProgress && !turnProgress.done ? (
+      {(preview.progress || (turnProgress && !turnProgress.done)) ? (
         <div className="px-6 pb-1">
           <div className="mx-auto w-full max-w-[1400px] rounded-xl border border-border bg-surface-secondary/90 px-3 py-2 backdrop-blur">
             <div className="mb-1.5 flex items-center justify-between gap-3 text-[10px] uppercase tracking-wide text-muted">
               <span className="truncate text-accent">
-                Waiting for {String(turnProgress.label || "work").toLowerCase()}  {Math.round(turnProgress.percent)}%
+                Waiting for {String((preview.progress ? "thinking" : turnProgress?.label) || "work").toLowerCase()}{" "}
+                {Math.round(preview.progress ? 62 : turnProgress?.percent ?? 0)}%
               </span>
-              <span className="truncate text-muted-light">{turnProgress.message || ""}</span>
+              <span className="truncate text-muted-light">
+                {preview.progress ? "Design preview - turn progress bar" : turnProgress?.message || ""}
+              </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-surface-tertiary">
               <div
                 className="h-full rounded-full bg-accent transition-[width] duration-300"
-                style={{ width: `${Math.max(0, Math.min(100, turnProgress.percent))}%` }}
+                style={{ width: `${Math.max(0, Math.min(100, preview.progress ? 62 : turnProgress?.percent ?? 0))}%` }}
               />
             </div>
           </div>
@@ -1236,14 +1353,14 @@ export function ChatView() {
               </div>
             </div>
           ) : null}
-          {isSubagent ? (
+          {isSubagent || preview.subagentBanner ? (
             <div className="pointer-events-auto mx-auto mb-2 w-full max-w-[1400px] px-6">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-ink-800">
                 <span className="min-w-0 flex-1">
                   <strong>Sub-agent transcript (view only).</strong> Sub-agents share the currently loaded model; only
                   one local model runs at a time, so background sub-agents queue behind the main chat.
                 </span>
-                {agent?.id ? (
+                {agent?.id || preview.subagentBanner ? (
                   <span className="flex shrink-0 items-center gap-1.5">
                     {confirmDeleteSubagent ? (
                       <>
@@ -1251,7 +1368,12 @@ export function ChatView() {
                           type="button"
                           className="rounded-md border border-error/60 bg-error/15 px-2 py-0.5 text-[11px] font-medium text-error hover:bg-error/25"
                           onClick={() => {
-                            void deleteSubagent(agent.id).finally(() => setConfirmDeleteSubagent(false));
+                            if (preview.subagentBanner) {
+                              setNotice("Sub-agent banner preview only", "info", "Toggle it off in Developer -> Preview UI.");
+                              setConfirmDeleteSubagent(false);
+                            } else if (agent?.id) {
+                              void deleteSubagent(agent.id).finally(() => setConfirmDeleteSubagent(false));
+                            }
                           }}
                         >
                           Confirm delete
@@ -1267,9 +1389,9 @@ export function ChatView() {
                     ) : (
                       <button
                         type="button"
-                        disabled={agent.subagentStatus === "running"}
+                        disabled={!preview.subagentBanner && agent?.subagentStatus === "running"}
                         title={
-                          agent.subagentStatus === "running"
+                          !preview.subagentBanner && agent?.subagentStatus === "running"
                             ? "Stop the sub-agent before deleting it"
                             : "Delete this sub-agent and its transcript"
                         }
@@ -1285,13 +1407,19 @@ export function ChatView() {
             </div>
           ) : null}
 
-          {approval && (
+          {(approval || preview.approval) && (
             <div className="pointer-events-auto">
               <ApprovalPanel
-                request={approval}
-                queued={chat.approvals.length - 1}
+                request={preview.approval ? PREVIEW_APPROVAL : approval!}
+                queued={preview.approval ? 1 : chat.approvals.length - 1}
                 cwd={cwd}
-                onDecide={(decision) => respondApproval(approval.requestId, decision)}
+                onDecide={(decision) => {
+                  if (preview.approval) {
+                    setNotice("Approval preview only", "info", "Toggle it off in Developer -> Preview UI.");
+                  } else if (approval) {
+                    respondApproval(approval.requestId, decision);
+                  }
+                }}
               />
             </div>
           )}

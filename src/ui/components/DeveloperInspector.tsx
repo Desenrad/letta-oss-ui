@@ -10,6 +10,12 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../store";
+import {
+  PREVIEW_GROUPS,
+  SUPERVISOR_PREVIEW_OPTIONS,
+  useDesignPreview,
+  type PreviewSupervisorSelection,
+} from "../lib/designPreview";
 import { CloseIcon } from "./icons";
 
 type SourceEntry = { file: string; line: number };
@@ -82,6 +88,8 @@ export function DeveloperInspector() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [map, setMap] = useState<ComponentMap | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const preview = useDesignPreview();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Array<{ file: string; line: number; text: string }>>([]);
   const [searching, setSearching] = useState(false);
@@ -94,6 +102,7 @@ export function DeveloperInspector() {
         setRect(null);
         setSelection(null);
         setSearchOpen(false);
+        setPreviewOpen(false);
         setQuery("");
         setResults([]);
       }, 0);
@@ -250,6 +259,7 @@ export function DeveloperInspector() {
           onClick={() => {
             setActive((value) => !value);
             setRect(null);
+            setPreviewOpen(false);
           }}
           className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
             active
@@ -265,6 +275,7 @@ export function DeveloperInspector() {
           onClick={() => {
             setSearchOpen((value) => !value);
             setActive(false);
+            setPreviewOpen(false);
           }}
           className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
             searchOpen
@@ -274,6 +285,23 @@ export function DeveloperInspector() {
           title="Search source code (Alt+Shift+F): find text in files, click a result to open it"
         >
           Search code
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setPreviewOpen((value) => !value);
+            setActive(false);
+            setSearchOpen(false);
+            setSelection(null);
+          }}
+          className={`inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
+            previewOpen
+              ? "border-accent bg-accent/15 text-accent shadow-[0_0_10px_rgba(154,245,220,0.25)]"
+              : "border-border bg-surface-secondary/90 text-muted hover:border-accent/50 hover:text-ink-800 hover:shadow-[0_0_10px_rgba(154,245,220,0.18)]"
+          }`}
+          title="Preview UI states and features without triggering them (inspect them to edit their design)"
+        >
+          Preview UI
         </button>
       </div>
 
@@ -286,6 +314,95 @@ export function DeveloperInspector() {
           <span className="absolute -top-5 left-0 rounded bg-accent px-1.5 py-0.5 font-mono text-[10px] text-brand-content">
             {rect.width.toFixed(0)} x {rect.height.toFixed(0)}
           </span>
+        </div>
+      ) : null}
+
+      {previewOpen ? (
+        <div
+          data-dev-inspector
+          className="fixed bottom-14 left-3 z-[200] flex max-h-[75vh] w-[min(420px,94vw)] flex-col rounded-xl border border-border bg-surface p-3 text-xs shadow-elevated"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="font-semibold text-ink-900">Design preview</span>
+            <span className="flex items-center gap-1.5">
+              <button
+                type="button"
+                className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted hover:bg-surface-tertiary hover:text-ink-800"
+                onClick={() => preview.reset()}
+              >
+                Reset all
+              </button>
+              <button
+                type="button"
+                aria-label="Close preview panel"
+                className="rounded p-0.5 text-muted hover:text-ink-900"
+                onClick={() => setPreviewOpen(false)}
+              >
+                <CloseIcon className="h-4 w-4" />
+              </button>
+            </span>
+          </div>
+          <p className="mb-2 text-[10px] leading-snug text-muted">
+            Fakes the visual state only. Close this panel, then use Inspect on the preview element to jump
+            to its source, or Search code to open the component/CSS file. Changes here never run backend work.
+          </p>
+          <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+            {PREVIEW_GROUPS.map((group) => (
+              <div key={group.title} className="mb-2.5">
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                  {group.title}
+                </div>
+                <div className="grid gap-1">
+                  {group.items.map((item) => (
+                    <label
+                      key={item.key}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface-secondary px-2 py-1.5 text-[11px] text-ink-800 hover:border-accent/40"
+                    >
+                      <input
+                        type="checkbox"
+                        className="accent-[var(--color-accent)]"
+                        checked={preview[item.key]}
+                        onChange={() => preview.toggle(item.key)}
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
+              Supervisor status bar
+            </div>
+            <select
+              value={
+                preview.supervisor ? `${preview.supervisor.mode}:${preview.supervisor.status}` : ""
+              }
+              onChange={(event) => {
+                const value = event.target.value;
+                const [mode, status] = value.split(":");
+                const next: PreviewSupervisorSelection =
+                  mode === "long" || mode === "research"
+                    ? {
+                        mode,
+                        status: status as NonNullable<PreviewSupervisorSelection>["status"],
+                      }
+                    : null;
+                preview.setSupervisor(next);
+              }}
+              className="field h-8 w-full py-1 text-[11px]"
+            >
+              {SUPERVISOR_PREVIEW_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1.5 text-[10px] leading-snug text-muted">
+              Dream toggle also previews the Dreaming state in Settings ? Dream. Sub-agent reply
+              previews can be dismissed with their X button. Color tokens and hex colors in code files
+              now show a color swatch/picker in the file pane.
+            </p>
+          </div>
         </div>
       ) : null}
 

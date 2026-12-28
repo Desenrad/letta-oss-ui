@@ -1,5 +1,6 @@
 /* Persisted settings store (settings.json): connection config, permissions, presets, model/engine choices, developerMode, search/voice prefs; secret encoding and update diffs. */
 import { app, safeStorage } from "electron";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,6 +9,7 @@ import type {
   BackendKind,
   ConversationMedia,
   PermissionMode,
+  PerformanceMode,
   Preset,
   SettingsUpdate,
   ToolPolicy,
@@ -33,6 +35,7 @@ type StoredSettings = {
   recentCwds?: string[];
   conversationCwds?: Record<string, string>;
   presets?: Preset[];
+  presetsSeeded?: boolean;
   contextWindowLimit?: number | null;
   toolPolicies?: Record<string, ToolPolicy>;
   liteMode?: boolean;
@@ -40,6 +43,7 @@ type StoredSettings = {
   braveApiKey?: string;
   searchProviderKeys?: Record<string, string>;
   searchProviders?: string[];
+  searchMode?: "auto" | "always" | "off";
   /** Tried first whatever the order, when set. */
   searchPreferred?: string;
   /** The agent the user chose, and the backend it belongs to. Only an explicit
@@ -63,9 +67,11 @@ type StoredSettings = {
    *  a detached llama-server outliving the window holds the VRAM and keeps
    *  the port after the app is gone, so quitting frees both. */
   unloadOnQuit?: boolean;
+  performanceMode?: PerformanceMode;
   developerMode?: boolean;
   voiceNoThink?: boolean;
   voiceRestoreLevel?: string;
+  voiceWakeName?: string;
 };
 
 export type ConnectionConfig = {
@@ -89,12 +95,38 @@ function settingsPath(): string {
 
 function load(): StoredSettings {
   if (cache) return cache;
+  let parsed: StoredSettings = {};
   try {
-    cache = JSON.parse(readFileSync(settingsPath(), "utf8")) as StoredSettings;
+    parsed = JSON.parse(readFileSync(settingsPath(), "utf8")) as StoredSettings;
   } catch {
-    cache = {};
+    parsed = {};
   }
-  return cache;
+  // Migrate any legacy plaintext secrets to the encrypted store once.
+  let changed = false;
+  const migrate = (value?: string): string | undefined => {
+    if (!value) return value;
+    if (value.startsWith("enc:") || value.startsWith("aes:")) return value;
+    changed = true;
+    return encodeSecret(value.startsWith("raw:") ? value.slice(4) : value);
+  };
+  parsed.apiKey = migrate(parsed.apiKey);
+  parsed.serverToken = migrate(parsed.serverToken);
+  parsed.braveApiKey = migrate(parsed.braveApiKey);
+  if (parsed.searchProviderKeys && typeof parsed.searchProviderKeys === "object") {
+    const migratedKeys: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed.searchProviderKeys)) {
+      if (typeof value !== "string" || !value.trim()) continue;
+      const nextValue = migrate(value);
+      if (nextValue) migratedKeys[key] = nextValue;
+    }
+    parsed.searchProviderKeys = migratedKeys;
+  }
+  cache = parsed;
+  if (parsed.searchMode === "auto" || parsed.searchMode === "always" || parsed.searchMode === "off") {
+    portalSearchMode = parsed.searchMode;
+  }
+  if (changed) save(parsed);
+  return parsed;
 }
 
 function save(next: StoredSettings): void {
@@ -104,13 +136,80 @@ function save(next: StoredSettings): void {
   writeFileSync(path, JSON.stringify(next, null, 2), { mode: 0o600 });
 }
 
-// Secrets are encrypted with the OS keychain when it is available. Without one
-// (some Linux setups) they fall back to the 0600 settings file.
-function encodeSecret(value: string): string {
-  if (safeStorage.isEncryptionAvailable()) {
-    return `enc:${safeStorage.encryptString(value).toString("base64")}`;
+// Secrets are encrypted with the OS keychain when available. If the OS keychain
+// is unavailable, fall back to AES-256-GCM using a per-install 0600 key file so
+// secrets are never written as plaintext.
+function fallbackKey(): Buffer {
+  const path = join(dirname(settingsPath()), ".secret.key");
+  try {
+    const existing = readFileSync(path);
+    if (existing.length === 32) return existing;
+  } catch {
+    // create below
   }
-  return `raw:${value}`;
+  const key = randomBytes(32);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, key, { mode: 0o600 });
+  } catch {
+    // last resort: key only in memory
+  }
+  return key;
+}
+
+function encodeSecret(value: string): string {
+  if (!value) return "";
+  if (safeStorage.isEncryptionAvailable()) {
+    try {
+      return `enc:${safeStorage.encryptString(value).toString("base64")}`;
+    } catch {
+      // fall through to AES fallback
+    }
+  }
+  try {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", fallbackKey(), iv);
+    const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return `aes:${iv.toString("base64")}:${tag.toString("base64")}:${encrypted.toString("base64")}`;
+  } catch {
+    return `raw:${value}`;
+  }
+}
+
+function decodeSecret(value: string | undefined): string {
+  if (!value) return "";
+  if (value.startsWith("enc:")) {
+    try {
+      return safeStorage.decryptString(Buffer.from(value.slice(4), "base64"));
+    } catch {
+      return "";
+    }
+  }
+  if (value.startsWith("aes:")) {
+    try {
+      const [ivText, tagText, dataText] = value.slice(4).split(":");
+      const decipher = createDecipheriv("aes-256-gcm", fallbackKey(), Buffer.from(ivText, "base64"));
+      decipher.setAuthTag(Buffer.from(tagText, "base64"));
+      return Buffer.concat([decipher.update(Buffer.from(dataText, "base64")), decipher.final()]).toString("utf8");
+    } catch {
+      return "";
+    }
+  }
+  if (value.startsWith("raw:")) return value.slice(4);
+  return value;
+}
+
+// Global web-search mode from the desktop composer; forwarded to portal turns.
+export type SearchModeValue = "auto" | "always" | "off";
+let portalSearchMode: SearchModeValue = "off";
+
+export function setPortalSearchMode(mode: unknown): void {
+  if (mode === "auto" || mode === "always" || mode === "off") portalSearchMode = mode;
+}
+
+export function getPortalSearchMode(): SearchModeValue {
+  return portalSearchMode;
 }
 
 export function getConnectionConfig(): ConnectionConfig {
@@ -158,12 +257,18 @@ export function getSettings(): AppSettings {
     defaultCwd: defaultWorkingFolder(),
     contextWindowLimit: stored.contextWindowLimit ?? null,
     presets: stored.presets ?? [],
+    presetsSeeded: Boolean(stored.presetsSeeded || (stored.presets && stored.presets.length > 0)),
     toolPolicies: stored.toolPolicies ?? {},
     liteMode: stored.liteMode ?? false,
     searxngUrl: stored.searxngUrl ?? process.env.SEARXNG_URL ?? "",
-    braveApiKey: stored.braveApiKey ?? process.env.BRAVE_API_KEY ?? "",
-    searchProviderKeys: stored.searchProviderKeys ?? {},
+    braveApiKey: "",
+    hasBraveApiKey: Boolean(decodeSecret(stored.braveApiKey) || (process.env.BRAVE_API_KEY ?? "").trim()),
+    searchProviderKeys: {},
+    hasSearchProviderKeys: Object.fromEntries(
+      Object.entries(stored.searchProviderKeys ?? {}).map(([key, value]) => [key, Boolean(decodeSecret(value))]),
+    ),
     searchProviders: stored.searchProviders ?? [],
+    searchMode: stored.searchMode === "auto" || stored.searchMode === "always" ? stored.searchMode : "off",
     searchPreferred: stored.searchPreferred ?? "",
     lastModel: stored.lastModel ?? "",
     monthlyBudgetUsd: stored.monthlyBudgetUsd ?? 100,
@@ -173,9 +278,11 @@ export function getSettings(): AppSettings {
     reasoningLevel: stored.reasoningLevel ?? "",
     memoryDisabled: stored.memoryDisabled ?? false,
     unloadOnQuit: stored.unloadOnQuit ?? true,
+    performanceMode: stored.performanceMode === "off" || stored.performanceMode === "always" ? stored.performanceMode : "auto",
     developerMode: false,
     voiceNoThink: stored.voiceNoThink ?? false,
     voiceRestoreLevel: stored.voiceRestoreLevel,
+    voiceWakeName: stored.voiceWakeName ?? "",
   };
 }
 
@@ -197,17 +304,30 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
     next.permissionMode = update.permissionMode;
   }
   if (update.contextWindowLimit !== undefined) next.contextWindowLimit = update.contextWindowLimit;
-  if (update.presets !== undefined) next.presets = update.presets;
+  if (update.presets !== undefined) {
+    next.presets = update.presets;
+    next.presetsSeeded = true;
+  }
   if (update.toolPolicies !== undefined) next.toolPolicies = update.toolPolicies;
   if (update.liteMode !== undefined) next.liteMode = update.liteMode;
   if (update.searxngUrl !== undefined) next.searxngUrl = update.searxngUrl.trim();
-  if (update.braveApiKey !== undefined) next.braveApiKey = update.braveApiKey.trim();
+  if (update.braveApiKey !== undefined) {
+    const trimmed = update.braveApiKey.trim();
+    if (trimmed) next.braveApiKey = encodeSecret(trimmed);
+  }
   if (update.searchProviderKeys !== undefined) {
-    next.searchProviderKeys = Object.fromEntries(
-      Object.entries(update.searchProviderKeys).map(([key, value]) => [key, String(value ?? "").trim()]),
-    );
+    const merged: Record<string, string> = { ...(next.searchProviderKeys ?? {}) };
+    for (const [key, value] of Object.entries(update.searchProviderKeys)) {
+      const trimmed = String(value ?? "").trim();
+      if (trimmed) merged[key] = encodeSecret(trimmed);
+    }
+    next.searchProviderKeys = merged;
   }
   if (update.searchProviders !== undefined) next.searchProviders = update.searchProviders;
+  if (update.searchMode === "auto" || update.searchMode === "always" || update.searchMode === "off") {
+    next.searchMode = update.searchMode;
+    portalSearchMode = update.searchMode;
+  }
   if (update.searchPreferred !== undefined) next.searchPreferred = update.searchPreferred;
   if (update.lastModel !== undefined) next.lastModel = update.lastModel.trim();
   if (update.monthlyBudgetUsd !== undefined) next.monthlyBudgetUsd = Math.max(0, Number(update.monthlyBudgetUsd) || 0);
@@ -216,8 +336,12 @@ export function updateSettings(update: SettingsUpdate): { connectionChanged: boo
   if (update.plainAgentId !== undefined) next.plainAgentId = update.plainAgentId.trim();
   if (update.reasoningLevel !== undefined) next.reasoningLevel = update.reasoningLevel.trim();
   if (update.memoryDisabled !== undefined) next.memoryDisabled = update.memoryDisabled;
+  if (update.performanceMode === "auto" || update.performanceMode === "off" || update.performanceMode === "always") {
+    next.performanceMode = update.performanceMode;
+  }
   if (update.voiceNoThink !== undefined) next.voiceNoThink = Boolean(update.voiceNoThink);
   if (update.voiceRestoreLevel !== undefined) next.voiceRestoreLevel = update.voiceRestoreLevel.trim();
+  if (update.voiceWakeName !== undefined) next.voiceWakeName = update.voiceWakeName.trim().slice(0, 64);
   save(next);
 
   if (update.agentId !== undefined) setAgentId(update.agentId);
@@ -268,7 +392,7 @@ export function getSearchConfig(): {
   const stored = load();
   return {
     searxngUrl: (stored.searxngUrl ?? process.env.SEARXNG_URL ?? "").trim(),
-    braveApiKey: (stored.braveApiKey ?? process.env.BRAVE_API_KEY ?? "").trim(),
+    braveApiKey: (decodeSecret(stored.braveApiKey) || process.env.BRAVE_API_KEY || "").trim(),
     providers: stored.searchProviders ?? [],
     preferred: stored.searchPreferred ?? "",
   };

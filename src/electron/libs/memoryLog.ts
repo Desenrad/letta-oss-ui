@@ -13,7 +13,7 @@ function git(dir: string, args: string[]): Promise<string> {
     execFile(
       "git",
       ["-C", dir, ...args],
-      { timeout: 15_000, maxBuffer: 8 * 1024 * 1024 },
+      { timeout: 15_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
       (error, stdout) => (error ? reject(error) : resolve(stdout)),
     );
   });

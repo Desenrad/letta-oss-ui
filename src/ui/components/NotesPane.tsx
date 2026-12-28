@@ -117,9 +117,9 @@ export function NotesPane({ conversationId }: { conversationId: string }) {
   return (
     <div
       className="relative z-40 flex min-h-0 shrink-0"
-      style={{ width: `${Math.round(width * 100)}%`, height: "100%" }}
+      style={{ width: `${(width * 100).toFixed(2)}%`, height: "100%" }}
     >
-      <SplitHandle value={width} onChange={setWidth} />
+      <SplitHandle value={width} onChange={setWidth} nested />
       <section className="flex h-full min-w-0 min-h-0 flex-1 flex-col border-l border-border bg-surface">
         <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
           <PinIcon className="h-3.5 w-3.5 text-accent" />

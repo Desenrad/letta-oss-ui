@@ -39,8 +39,10 @@ const settings: AppSettings = {
   localEngine: "llama",
   reasoningLevel: "",
   unloadOnQuit: false,
+  performanceMode: "auto",
   developerMode: false,
   voiceNoThink: false,
+  voiceWakeName: "",
 };
 
 const agents: AgentSummary[] = [
@@ -106,12 +108,44 @@ function createBridge() {
     voiceSpeak: vi.fn(),
     getVoiceSettings: vi.fn(),
     setVoiceSettings: vi.fn(),
+    stopVoice: vi.fn(async () => ({ ok: true })),
     testVoice: vi.fn(),
     listConversations: vi.fn(async () => [conversation("conv-1")]),
     loadHistory: vi.fn(),
     renameConversation: vi.fn(),
     archiveConversation: vi.fn(),
+    unarchiveConversation: vi.fn(async (id: string) => conversation(id)),
+    deleteConversation: vi.fn(async () => undefined),
+    getPerformanceStatus: vi.fn(async () => ({
+      mode: "auto",
+      active: false,
+      reason: "",
+      game: null,
+      startupHold: false,
+      heldSince: null,
+      gpuUtilPct: null,
+      vramUsedMb: null,
+      vramTotalMb: null,
+      updatedAt: 0,
+    })),
+    getPhoneLinkInfo: vi.fn(async () => ({
+      tailscaleInstalled: false,
+      tailscaleOnline: false,
+      state: "not-installed" as const,
+      hostname: null,
+      phoneUrl: null,
+      serveConfigured: false,
+      portalRunning: false,
+      detail: "",
+    })),
     forkConversation: vi.fn(),
+    setPortalContext: vi.fn(async () => ({ ok: true })),
+    getRemoteState: vi.fn(async () => ({ ok: true, requests: [], devices: [] })),
+    approveRemoteRequest: vi.fn(async () => ({ ok: true })),
+    denyRemoteRequest: vi.fn(async () => ({ ok: true })),
+    revokeRemoteDevice: vi.fn(async () => ({ ok: true })),
+    unblockRemoteConnection: vi.fn(async () => ({ ok: true })),
+    archiveRemoteBlock: vi.fn(async () => ({ ok: true })),
     sendMessage: vi.fn(),
     stopTurn: vi.fn(),
     respondApproval: vi.fn(),
@@ -217,6 +251,7 @@ function createBridge() {
       ok: true,
       path: `C:/data/media/1-${path.split("/").pop()}`,
     })),
+    setPortalSearchMode: vi.fn(),
     getConversationMedia: vi.fn((): ConversationMedia[] => []),
     addConversationMedia: vi.fn((): ConversationMedia[] => []),
     removeConversationMedia: vi.fn((): ConversationMedia[] => []),
@@ -318,6 +353,18 @@ describe("draft and last-chat persistence across a restart", () => {
     ({ useAppStore } = await import("../../src/ui/store"));
     await connect();
     expect(state().activeId).toBe("conv-1");
+  });
+
+  it("does not reopen an archived last conversation after a relaunch", async () => {
+    await connect();
+    state().openChat("conv-1");
+    expect(storage.get("oss-ui.lastChat.agent-2")).toBe("conv-1");
+    bridge.listConversations.mockResolvedValue([{ ...conversation("conv-1"), archived: true }]);
+    vi.resetModules();
+    ({ useAppStore } = await import("../../src/ui/store"));
+    await connect();
+    expect(state().activeId).toBeNull();
+    expect(storage.get("oss-ui.lastChat.agent-2")).toBe("new");
   });
 
   it("does not open a phone chat while the user is drafting in another chat", async () => {
@@ -682,15 +729,22 @@ describe("sending", () => {
   });
 
   it("does not repeat the built-in presets after they were deleted", async () => {
-    // Like the real bridge: a settings write returns the settings as saved.
-    bridge.updateSettings.mockImplementation(async (update: SettingsUpdate) => ({ ...settings, ...update }));
+    // Like the real bridge: a settings write returns the settings as saved and
+    // marks the preset list as initialized in settings.json.
+    bridge.updateSettings.mockImplementation(async (update: SettingsUpdate) => ({
+      ...settings,
+      ...update,
+      presetsSeeded: update.presets !== undefined ? true : settings.presetsSeeded,
+    }));
     const seeded = await state().seedPresets(settings);
     expect(seeded.presets?.length).toBeGreaterThan(0);
+    expect(seeded.presetsSeeded).toBe(true);
     expect(bridge.updateSettings).toHaveBeenCalledWith({ presets: seeded.presets });
 
-    // The seed is remembered, so an empty list is a choice, not a fresh install.
+    // The persisted seed flag means an empty list is a deliberate choice, not a
+    // fresh install (even if localStorage's old marker was lost).
     bridge.updateSettings.mockClear();
-    await state().seedPresets(settings);
+    await state().seedPresets({ ...seeded, presets: [], presetsSeeded: true });
     expect(bridge.updateSettings).not.toHaveBeenCalled();
   });
 });

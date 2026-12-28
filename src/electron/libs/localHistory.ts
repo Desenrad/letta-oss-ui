@@ -216,7 +216,12 @@ export function loadLocalConversationLimits(
       context_window_limit?: number;
       model_settings?: { context_window_limit?: number; max_tokens?: number };
     };
-    const contextWindowLimit = Number(data.model_settings?.context_window_limit ?? data.context_window_limit);
+    // The local backend's effectiveContextWindow prefers the conversation's
+    // top-level context_window_limit over model_settings. Prefer it here too:
+    // model_settings can keep the 128K creation default while the conversation
+    // is actually serving 256K, which made the ring read 98% after compaction
+    // (93,757 / (128K - 32K reserve)) and kept re-triggering auto-compaction.
+    const contextWindowLimit = Number(data.context_window_limit ?? data.model_settings?.context_window_limit);
     const maxTokens = Number(data.model_settings?.max_tokens);
     return {
       ...(Number.isFinite(contextWindowLimit) && contextWindowLimit > 0 ? { contextWindowLimit } : {}),

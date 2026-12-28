@@ -13,6 +13,7 @@ import MDContent from "../render/markdown";
 import { useAppStore } from "../store";
 import type { MemoryCommit, MemoryFile } from "../types";
 import { ChevronRightIcon, HistoryIcon, RefreshIcon, Spinner } from "./icons";
+import { DeveloperInspector } from "./DeveloperInspector";
 import { MemoryTimeline } from "./MemoryTimeline";
 import { MemoryMap } from "./MemoryMap";
 
@@ -525,6 +526,9 @@ export function MemoryView() {
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-surface">
       <header className="app-drag relative flex h-12 shrink-0 items-center justify-center border-b border-border px-6">
+        <div className="absolute left-3 top-0 flex h-12 items-center gap-2">
+          <DeveloperInspector />
+        </div>
         <span className="truncate text-sm font-medium text-ink-700">
           {agent ? `${agent.name}'s memory` : "Memory"}
         </span>
@@ -634,40 +638,64 @@ export function MemoryView() {
                     <div className="truncate text-[11px] leading-tight text-muted">{file.description}</div>
                   )}
                 </div>
-                {mode.kind === "view" && file.kind === "markdown" && (
-                  <button
-                    type="button"
-                    className="button-secondary"
-                    onClick={() => setMode({ kind: "edit", original: null, draft: "" })}
-                  >
-                    Edit
-                  </button>
-                )}
-                {mode.kind !== "edit" && (
-                  <button
-                    type="button"
-                    className="button-secondary"
-                    aria-pressed={mode.kind === "history"}
-                    onClick={() =>
-                      setMode(
-                        mode.kind === "history"
-                          ? { kind: "view" }
-                          : { kind: "history", commits: null, current: "", sha: null, content: null },
-                      )
-                    }
-                  >
-                    <HistoryIcon className="h-3.5 w-3.5" />
-                    {mode.kind === "history" ? "Close history" : "History"}
-                  </button>
-                )}
-                {mode.kind === "view" && (
-                  <button
-                    type="button"
-                    className="button-secondary"
-                    onClick={() => setConfirmingDelete(true)}
-                  >
-                    Delete
-                  </button>
+                {editing ? (
+                  <>
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      disabled={busy}
+                      onClick={() => leave(() => setMode({ kind: "view" }))}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="button-primary"
+                      disabled={busy || mode.draft === mode.original}
+                      onClick={save}
+                    >
+                      {busy && <Spinner className="h-3.5 w-3.5" />}
+                      Save
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {mode.kind === "view" && file.kind === "markdown" && (
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        onClick={() => setMode({ kind: "edit", original: null, draft: "" })}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {(
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        aria-pressed={mode.kind === "history"}
+                        onClick={() =>
+                          setMode(
+                            mode.kind === "history"
+                              ? { kind: "view" }
+                              : { kind: "history", commits: null, current: "", sha: null, content: null },
+                          )
+                        }
+                      >
+                        <HistoryIcon className="h-3.5 w-3.5" />
+                        {mode.kind === "history" ? "Close history" : "History"}
+                      </button>
+                    )}
+                    {mode.kind === "view" && (
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        onClick={() => setConfirmingDelete(true)}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -711,12 +739,12 @@ export function MemoryView() {
             </>
           )}
 
-          {(editing || error) && (
+          {(mode.kind === "new" || error) && (
             <div className="flex items-center gap-3 border-t border-border px-5 py-3">
               <p className="min-w-0 flex-1 break-words text-xs text-error" role="alert">
                 {error}
               </p>
-              {editing && (
+              {mode.kind === "new" && (
                 <>
                   <button
                     type="button"
@@ -731,10 +759,8 @@ export function MemoryView() {
                     className="button-primary"
                     disabled={
                       busy ||
-                      (mode.kind === "new" &&
-                        (!mode.path.trim() ||
-                          (!isIndexFile(mode.path.trim()) && !mode.description.trim()))) ||
-                      (mode.kind === "edit" && mode.draft === mode.original)
+                      !mode.path.trim() ||
+                      (!isIndexFile(mode.path.trim()) && !mode.description.trim())
                     }
                     onClick={save}
                   >

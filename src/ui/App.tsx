@@ -19,7 +19,7 @@ import { NewAgentDialog } from "./components/NewAgentDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { NoticeStack } from "./components/NoticeStack";
-import { GlowDebugHud } from "./components/GlowDebugHud";
+import { CommandConsole } from "./components/CommandConsole";
 import { Onboarding } from "./components/Onboarding";
 import { useAppStore } from "./store";
 import { droppedFilePath } from "./lib/droppedFile";
@@ -55,6 +55,8 @@ export default function App() {
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   // Keyed by agent so switching agents starts the memory view fresh.
   const agentId = useAppStore((state) => state.agentId);
+  const activeId = useAppStore((state) => state.activeId);
+  const agents = useAppStore((state) => state.agents);
   const buildLabel = window.bridge?.buildLabel || "";
   const connectionStatus = useAppStore((state) => state.connection?.status);
   const developerMode = useAppStore((state) => state.developerMode);
@@ -90,6 +92,12 @@ export default function App() {
     });
     return unsubscribe;
   }, []);
+
+  // Keep the phone portal pointed at the same agent and open chat as the desktop.
+  useEffect(() => {
+    const name = agents.find((item) => item.id === agentId)?.name ?? null;
+    void window.bridge?.setPortalContext?.({ agentId: agentId ?? null, conversationId: activeId ?? null, agentName: name });
+  }, [agentId, activeId, agents]);
 
   return (
     <div
@@ -133,7 +141,7 @@ export default function App() {
       <FileViewer />
       <AudioToast />
       <NoticeStack />
-      <GlowDebugHud />
+      <CommandConsole />
       <Onboarding />
       {developerMode ? (
         <div

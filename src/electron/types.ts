@@ -38,6 +38,8 @@ export type AppSettings = {
   defaultCwd: string;
   contextWindowLimit: number | null;
   presets: Preset[];
+  /** True once presets were seeded or explicitly edited; prevents re-seeding. */
+  presetsSeeded?: boolean;
   /** Saved answer per tool. Missing means "ask". */
   toolPolicies: Record<string, ToolPolicy>;
   /** Trim the tool surface so a small local model can hold the prompt. */
@@ -46,12 +48,16 @@ export type AppSettings = {
   memoryDisabled: boolean;
   /** Base URL of a SearXNG instance, e.g. http://127.0.0.1:8080 */
   searxngUrl: string;
-  /** Brave Search API key; $5 of credit covers about 1,000 requests a month. */
+  /** Brave Search API key; renderer never receives the secret value. */
   braveApiKey: string;
+  hasBraveApiKey?: boolean;
   /** Optional per-provider search API keys/tokens keyed by provider id. */
   searchProviderKeys: Record<string, string>;
+  hasSearchProviderKeys?: Record<string, boolean>;
   /** Search providers to try, in order. Empty means the sensible keyless default. */
   searchProviders: string[];
+  /** Search mode from the composer: off/auto/always. */
+  searchMode?: "auto" | "always" | "off";
   /** Tried first whatever the order, when set. */
   searchPreferred: string;
   /** The model picked last; empty when none was ever chosen. */
@@ -68,12 +74,16 @@ export type AppSettings = {
   reasoningLevel: string;
   /** Stop llama-server and Ollama models when the app quits. On unless turned off. */
   unloadOnQuit: boolean;
+  /** Game-aware performance mode: auto yields local models, off disables, always pins. */
+  performanceMode: PerformanceMode;
   /** Show in-app developer tools such as Inspect element. */
   developerMode: boolean;
   /** Voice mode preference: reload the local model with thinking disabled. */
   voiceNoThink: boolean;
   /** Previous reasoning level saved while voiceNoThink is on. */
   voiceRestoreLevel?: string;
+  /** Wake-word name; empty means use the agent's name automatically. */
+  voiceWakeName: string;
 };
 
 /**
@@ -321,6 +331,7 @@ export type SettingsUpdate = {
   braveApiKey?: string;
   searchProviderKeys?: Record<string, string>;
   searchProviders?: string[];
+  searchMode?: "auto" | "always" | "off";
   searchPreferred?: string;
   lastModel?: string;
   monthlyBudgetUsd?: number;
@@ -329,8 +340,10 @@ export type SettingsUpdate = {
   plainAgentId?: string;
   reasoningLevel?: string;
   developerMode?: boolean;
+  performanceMode?: PerformanceMode;
   voiceNoThink?: boolean;
   voiceRestoreLevel?: string;
+  voiceWakeName?: string;
 };
 
 export type Preset = {
@@ -662,8 +675,80 @@ export type FilePreviewResult = {
 };
 
 /** Main -> renderer push events. */
+export type RemoteHostRequest = {
+  id: string;
+  device: string;
+  userAgent: string;
+  age: number;
+  decided: string;
+  scope: string | null;
+  durationSeconds?: number | null;
+  code: string;
+  secondsLeft: number;
+  codeTtl: number;
+};
+
+export type RemoteHostDevice = {
+  id: string;
+  name: string;
+  scope: string;
+  local?: boolean;
+  createdAt: number;
+  createdLabel?: string;
+  secondsLeft: number | null;
+};
+
+export type RemoteHostBlock = {
+  ip: string;
+  device: string;
+  userAgent?: string;
+  attempts: number;
+  reason: string;
+  blockedAt: number;
+  age: number;
+  archived?: boolean;
+};
+
+export type RemoteHostState = {
+  ok: boolean;
+  requests?: RemoteHostRequest[];
+  devices?: RemoteHostDevice[];
+  blocks?: RemoteHostBlock[];
+  error?: string;
+};
+
+export type PhoneLinkInfo = {
+  tailscaleInstalled: boolean;
+  tailscaleOnline: boolean;
+  state: "not-installed" | "stopped" | "needs-login" | "ready" | "error";
+  hostname: string | null;
+  phoneUrl: string | null;
+  serveConfigured: boolean;
+  portalRunning: boolean;
+  detail: string;
+  portalPort?: string;
+  servePort?: string | null;
+  serveCommand?: string;
+};
+
+export type PerformanceMode = "auto" | "off" | "always";
+
+export type PerformanceStatus = {
+  mode: PerformanceMode;
+  active: boolean;
+  reason: string;
+  game: string | null;
+  startupHold: boolean;
+  heldSince: number | null;
+  gpuUtilPct: number | null;
+  vramUsedMb: number | null;
+  vramTotalMb: number | null;
+  updatedAt: number;
+};
+
 export type AppEvent =
   | { type: "connection"; state: ConnectionState }
+  | { type: "performance.updated"; status: PerformanceStatus }
   | { type: "turn.started"; conversationId: string; autoContinuation?: boolean }
   | { type: "turn.rows"; conversationId: string; rows: ChatRow[] }
   | { type: "turn.rows.removed"; conversationId: string; keys: string[] }
@@ -683,8 +768,18 @@ export type AppEvent =
   | { type: "approval.requested"; conversationId: string; request: ApprovalRequest }
   | { type: "approval.resolved"; conversationId: string; requestId: string }
   | { type: "conversation.updated"; conversation: ConversationSummary }
+  | { type: "conversation.deleted"; conversationId: string }
   | { type: "models.changed" }
   | { type: "model.preloading"; active: boolean; message?: string; detail?: string }
+  | {
+      type: "command.console";
+      id: string;
+      label: string;
+      command: string;
+      text: string;
+      done?: boolean;
+      error?: boolean;
+    }
   | { type: "notice"; notice: AppNotice }
   | {
       type: "agent.importProgress";
@@ -754,6 +849,7 @@ export type AppRequests = {
   voiceTranscribe(audioBase64: string, contentType: string): { ok: boolean; text?: string; error?: string };
   voiceSpeak(text: string): { ok: boolean; audioBase64?: string; error?: string };
   getVoiceSettings(): {
+    wake_name: string;
     backend: string;
     voice: string;
     style: string;
@@ -773,7 +869,8 @@ export type AppRequests = {
       available: boolean;
     }>;
   };
-  setVoiceSettings(input: { backend: string; voice: string; style?: string; speed?: number }): {
+  setVoiceSettings(input: { backend: string; voice: string; style?: string; speed?: number; wake_name?: string }): {
+    wake_name: string;
     backend: string;
     voice: string;
     style: string;
@@ -793,6 +890,7 @@ export type AppRequests = {
       available: boolean;
     }>;
   };
+  stopVoice(): { ok: boolean; error?: string };
   testVoice(): {
     ok: boolean;
     backend?: string;
@@ -810,6 +908,18 @@ export type AppRequests = {
   loadHistory(conversationId: string, limit: number): HistoryResult;
   renameConversation(conversationId: string, title: string): ConversationSummary;
   archiveConversation(conversationId: string): void;
+  unarchiveConversation(conversationId: string): import("./types.js").ConversationSummary;
+  deleteConversation(conversationId: string): void;
+  getPerformanceStatus(): PerformanceStatus;
+  getPhoneLinkInfo(): Promise<PhoneLinkInfo>;
+  setPortalContext(input: { agentId: string | null; conversationId: string | null; agentName?: string | null }): { ok: boolean };
+  setPortalSearchMode(mode: "auto" | "always" | "off"): void;
+  getRemoteState(): RemoteHostState;
+  approveRemoteRequest(id: string, scope: "full" | "temp", durationSeconds?: number): { ok: boolean; error?: string };
+  denyRemoteRequest(id: string): { ok: boolean; error?: string };
+  revokeRemoteDevice(id: string): { ok: boolean; error?: string };
+  unblockRemoteConnection(ip: string): { ok: boolean; error?: string };
+  archiveRemoteBlock(ip: string): { ok: boolean; error?: string };
   /** Copy a conversation up to a message (or the tip) into a new one. */
   forkConversation(conversationId: string, messageId?: string | null): ConversationSummary;
   sendMessage(input: SendMessageInput): ConversationSummary;

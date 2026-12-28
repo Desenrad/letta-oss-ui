@@ -10,6 +10,7 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getSettings } from "./settings.js";
+import type { AppEvent } from "../types.js";
 
 /** The port Strata serves its OpenAI-compatible API on. */
 export const STRATA_PORT = 8091;
@@ -31,14 +32,44 @@ export function strataLauncherPath(): string {
  * lets Node quote the .cmd launcher correctly; hand-building a `/s /c` line
  * broke the quoted path so launch/stop silently did nothing.
  */
+type CommandConsoleEvent = Extract<AppEvent, { type: "command.console" }>;
+let commandConsoleEmitter: ((event: CommandConsoleEvent) => void) | null = null;
+let consoleSeq = 0;
+
+/** Route hidden commands' output to the in-app temporary console. */
+export function setStrataConsoleEmitter(emitter: ((event: CommandConsoleEvent) => void) | null): void {
+  commandConsoleEmitter = emitter;
+}
+
 export function runStrataHidden(args: string[]): boolean {
   const cmd = strataLauncherPath();
   if (!existsSync(cmd)) return false;
+  const id = `strata-${Date.now()}-${++consoleSeq}`;
+  const label = args.includes("--stop") ? "Strata stop" : "Strata";
+  const command = `strata ${args.join(" ")}`;
+  const send = (text: string, done = false, error = false) => {
+    commandConsoleEmitter?.({
+      type: "command.console",
+      id,
+      label,
+      command,
+      text,
+      ...(done ? { done: true, error } : {}),
+    });
+  };
+  send(`> ${command}\n`);
   const child = spawn(cmd, args, {
     shell: true,
-    detached: true,
-    stdio: "ignore",
+    detached: false,
+    stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
+  });
+  child.stdout?.on("data", (chunk) => send(String(chunk)));
+  child.stderr?.on("data", (chunk) => send(String(chunk)));
+  child.on("error", (error) => send(`\n[Strata launcher error] ${error.message}\n`, true, true));
+  child.on("close", (code) => {
+    if (code === 0) send("\n[Strata launcher finished]\n", true, false);
+    else send(`\n[Strata launcher exited with code ${code ?? "unknown"}]\n`, true, true);
   });
   child.unref();
   return true;

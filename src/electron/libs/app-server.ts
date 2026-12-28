@@ -66,6 +66,7 @@ export function startAppServer(options: AppServerOptions): Promise<AppServerHand
           : "ws://127.0.0.1:0",
       ],
       {
+        windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
         env: {
           ...process.env,

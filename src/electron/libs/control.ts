@@ -153,7 +153,14 @@ export async function getReflectionSettings(
     "get_reflection_settings",
     { runtime: { agent_id: agentId, conversation_id: conversationId || "default" } },
   );
-  return reply.reflection_settings ?? null;
+  const settings = reply.reflection_settings ?? null;
+  // Harness default is 25 steps; OSS-UI ships with Dream every 30 steps by default.
+  if (settings && settings.trigger === "step-count" && settings.step_count === 25) {
+    const migrated = { ...settings, step_count: 30 };
+    void setReflectionSettings(agentId, conversationId, migrated).catch(() => undefined);
+    return migrated;
+  }
+  return settings;
 }
 
 export async function setReflectionSettings(

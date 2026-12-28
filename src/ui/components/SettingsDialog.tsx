@@ -6,12 +6,17 @@
  */
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { createPortal } from "react-dom";
 import { isCriticalTool, useAppStore, type SettingsTab } from "../store";
-import { isGlowDebugEnabled, setGlowDebugEnabled, subscribeGlowDebug } from "../lib/glowDebug";
-import type { AgentToolsetStatus, AppSettings, BackendKind, DreamStatus, Preset, SettingsUpdate, ToolPolicy } from "../types";
+import type { AgentToolsetStatus, AppSettings, BackendKind, DreamStatus, Preset, RemoteHostState, SettingsUpdate, ToolPolicy } from "../types";
 import { CloseIcon, Spinner } from "./icons";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { FEATURE_MAP } from "./Onboarding";
+import { DEFAULT_PRESETS } from "../lib/presets";
+import { useDesignPreview } from "../lib/designPreview";
+import { PhoneLinkButton } from "./PhoneConnect";
+import { formatConnectionDetail } from "../lib/connectionDisplay";
+import { copyText } from "../lib/clipboard";
 
 const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "connection", label: "Connection" },
@@ -21,8 +26,8 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "toolset", label: "Toolset" },
   { id: "voice", label: "Voice" },
   { id: "wire", label: "Wire" },
+  { id: "remote", label: "Remote" },
   { id: "usage", label: "Usage" },
-  { id: "developer", label: "Developer" },
   { id: "dream", label: "Dream" },
   { id: "features", label: "Features" },
 ];
@@ -88,8 +93,8 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
   const [lite, setLite] = useState(settings.liteMode);
   const [memoryOff, setMemoryOff] = useState(settings.memoryDisabled);
   const [searxng, setSearxng] = useState(settings.searxngUrl);
-  const [braveKey, setBraveKey] = useState(settings.braveApiKey);
-  const [providerKeys, setProviderKeys] = useState<Record<string, string>>(settings.searchProviderKeys ?? {});
+  const [braveKey, setBraveKey] = useState("");
+  const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
   const [providers, setProviders] = useState<string[]>(
     settings.searchProviders.length > 0
       ? settings.searchProviders
@@ -100,7 +105,7 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
   const [probing, setProbing] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [searxngNote, setSearxngNote] = useState("");
-  const [openProvider, setOpenProvider] = useState<string | null>("searxng");
+  const [openProvider, setOpenProvider] = useState<string | null>(null);
   const [probes, setProbes] = useState<
     Array<{ id: string; ok: boolean; ms: number; results: number; detail: string }> | null
   >(null);
@@ -136,12 +141,14 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
     setError(null);
     setProbes(null);
     try {
-      await saveSettings({
+      const probeUpdate: SettingsUpdate = {
         searxngUrl: searxng.trim(),
-        braveApiKey: braveKey.trim(),
         searchProviders: providers,
         searchPreferred: preferred,
-      });
+      };
+      if (braveKey.trim()) probeUpdate.braveApiKey = braveKey.trim();
+      if (Object.keys(providerKeys).length > 0) probeUpdate.searchProviderKeys = providerKeys;
+      await saveSettings(probeUpdate);
       setProbes(await window.bridge.probeSearch("letta ai agent", providers));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -166,14 +173,16 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
     }
     // Search providers are not backend specific, so they always save.
     update.searxngUrl = searxng.trim();
-    update.braveApiKey = braveKey.trim();
-    update.searchProviderKeys = providerKeys;
+    if (braveKey.trim()) update.braveApiKey = braveKey.trim();
+    if (Object.keys(providerKeys).length > 0) update.searchProviderKeys = providerKeys;
     update.searchProviders = providers;
     update.searchPreferred = preferred;
     try {
       await saveSettings(update);
       setApiKey("");
       setServerToken("");
+      setBraveKey("");
+      setProviderKeys({});
       setSaved(true);
       window.setTimeout(() => setSaved(false), 2400);
     } catch (failure) {
@@ -184,6 +193,25 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
   };
 
   const canSave = backend !== "remote" || serverUrl.trim().length > 0;
+  const preferredLabels: Record<string, string> = {
+    ddg: "DuckDuckGo",
+    google: "Google",
+    searxng: "SearXNG",
+    brave: "Brave",
+    bing: "Bing",
+    mojeek: "Mojeek",
+  };
+  const preferredWarning = !preferred
+    ? ""
+    : !providers.includes(preferred)
+      ? `${preferredLabels[preferred] ?? preferred} is selected as your preferred search, but it is not enabled. Enable it below or choose "No preference selected".`
+      : preferred === "searxng" && !searxng.trim()
+        ? "SearXNG is selected as your preferred search, but no SearXNG URL is configured."
+        : preferred === "brave" && !braveKey.trim() && !settings.hasBraveApiKey
+          ? "Brave is selected as your preferred search, but no Brave API key is configured."
+          : probes?.find((probe) => probe.id === preferred && !probe.ok)
+            ? `${preferredLabels[preferred] ?? preferred} is selected as your preferred search, but its last test failed.`
+            : "";
 
   return (
     <form
@@ -285,7 +313,7 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
             onChange={(event) => setPreferred(event.target.value)}
             className="field"
           >
-            <option value="">No preference, use the order above</option>
+            <option value="">No preference selected</option>
             <option value="ddg">DuckDuckGo</option>
             <option value="google">Google</option>
             <option value="searxng">SearXNG</option>
@@ -293,6 +321,11 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
             <option value="bing">Bing</option>
             <option value="mojeek">Mojeek</option>
           </select>
+          {preferredWarning ? (
+            <p className="text-[11px] leading-snug text-warning" role="status">
+              {preferredWarning}
+            </p>
+          ) : null}
         </Field>
         {[
           {
@@ -418,7 +451,7 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
                         autoComplete="off"
                         value={braveKey}
                         onChange={(event) => setBraveKey(event.target.value)}
-                        placeholder="BSA..."
+                        placeholder={settings.hasBraveApiKey ? "Saved" : "BSA..."}
                         className="field font-mono"
                       />
                     </label>
@@ -436,7 +469,7 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
                         onChange={(event) =>
                           setProviderKeys((current) => ({ ...current, [provider.id]: event.target.value }))
                         }
-                        placeholder={provider.id === "searxng" ? "optional bearer/basic token" : "optional provider API key"}
+                        placeholder={settings.hasSearchProviderKeys?.[provider.id] ? "Saved" : (provider.id === "searxng" ? "optional bearer/basic token" : "optional provider API key")}
                         className="field font-mono"
                       />
                       <span className="text-[11px] text-muted">
@@ -547,6 +580,31 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
         </div>
       )}
 
+      <div className="grid gap-2 rounded-xl border border-border px-3.5 py-3">
+        <div>
+          <span className="block text-sm font-medium text-ink-900">Game performance mode</span>
+          <span className="mt-0.5 block text-xs text-muted">
+            Detects popular running games (and heavy GPU use) and pauses/loads out local Strata or
+            llama models so games keep their VRAM. Auto holds startup while a game is running and
+            unloads the model when a game starts; it resumes after a 20s settle delay.
+          </span>
+        </div>
+        <select
+          value={settings.performanceMode}
+          onChange={(event) =>
+            void saveSettings({
+              performanceMode: event.target.value as "auto" | "off" | "always",
+            })
+          }
+          className="field h-8 w-full py-1 text-xs"
+          aria-label="Game performance mode"
+        >
+          <option value="auto">Auto (recommended) - detect games and yield local models</option>
+          <option value="off">Off - never yield automatically</option>
+          <option value="always">Always - keep local models unloaded (pinned)</option>
+        </select>
+      </div>
+
       <div className="flex items-center gap-3 border-t border-border pt-4">
         <div className="min-w-0 flex-1 text-xs" role="status">
           {error ? (
@@ -559,7 +617,10 @@ function SettingsForm({ settings, onClose }: { settings: AppSettings; onClose: (
               Connecting
             </span>
           ) : connection.status === "ready" ? (
-            <span className="text-success">Connected to {connection.detail}</span>
+            <span className="inline-flex items-center gap-2 text-success">
+              Connected to {formatConnectionDetail(connection.detail, connection.backend)}
+              <PhoneLinkButton />
+            </span>
           ) : (
             <span className="flex items-start gap-2 text-error">
               <span className="min-w-0 break-words">{connection.error}</span>
@@ -677,7 +738,22 @@ function PresetsPanel({ presets, onSave }: { presets: Preset[]; onSave: (p: Pres
           >
             Add preset
           </button>
-          <span className="text-[11px] text-muted">Changes save automatically.</span>
+          <span className="flex items-center gap-2 text-[11px] text-muted">
+            <button
+              type="button"
+              className="button-secondary h-7 px-2 text-[11px]"
+              onClick={() => {
+                const existing = new Set(items.map((item) => item.name));
+                const missing = DEFAULT_PRESETS.filter((preset) => !existing.has(preset.name)).map(
+                  (preset) => ({ ...preset }),
+                );
+                if (missing.length > 0) persist([...items, ...missing]);
+              }}
+            >
+              Restore built-in presets
+            </button>
+            Changes save automatically.
+          </span>
         </div>
       </div>
 
@@ -747,6 +823,7 @@ const POLICY_OPTIONS: Array<{ value: ToolPolicy; label: string }> = [
 
 function PermissionsPanel({ policies }: { policies: Record<string, ToolPolicy> }) {
   const saveSettings = useAppStore((state) => state.saveSettings);
+  const developerMode = useAppStore((state) => state.developerMode);
   const tools = [...new Set([...KNOWN_TOOLS, ...Object.keys(policies)])].sort();
 
   const setPolicy = (tool: string, value: ToolPolicy) => {
@@ -758,6 +835,21 @@ function PermissionsPanel({ policies }: { policies: Record<string, ToolPolicy> }
 
   return (
     <div className="mt-4 grid gap-2">
+      <label className="mb-2 flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-surface-secondary px-3 py-2 text-sm text-ink-800">
+        <input
+          type="checkbox"
+          className="mt-0.5 accent-[var(--color-accent)]"
+          checked={developerMode}
+          onChange={(event) => useAppStore.getState().setDeveloperMode(event.target.checked)}
+        />
+        <span>
+          <span className="block font-medium">Developer mode</span>
+          <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+            Shows an Inspect button at the bottom-left. Click it, then click any UI element to see its React
+            component, source file and line. Click a source file to open it in the Files pane.
+          </span>
+        </span>
+      </label>
       <p className="text-xs text-muted">
         Write and run tools ask by default. Reading a file, searching, or sending a message does
         not, because a prompt for those trains you to approve without reading. Any tool can be
@@ -814,6 +906,7 @@ type VoiceBackend = {
 };
 
 type VoiceSettingsState = {
+  wake_name?: string;
   backend: string;
   voice: string;
   style: string;
@@ -837,7 +930,10 @@ function VoicePanel() {
   const [speedText, setSpeedText] = useState("1");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [stoppingVoice, setStoppingVoice] = useState(false);
+  const [wakeName, setWakeName] = useState("");
   const [testing, setTesting] = useState(false);
+  const agentName = useAppStore((state) => state.agents.find((item) => item.id === state.agentId)?.name?.trim() || "Agent");
   const [playing, setPlaying] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -848,6 +944,7 @@ function VoicePanel() {
     setData(payload);
     setBackend(payload.backend);
     setVoice(payload.voice);
+    setWakeName(payload.wake_name || "");
     setStyle(payload.style || "");
     setSpeed(Number(payload.speed) || 1);
     setSpeedText(String(Number(payload.speed) || 1));
@@ -924,8 +1021,10 @@ function VoicePanel() {
         voice,
         style,
         speed: speedValue,
+        wake_name: wakeName.trim(),
       });
       apply(updated);
+      await useAppStore.getState().saveSettings({ voiceWakeName: wakeName.trim() });
       setNote("Saved. Loading the voice in the preview service...");
       return true;
     } catch (failure) {
@@ -933,6 +1032,21 @@ function VoicePanel() {
       return false;
     } finally {
       setSaving(false);
+    }
+  };
+
+  const stopVoice = async () => {
+    setStoppingVoice(true);
+    setError(null);
+    try {
+      const result = await window.bridge.stopVoice();
+      if (!result.ok) throw new Error(result.error || "Could not stop voice");
+      await refreshStatus();
+      setNote("Voice TTS stopped.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setStoppingVoice(false);
     }
   };
 
@@ -1007,12 +1121,13 @@ function VoicePanel() {
     );
   }
 
-  const loadedText = data.loading
-    ? `LOADING - ${data.backend}`
-    : data.loaded
-      ? `LOADED - ${data.backend}${data.loadedVoice ? " / " + data.loadedVoice : ""}`
-      : `NOT LOADED - ${data.backend} / ${data.voice}`;
+  const providerName = (meta?.label ?? data.backend).replace(/\s*\([^)]*\)\s*$/, "");
+  const voiceLabel = selectedVoice ? `${selectedVoice.name} - ${selectedVoice.language}` : data.voice;
+  const statusWord = data.loading ? "LOADING" : data.loaded ? "LOADED" : "NOT LOADED";
+  const loadedText = `${statusWord} - ${providerName} / ${voiceLabel}`;
   const loadedDot = data.loading ? "#f4df56" : data.loaded ? "#6ee7a8" : "#7f8b93";
+  const effectiveWake = (wakeName.trim() || agentName || "Dev").replace(/^(?:hey|hay)\s+/i, "");
+  const effectiveWakeShort = effectiveWake.split(/\s+/)[0] || effectiveWake;
 
   return (
     <div className="mt-4 grid gap-4">
@@ -1024,7 +1139,21 @@ function VoicePanel() {
             Loaded: {data.loadedBackends.map((item) => item.backend).join(", ")}
           </span>
         ) : null}
+        <button
+          type="button"
+          className="button-secondary ml-auto h-7 px-2.5 text-[11px]"
+          disabled={saving || testing || stoppingVoice || (data.loading && !data.loaded)}
+          onClick={() => (data.loaded ? void stopVoice() : void saveVoice())}
+        >
+          {saving || stoppingVoice || data.loading ? <Spinner className="h-3 w-3" /> : null}
+          {data.loaded ? (stoppingVoice ? "Stopping..." : "Stop TTS") : data.loading ? "Downloading / loading..." : "Start / download TTS"}
+        </button>
       </div>
+      {data.loading ? (
+        <div className="-mt-2 h-1 overflow-hidden rounded-full bg-surface-tertiary">
+          <div className="console-progress h-full w-1/2 rounded-full bg-accent" />
+        </div>
+      ) : null}
       {data.loadError ? (
         <p className="text-xs text-error" role="alert">
           Last load error: {data.loadError}
@@ -1032,13 +1161,15 @@ function VoicePanel() {
       ) : null}
       <p className="text-xs text-muted">
         Choose the CPU text-to-speech model used by desktop voice mode, the speaker buttons, and the
-        phone portal. Changes are saved to the portal voice service.
+        phone portal. Changes are saved to the portal voice service. No voice model files are bundled
+        with OSS-UI; engines download their weights on demand when you start them, so the first start
+        can take a while. Models are ordered from most recommended to least.
       </p>
       <Field label="Voice model" hint={meta?.note}>
         <select className="field" value={backend} onChange={(event) => chooseBackend(event.target.value)}>
-          {data.backends.map((item) => (
+          {data.backends.map((item, index) => (
             <option key={item.id} value={item.id}>
-              {item.label}
+              {item.label}{index === 0 ? " - Recommended" : ""}
             </option>
           ))}
         </select>
@@ -1058,6 +1189,24 @@ function VoicePanel() {
       {selectedVoice ? (
         <p className="-mt-2 text-xs text-muted">{selectedVoice.description || selectedVoice.style}</p>
       ) : null}
+      <Field
+        label="Voice name (wake word)"
+        hint={`Default is the agent name: ${agentName}. A multi-word name also answers to the short first word.`}
+      >
+        <input
+          className="field"
+          value={wakeName}
+          onChange={(event) => setWakeName(event.target.value.slice(0, 64))}
+          placeholder={agentName}
+          spellCheck={false}
+        />
+      </Field>
+      <p className="-mt-2 text-xs text-muted">
+        Wake phrase: <span className="font-mono text-ink-800">Hey {effectiveWakeShort}</span>
+        {effectiveWake.toLowerCase() !== effectiveWakeShort.toLowerCase()
+          ? ` (full voice name: ${effectiveWake})`
+          : ""}
+      </p>
       {meta && meta.styles.length > 1 ? (
         <Field label="Speaking style">
           <select className="field" value={style} onChange={(event) => setStyle(event.target.value)}>
@@ -1290,39 +1439,301 @@ function UsagePanel({ budget, onBudget }: { budget: number; onBudget: (next: num
 }
 
 /** Where Dev Local's THE WIRE messages are sent in the cloud. */
+
+function DurationDropdown({
+  disabled,
+  onSelect,
+}: {
+  disabled?: boolean;
+  onSelect: (seconds: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const options: Array<[number, string]> = [
+    [3600, "1 hour"],
+    [86400, "1 day"],
+    [604800, "1 week"],
+    [2592000, "1 month"],
+  ];
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      if (rootRef.current?.contains(event.target) || menuRef.current?.contains(event.target)) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    const onViewport = () => setOpen(false);
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("resize", onViewport);
+    window.addEventListener("scroll", onViewport, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("resize", onViewport);
+      window.removeEventListener("scroll", onViewport, true);
+    };
+  }, [open]);
+  return (
+    <div ref={rootRef} className="relative w-full">
+      <button
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="button-secondary relative h-8 w-full justify-center text-xs text-muted"
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          setAnchor({ left: rect.left, top: rect.bottom + 4, width: rect.width });
+          setOpen((value) => !value);
+        }}
+      >
+        Select access time
+        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted">?</span>
+      </button>
+      {open && anchor
+        ? createPortal(
+            <div
+              ref={menuRef}
+              role="listbox"
+              className="fixed z-[9999] overflow-hidden rounded-lg border border-border bg-surface shadow-elevated"
+              style={{ left: anchor.left, top: anchor.top, width: anchor.width }}
+            >
+              {options.map(([seconds, label]) => (
+                <button
+                  key={seconds}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  className="block w-full px-3 py-2 text-center text-xs text-ink-800 transition-colors hover:bg-surface-tertiary hover:text-accent"
+                  onClick={() => {
+                    setOpen(false);
+                    onSelect(seconds);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
+  );
+}
+
+function durationText(seconds?: number | null): string {
+  const value = Number(seconds || 3600);
+  if (value >= 2592000) return "1 month";
+  if (value >= 604800) return "1 week";
+  if (value >= 86400) return "1 day";
+  return "1 hour";
+}
+
+function RemotePanel() {
+  const [state, setState] = useState<RemoteHostState | null>(null);
+  const [phone, setPhone] = useState<Awaited<ReturnType<typeof window.bridge.getPhoneLinkInfo>> | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const refresh = async () => {
+    try {
+      const [remote, link] = await Promise.all([
+        window.bridge.getRemoteState(),
+        window.bridge.getPhoneLinkInfo().catch(() => null),
+      ]);
+      setState(remote);
+      if (link) setPhone(link);
+    } catch (error) {
+      setState({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 1500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const run = async (action: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+    setBusy(true);
+    setNote("");
+    try {
+      const result = await action();
+      setNote(result.ok ? done : result.error || "Action failed.");
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const requests = state?.requests ?? [];
+  const devices = state?.devices ?? [];
+  const blocks = state?.blocks ?? [];
+
+  return (
+    <div className="mt-4 grid gap-4 text-sm">
+      <p className="text-xs text-muted">
+        Remote controls who can open Letta on your phone through the private Tailscale link. Approving a phone here
+        shows it the 6-digit code to type on the phone. Revoking a device disconnects it immediately.
+      </p>
+      <section className="grid gap-2 rounded-xl border border-border p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-ink-900">Phone link</span>
+          <PhoneLinkButton />
+        </div>
+        <p className="text-xs text-muted">
+          {phone ? phone.detail : "Checking Tailscale and portal status..."}
+        </p>
+        {phone?.phoneUrl && phone.serveConfigured ? (
+          <div className="flex items-center gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-md border border-border bg-surface-secondary px-2 py-1 font-mono text-[11px]">
+              {phone.phoneUrl}
+            </code>
+            <button type="button" className="button-secondary shrink-0" onClick={() => void copyText(phone.phoneUrl || "")}>
+              Copy link
+            </button>
+          </div>
+        ) : null}
+        {!state?.ok ? (
+          <p className="text-xs text-error" role="alert">{state?.error || "The mobile portal is not reachable. Start LettaRemote or restart the preview portal."}</p>
+        ) : null}
+      </section>
+
+      <section className="grid gap-2 rounded-xl border border-border p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-medium text-ink-900">Waiting for approval</span>
+          <span className="text-[11px] text-muted">{requests.length} request{requests.length === 1 ? "" : "s"}</span>
+        </div>
+        {requests.length === 0 ? (
+          <p className="text-xs text-muted">No phone is asking for access right now. Open the phone link and tap Request approval.</p>
+        ) : requests.map((request) => (
+          <div key={request.id} className="grid gap-2 rounded-lg border border-accent/40 bg-accent-subtle/40 p-2.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="font-medium text-ink-900">{request.device}</span>
+              <span className="font-mono text-[10px] text-muted">{Math.max(0, Math.round(request.secondsLeft))}s left</span>
+            </div>
+            {request.userAgent ? <div className="truncate text-[10px] text-muted" title={request.userAgent}>{request.userAgent}</div> : null}
+            {request.decided === "approved" && request.code ? (
+              <>
+                <div className="font-mono text-lg tracking-[0.3em] text-accent" aria-label="Pairing code">{request.code}</div>
+                <p className="text-xs text-success">
+                  Approved - enter this code on the phone
+                  {request.scope === "temp" ? ` (limited access: ${durationText(request.durationSeconds)})` : " (no time limit)"}.
+                </p>
+              </>
+            ) : request.decided === "denied" ? (
+              <p className="text-xs text-error">Denied.</p>
+            ) : (
+              <>
+                <div className="rounded-md border border-border bg-surface-secondary px-2 py-1 text-center font-mono text-[11px] tracking-[0.18em] text-muted">
+                  CODE HIDDEN - CHOOSE ACCESS TYPE TO REVEAL
+                </div>
+                <div className="grid gap-2">
+                  <button type="button" className="button-primary h-8 w-full justify-center text-xs" disabled={busy}
+                    onClick={() => void run(() => window.bridge.approveRemoteRequest(request.id, "full"), "Approved with full access. Enter the code on the phone.")}>
+                    FULL ACCESS (NO TIME LIMIT)
+                  </button>
+                  <DurationDropdown
+                    disabled={busy}
+                    onSelect={(seconds) => void run(
+                      () => window.bridge.approveRemoteRequest(request.id, "temp", seconds),
+                      "Approved with limited access. Enter the code on the phone.",
+                    )}
+                  />
+                  <div className="flex justify-end">
+                    <button type="button" className="button-secondary h-7 px-3 text-xs text-error" disabled={busy}
+                      onClick={() => void run(() => window.bridge.denyRemoteRequest(request.id), "Request denied.")}>
+                      Deny
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        ))}
+      </section>
+
+      <section className="grid gap-2 rounded-xl border border-border p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-medium text-ink-900">Paired devices</span>
+          <span className="text-[11px] text-muted">{devices.length} device{devices.length === 1 ? "" : "s"}</span>
+        </div>
+        {devices.length === 0 ? (
+          <p className="text-xs text-muted">No devices have access yet.</p>
+        ) : devices.map((device) => (
+          <div key={device.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2">
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-ink-900">{device.local ? "This instance" : device.name}</div>
+              <div className="text-[10px] text-muted">
+                {device.scope === "temp" ? "1 hour access" : "Full access"} - paired {device.createdLabel || new Date(device.createdAt * 1000).toLocaleString()}
+                {device.secondsLeft !== null ? ` - ${Math.max(0, Math.round(device.secondsLeft / 60))}m left` : " - until revoked"}
+              </div>
+            </div>
+            <button type="button" className="button-secondary h-7 px-2.5 text-xs text-error" disabled={busy}
+              onClick={() => void run(() => window.bridge.revokeRemoteDevice(device.id), "Device access revoked.")}>
+              Revoke
+            </button>
+          </div>
+        ))}
+      </section>
+      <section className="grid gap-2 rounded-xl border border-warning/40 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-medium text-ink-900">Security blocks</span>
+          <span className="text-[11px] text-muted">{blocks.length} blocked</span>
+        </div>
+        {blocks.length === 0 ? (
+          <p className="text-xs text-muted">No connections are blocked. Three failed pairing codes within 3 seconds automatically blocks that device IP.</p>
+        ) : blocks.map((block) => (
+          <div key={block.ip} className={`grid gap-1.5 rounded-lg border border-warning/50 p-2.5 ${block.archived ? "opacity-60" : ""}`}>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="font-medium text-ink-900">{block.device} ? {block.ip}</span>
+              <span className="font-mono text-[10px] text-warning">{block.archived ? "ARCHIVED" : "BLOCKED"}</span>
+            </div>
+            {block.userAgent ? <div className="truncate text-[10px] text-muted" title={block.userAgent}>{block.userAgent}</div> : null}
+            <div className="text-xs text-error">{block.reason}</div>
+            <div className="text-[10px] text-muted">{Math.round(block.age)}s ago ? {block.attempts} failed attempts</div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="button-secondary h-7 px-2.5 text-xs" disabled={busy}
+                onClick={() => void run(() => window.bridge.unblockRemoteConnection(block.ip), "Connection unblocked.")}>
+                Unblock
+              </button>
+              {!block.archived ? (
+                <button type="button" className="button-secondary h-7 px-2.5 text-xs" disabled={busy}
+                  onClick={() => void run(() => window.bridge.archiveRemoteBlock(block.ip), "Security alert archived.")}>
+                  Archive
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </section>
+      {note ? <p className="text-xs text-muted" role="status">{note}</p> : null}
+    </div>
+  );
+}
+
+function randomExampleId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
+    const value = Math.floor(Math.random() * 16);
+    return (char === "x" ? value : (value & 0x3) | 0x8).toString(16);
+  });
+}
+
 function WirePanel() {
   const [agentId, setAgentId] = useState("");
   const [conversationId, setConversationId] = useState("");
-  const [loaded, setLoaded] = useState(false);
+  const [agentExample] = useState(() => `agent-${randomExampleId()}`);
+  const [conversationExample] = useState(() => `conv-${randomExampleId()}`);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
-  const [previewUrl, setPreviewUrl] = useState("");
   const canSave = agentId.trim().length > 0 && conversationId.trim().length > 0 && !saving;
-
-  useEffect(() => {
-    let live = true;
-    window.bridge
-      .getWireSettings()
-      .then((settings) => {
-        if (!live) return;
-        if (settings.ok) {
-          setAgentId(settings.agentId);
-          setConversationId(settings.conversationId);
-          setPreviewUrl(settings.url);
-        } else if (settings.error) {
-          setMessage({ text: settings.error, error: true });
-        }
-        setLoaded(true);
-      })
-      .catch((error: unknown) => {
-        if (!live) return;
-        setMessage({ text: error instanceof Error ? error.message : String(error), error: true });
-        setLoaded(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
 
   const saveWire = async () => {
     setSaving(true);
@@ -1333,7 +1744,6 @@ function WirePanel() {
         conversationId: conversationId.trim(),
       });
       if (result.ok) {
-        setPreviewUrl(result.url);
         setMessage({ text: "Wire target saved. Dev Cloud messages from the local agent will go to this chat." });
       } else {
         setMessage({ text: result.error ?? "Could not save the Wire target.", error: true });
@@ -1348,9 +1758,9 @@ function WirePanel() {
   return (
     <div className="mt-4 grid gap-4">
       <p className="text-xs text-muted">
-        THE WIRE is the mailbox between Dev Local (this PC) and Dev Cloud. These values choose
-        which cloud agent and cloud chat receive local agent messages. They update
-        wire/links.json and wire/notify.json.
+        THE WIRE is the mailbox between Dev Local (this PC) and Dev Cloud. Enter the cloud agent and
+        chat IDs you want to deliver to. The dim IDs shown in the fields are random examples; they
+        are not saved as values.
       </p>
       <Field
         label="Cloud agent ID"
@@ -1360,9 +1770,8 @@ function WirePanel() {
           className="field font-mono text-xs"
           value={agentId}
           onChange={(event) => setAgentId(event.target.value)}
-          placeholder="agent-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+          placeholder={agentExample}
           spellCheck={false}
-          disabled={!loaded}
         />
       </Field>
       <Field
@@ -1373,22 +1782,15 @@ function WirePanel() {
           className="field font-mono text-xs"
           value={conversationId}
           onChange={(event) => setConversationId(event.target.value)}
-          placeholder="conv-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+          placeholder={conversationExample}
           spellCheck={false}
-          disabled={!loaded}
         />
       </Field>
       <div className="flex items-center gap-3">
         <button type="button" className="button-primary" disabled={!canSave} onClick={() => void saveWire()}>
           {saving ? "Saving..." : "Save Wire target"}
         </button>
-        {!loaded ? <span className="text-[11px] text-muted">Loading...</span> : null}
       </div>
-      {previewUrl ? (
-        <div className="break-all rounded-lg border border-border bg-surface-secondary px-3 py-2 font-mono text-[10px] text-muted">
-          {previewUrl}
-        </div>
-      ) : null}
       {message ? (
         <p className={`text-xs ${message.error ? "text-error" : "text-success"}`}>{message.text}</p>
       ) : null}
@@ -1596,7 +1998,7 @@ function DreamPanel() {
                 merge: snapshot.merge,
                 merge_instructions: snapshot.merge_instructions,
               }
-            : { trigger: "off", step_count: 25, merge: "auto", merge_instructions: "" },
+            : { trigger: "step-count", step_count: 30, merge: "auto", merge_instructions: "" },
         );
       })
       .catch((failure: unknown) => {
@@ -1648,7 +2050,7 @@ function DreamPanel() {
     try {
       const result = await window.bridge.setReflectionSettings(agentId, conversationId, {
         trigger: current.trigger,
-        step_count: Math.max(1, Math.round(current.step_count || 25)),
+        step_count: Math.max(1, Math.round(current.step_count || 30)),
         merge: current.merge,
         merge_instructions: current.merge_instructions,
       });
@@ -1663,6 +2065,8 @@ function DreamPanel() {
       setSaving(false);
     }
   };
+
+  const previewDream = useDesignPreview((state) => state.dream);
 
   if (loading) {
     return (
@@ -1681,30 +2085,19 @@ function DreamPanel() {
   // The transcript state's started/succeeded timestamps are authoritative; the
   // sub-agent dot stays "running" for 90s after the last write, which made a
   // finished Dream look active again.
-  const dreamingNow = dreamStatus ? dreamStatus.running : Boolean(activeReflection);
+  const dreamingNow = previewDream || (dreamStatus ? dreamStatus.running : Boolean(activeReflection));
   return (
-    <div className="grid max-w-xl gap-4 text-sm">
-      <div>
+    <div className="mt-4 grid w-full gap-4 text-sm md:grid-cols-2">
+      <div className="md:col-span-2">
         <h2 className="text-sm font-semibold text-ink-900">Dream settings</h2>
         <p className="mt-1 text-xs text-muted">
           Dream is Letta's reflection pass over memory. Choose when it runs and whether its memory changes are
           applied automatically or reviewed by the agent first.
         </p>
       </div>
-      <div className="rounded-xl border border-border bg-surface-secondary p-3">
+      <div className="rounded-xl border border-border bg-surface-secondary p-3 md:col-span-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Dream status</span>
-          {dreamingNow ? (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-accent">
-              <span
-                aria-hidden="true"
-                className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-accent/25 border-t-accent"
-              />
-              Dreaming now{activeReflection ? ` (${activeReflection.name})` : ""}...
-            </span>
-          ) : (
-            <span className="text-[11px] text-muted">Idle</span>
-          )}
         </div>
         {dreamStatus ? (
           <div className="mt-2 grid gap-1 text-[11px] text-ink-700">
@@ -1739,11 +2132,14 @@ function DreamPanel() {
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className="button-secondary h-7 px-2.5 text-xs"
+            className={`button-secondary h-7 px-2.5 text-xs ${dreamingNow ? "text-accent" : ""}`}
+            style={dreamingNow ? { color: "var(--color-accent)" } : undefined}
             disabled={runningDream || dreamingNow || !agentId}
             onClick={() => void runDreamNow()}
           >
-            {runningDream || dreamingNow ? <Spinner className="h-3 w-3" /> : null}
+            {runningDream || dreamingNow ? (
+              <Spinner className={`h-3 w-3 ${dreamingNow ? "text-accent" : ""}`} />
+            ) : null}
             {dreamingNow ? "Dreaming..." : runningDream ? "Starting..." : "Run Dream now"}
           </button>
           <span className="text-[10px] leading-snug text-muted">
@@ -1794,7 +2190,7 @@ function DreamPanel() {
           )}
         </div>
       </div>
-      <div className="grid gap-2">
+      <div className="grid content-start gap-2">
         <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Run Dream</div>
         <div className="grid gap-1.5 rounded-xl border border-border bg-surface-secondary p-3">
           {[
@@ -1838,7 +2234,7 @@ function DreamPanel() {
           ))}
         </div>
       </div>
-      <div className="grid gap-2">
+      <div className="grid content-start gap-2">
         <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Memory updates</div>
         <div className="grid gap-1.5 rounded-xl border border-border bg-surface-secondary p-3">
           {[
@@ -1868,7 +2264,7 @@ function DreamPanel() {
           ))}
         </div>
       </div>
-      <label className="grid gap-1">
+      <label className="grid gap-1 md:col-span-2">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Review instructions</span>
         <textarea
           value={current.merge_instructions}
@@ -1878,9 +2274,9 @@ function DreamPanel() {
           className="field resize-y font-mono text-xs"
         />
       </label>
-      {error ? <p className="text-xs text-error" role="alert">{error}</p> : null}
-      {note ? <p className="text-xs text-success">{note}</p> : null}
-      <div className="flex items-center gap-2">
+      {error ? <p className="text-xs text-error md:col-span-2" role="alert">{error}</p> : null}
+      {note ? <p className="text-xs text-success md:col-span-2">{note}</p> : null}
+      <div className="flex items-center gap-2 md:col-span-2">
         <button type="button" className="button-primary" disabled={saving} onClick={() => void saveDream()}>
           {saving ? <Spinner className="h-3.5 w-3.5" /> : null}
           Save Dream settings
@@ -1890,33 +2286,10 @@ function DreamPanel() {
   );
 }
 
-function GlowDebugToggle() {
-  const [enabled, setEnabled] = useState(isGlowDebugEnabled());
-  useEffect(() => subscribeGlowDebug(() => setEnabled(isGlowDebugEnabled())), []);
-  return (
-    <label className="flex cursor-pointer items-start gap-2 text-sm text-ink-800">
-      <input
-        type="checkbox"
-        className="mt-0.5 accent-[var(--color-accent)]"
-        checked={enabled}
-        onChange={(event) => setGlowDebugEnabled(event.target.checked)}
-      />
-      <span>
-        <span className="block font-medium">Glow debug overlay</span>
-        <span className="mt-0.5 block text-xs leading-snug text-muted">
-          Shows a floating readout and logs [glow:file] / [glow:notes] events when added/removed line
-          highlights trigger, stay active, fade, and clear. Also exposes window.__ossUiGlowDebug.
-        </span>
-      </span>
-    </label>
-  );
-}
-
 export function SettingsDialog() {
   const open = useAppStore((state) => state.settingsOpen);
   const tab = useAppStore((state) => state.settingsTab);
   const settings = useAppStore((state) => state.settings);
-  const developerMode = useAppStore((state) => state.developerMode);
   const saveSettings = useAppStore((state) => state.saveSettings);
   const setSettingsOpen = useAppStore((state) => state.setSettingsOpen);
   const openSettings = useAppStore((state) => state.openSettings);
@@ -1934,7 +2307,7 @@ export function SettingsDialog() {
         />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed left-1/2 top-1/2 z-[85] flex max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-elevated focus:outline-none"
+          className="fixed left-1/2 top-1/2 z-[85] flex max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-5xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-elevated focus:outline-none"
           // Clicking outside closes it exactly like the close button, except during the guided tour.
           onPointerDownOutside={(event) => {
             if (document.documentElement.dataset.tourActive === "1") {
@@ -1965,7 +2338,7 @@ export function SettingsDialog() {
               <CloseIcon className="h-4 w-4" />
             </Dialog.Close>
           </div>
-          <div role="tablist" className="mt-3 flex flex-wrap gap-1 border-b border-border">
+          <div role="tablist" className="mt-3 flex flex-nowrap gap-1 overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {TABS.map((item) => (
               <button
                 key={item.id}
@@ -1973,7 +2346,7 @@ export function SettingsDialog() {
                 role="tab"
                 aria-selected={tab === item.id}
                 onClick={() => openSettings(item.id)}
-                className={`-mb-px border-b-2 px-3 py-2 text-sm transition-colors ${tab === item.id ? "border-accent font-medium text-ink-900" : "border-transparent text-muted hover:text-ink-800"}`}
+                className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-2.5 py-2 text-sm transition-colors ${tab === item.id ? "border-accent font-medium text-ink-900" : "border-transparent text-muted hover:text-ink-800"}`}
               >
                 {item.label}
               </button>
@@ -2022,6 +2395,7 @@ export function SettingsDialog() {
           )}
           {open && tab === "voice" && <VoicePanel />}
           {open && tab === "wire" && <WirePanel />}
+          {open && tab === "remote" && <RemotePanel />}
           {open && tab === "usage" && settings && (
             <UsagePanel
               budget={settings.monthlyBudgetUsd ?? 100}
@@ -2030,26 +2404,6 @@ export function SettingsDialog() {
           )}
           {open && tab === "toolset" && <ToolsetPanel />}
           {open && tab === "dream" && <DreamPanel />}
-          {open && tab === "developer" && (
-            <div className="grid gap-3">
-              <label className="flex cursor-pointer items-start gap-2 text-sm text-ink-800">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 accent-[var(--color-accent)]"
-                  checked={developerMode}
-                  onChange={(event) => useAppStore.getState().setDeveloperMode(event.target.checked)}
-                />
-                <span>
-                  <span className="block font-medium">Developer mode</span>
-                  <span className="mt-0.5 block text-xs leading-snug text-muted">
-                    Shows an Inspect button at the bottom-left. Click it, then click any UI element to see its React
-                    component, source file and line. Click a source file to open it in the Files pane.
-                  </span>
-                </span>
-              </label>
-              <GlowDebugToggle />
-            </div>
-          )}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

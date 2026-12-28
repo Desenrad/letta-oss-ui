@@ -103,6 +103,12 @@ export const MemoryIcon = (props: IconProps) => (
   </Icon>
 );
 
+export const TrashIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+  </Icon>
+);
+
 export const HistoryIcon = (props: IconProps) => (
   <Icon {...props}>
     <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
@@ -135,6 +141,13 @@ export const SpeakerIcon = (props: IconProps) => (
     <path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4Z" />
     <path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" />
   </Icon>
+);
+
+export const PhoneIcon = (props: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+    <rect x="6.5" y="2.8" width="11" height="18.4" rx="2.2" />
+    <path d="M10 18.2h4" />
+  </svg>
 );
 
 export const Spinner = ({ className = "h-4 w-4", ...props }: IconProps) => (

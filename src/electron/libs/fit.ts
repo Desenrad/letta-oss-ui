@@ -30,7 +30,7 @@ export function stopPendingLlamaLoads(): void {
       process.kill(pid);
     } catch {
       try {
-        execFile("taskkill", ["/PID", String(pid), "/T", "/F"], () => undefined);
+        execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, () => undefined);
       } catch {
         // already gone
       }
@@ -102,7 +102,7 @@ function runNvidiaSmi(): Promise<{ name: string; vramGb: number; usedGb: number 
     execFile(
       "nvidia-smi",
       ["--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"],
-      { timeout: 5_000 },
+      { timeout: 5_000, windowsHide: true },
       (error, stdout) => {
         if (error || !stdout) return resolve(null);
         const first = stdout.trim().split(/\r?\n/)[0];
@@ -541,7 +541,7 @@ function portOwner(port: number): Promise<number | null> {
     execFile(
       "lsof",
       ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"],
-      { timeout: 8_000 },
+      { timeout: 8_000, windowsHide: true },
       (error, stdout) => {
         const pid = Number(stdout?.trim().split(/\s+/)[0]);
         resolve(!error && Number.isInteger(pid) && pid > 0 ? pid : null);

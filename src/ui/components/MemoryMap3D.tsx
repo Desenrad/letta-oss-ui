@@ -11,7 +11,26 @@
  * dragged buckets never leave it behind.
  */
 import { useEffect, useRef, useState } from "react";
+import { useAppStore } from "../store";
+import { CloseIcon } from "./icons";
 import { layoutMemory, type MemoryFile, type MemoryLayoutStyle } from "./memoryLayout";
+
+type MapObjectPick = {
+  uuid: string;
+  name: string;
+  type: string;
+  geometry: string;
+  material: string;
+  renderOrder: number;
+  visible: boolean;
+  depthTest: string;
+  depthWrite: string;
+  transparent: string;
+  blending: string;
+  position: string;
+  uniforms: string;
+  shader: string;
+};
 
 export type MapAppearance = {
   palette: "cosmic" | "solar" | "ocean" | "neon" | "mono";
@@ -120,6 +139,22 @@ export function MemoryMap3D({
   const labels = useRef<HTMLDivElement | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const hoverRef = useRef<string | null>(null);
+  const developerMode = useAppStore((state) => state.developerMode);
+  const [mapInspect, setMapInspect] = useState(false);
+  const mapInspectRef = useRef(false);
+  const [pickedMapObject, setPickedMapObject] = useState<MapObjectPick | null>(null);
+  const [mapHover, setMapHover] = useState<{ name: string; x: number; y: number } | null>(null);
+  const mapDebugRef = useRef<{
+    setVisible: (uuid: string, visible: boolean) => void;
+    showAll: () => void;
+  } | null>(null);
+  useEffect(() => {
+    mapInspectRef.current = mapInspect;
+    if (!mapInspect) {
+      setPickedMapObject(null);
+      setMapHover(null);
+    }
+  }, [mapInspect]);
   const onOpenRef = useRef(onOpen);
   const onStatsRef = useRef(onStats);
   const showOrphansRef = useRef(showOrphans);
@@ -266,6 +301,7 @@ export function MemoryMap3D({
           blending: THREE.AdditiveBlending,
         });
         const sprite = new THREE.Sprite(material);
+        sprite.name = "Orb glow sprite";
         sprite.position.copy(position);
         sprite.scale.setScalar(radius * 4.8);
         scene.add(sprite);
@@ -577,15 +613,10 @@ export function MemoryMap3D({
         particleGeometry.attributes.color.needsUpdate = true;
       };
 
-      // ---- Black hole backdrop ---------------------------------------------
-      // Bowl is centered on the real map bounds (after saved bucket offsets), so
-      // dragged maps keep it underneath. Shadow + accretion ring are drawn as a
-      // background layer (negative renderOrder, depthTest off) so they never
-      // cover orbs/lines from low or underneath camera angles.
-      // Black-hole BOWL: curved geometry below the whole map (never a flat plane
-      // cutting through orbs). Shadow and accretion ring share one bowl profile.
-      // Center the black-hole bowl under the actual map bounds, not world origin:
-      // dragged bucket offsets can move the whole map far to one side.
+      // ---- Black hole bowl + accretion ring backdrop ------------------------
+      // The black bowl is the black hole shadow; the glowing accretion ring sits
+      // around its rim. Both stay centered on real map bounds (after saved bucket
+      // offsets) and draw behind the map layers.
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for (const entry of nodes) {
         minX = Math.min(minX, entry.position.x); maxX = Math.max(maxX, entry.position.x);
@@ -657,6 +688,7 @@ export function MemoryMap3D({
         `,
       });
       const shadowDisk = new THREE.Mesh(shadowGeometry, shadowMaterial);
+      shadowDisk.name = "Black hole shadow (bowl)";
       shadowDisk.position.set(mapCenterX, 0, mapCenterZ);
       shadowDisk.frustumCulled = false;
       shadowDisk.renderOrder = -18;
@@ -968,10 +1000,202 @@ export function MemoryMap3D({
       flightPoints.renderOrder = -18;
       scene.add(flightPoints);
 
+      // Stable debug labels for the 3D element picker (Developer mode).
+      orbMesh.name = "Memory orbs (instanced)";
+      auraPoints.name = "Inner glow auras (points)";
+      if (hierarchyLines) hierarchyLines.lines.name = "Hierarchy lines";
+      if (referenceLines) referenceLines.lines.name = "Reference lines";
+      if (orphanLines) orphanLines.lines.name = "Orphan lines";
+      particlePoints.name = "Spline dots (points)";
+      accretionDisk.name = "Accretion ring (glowing bowl edge)";
+      starPoints.name = "Starfield (points)";
+      flightPoints.name = "Fly-through planets and dust (points)";
+
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
       const canvas = renderer.domElement;
       const mouse = { x: 0, y: 0, active: false };
+
+      let hoverHighlight: import("three").Object3D | null = null;
+      let hoverHighlightKey = "";
+      let disposeHoverHighlight: (() => void) | null = null;
+      const clearHoverHighlight = () => {
+        if (hoverHighlight) scene.remove(hoverHighlight);
+        disposeHoverHighlight?.();
+        hoverHighlight = null;
+        disposeHoverHighlight = null;
+        hoverHighlightKey = "";
+      };
+      const setHoverHighlight = (hit: import("three").Intersection | null) => {
+        const key = hit ? `${hit.object.uuid}:${hit.instanceId ?? ""}` : "";
+        if (key === hoverHighlightKey) return;
+        clearHoverHighlight();
+        if (!hit) return;
+        hoverHighlightKey = key;
+        const object = hit.object;
+        object.updateWorldMatrix(true, false);
+        const lineMat = () =>
+          new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false });
+        let highlight: import("three").Object3D;
+        let disposeMaterial: () => void = () => {};
+        if ((object as import("three").InstancedMesh).isInstancedMesh && hit.instanceId !== undefined) {
+          const instanced = object as import("three").InstancedMesh;
+          const edges = new THREE.EdgesGeometry(instanced.geometry, 30);
+          const material = lineMat();
+          const lines = new THREE.LineSegments(edges, material);
+          lines.matrixAutoUpdate = false;
+          const instanceMatrix = new THREE.Matrix4();
+          instanced.getMatrixAt(hit.instanceId, instanceMatrix);
+          lines.matrix.copy(instanced.matrixWorld).multiply(instanceMatrix);
+          highlight = lines;
+          disposeMaterial = () => { edges.dispose(); material.dispose(); };
+        } else if ((object as import("three").Mesh).isMesh) {
+          const mesh = object as import("three").Mesh;
+          const edges = new THREE.EdgesGeometry(mesh.geometry, 30);
+          const material = lineMat();
+          const lines = new THREE.LineSegments(edges, material);
+          lines.matrixAutoUpdate = false;
+          lines.matrix.copy(mesh.matrixWorld);
+          highlight = lines;
+          disposeMaterial = () => { edges.dispose(); material.dispose(); };
+        } else if ((object as import("three").Points).isPoints) {
+          const material = new THREE.PointsMaterial({
+            color: accent,
+            size: 3,
+            sizeAttenuation: false,
+            transparent: true,
+            opacity: 0.95,
+            depthTest: false,
+            depthWrite: false,
+          });
+          const points = new THREE.Points((object as import("three").Points).geometry, material);
+          points.matrixAutoUpdate = false;
+          points.matrix.copy(object.matrixWorld);
+          highlight = points;
+          disposeMaterial = () => material.dispose();
+        } else if ((object as import("three").LineSegments).isLineSegments || (object as import("three").Line).isLine) {
+          const material = lineMat();
+          const geometry = (object as import("three").Line).geometry;
+          const lines = (object as import("three").LineSegments).isLineSegments
+            ? new THREE.LineSegments(geometry, material)
+            : new THREE.Line(geometry, material);
+          lines.matrixAutoUpdate = false;
+          lines.matrix.copy(object.matrixWorld);
+          highlight = lines;
+          disposeMaterial = () => material.dispose();
+        } else {
+          const box = new THREE.Box3().setFromObject(object);
+          const material = lineMat();
+          const helper = new THREE.Box3Helper(box, new THREE.Color(accent));
+          helper.material = material;
+          highlight = helper;
+          disposeMaterial = () => material.dispose();
+        }
+        highlight.userData.inspectHighlight = true;
+        highlight.renderOrder = 1000;
+        highlight.frustumCulled = false;
+        scene.add(highlight);
+        hoverHighlight = highlight;
+        disposeHoverHighlight = disposeMaterial;
+      };
+
+      const raycastMapAt = (clientX: number, clientY: number) => {
+        const rect = canvas.getBoundingClientRect();
+        const ndc = new THREE.Vector2(
+          ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+          -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
+        );
+        raycaster.params.Points.threshold = 2.4;
+        raycaster.params.Line.threshold = 0.6;
+        raycaster.setFromCamera(ndc, camera);
+        return (
+          raycaster
+            .intersectObjects(scene.children, true)
+            .filter((item) => item.object.visible && !item.object.userData.inspectHighlight)[0] ?? null
+        );
+      };
+      const describeMapObject = (object: import("three").Object3D, fallbackName?: string): MapObjectPick => {
+        const renderable = object as import("three").Mesh;
+        const materialValue = renderable.material as import("three").Material | import("three").Material[] | undefined;
+        const material = Array.isArray(materialValue) ? materialValue[0] : materialValue;
+        const shaderMaterial = material as import("three").ShaderMaterial | undefined;
+        const uniforms = shaderMaterial?.uniforms
+          ? Object.keys(shaderMaterial.uniforms).join(", ")
+          : "-";
+        const shader = shaderMaterial?.fragmentShader
+          ? shaderMaterial.fragmentShader.replace(/\s+/g, " ").trim().slice(0, 220)
+          : material?.type ?? "-";
+        return {
+          uuid: object.uuid,
+          name: fallbackName || object.name || object.userData.mapLabel || `${object.type} (unlabelled)`,
+          type: object.type,
+          geometry: renderable.geometry?.type ?? "-",
+          material: material?.type ?? "-",
+          renderOrder: object.renderOrder,
+          visible: object.visible,
+          depthTest: material ? String(material.depthTest) : "-",
+          depthWrite: material ? String(material.depthWrite) : "-",
+          transparent: material ? String(material.transparent) : "-",
+          blending: material ? String(material.blending) : "-",
+          position: `(${object.position.x.toFixed(1)}, ${object.position.y.toFixed(1)}, ${object.position.z.toFixed(1)})`,
+          uniforms,
+          shader,
+        };
+      };
+      const pickMapObject = (clientX: number, clientY: number): MapObjectPick => {
+        const hit = raycastMapAt(clientX, clientY);
+        if (hit) return describeMapObject(hit.object);
+        // Clicking empty space / the backdrop wall still selects the starfield layer so walls are inspectable.
+        return describeMapObject(starPoints, "Space backdrop / wall (starfield)");
+      };
+      mapDebugRef.current = {
+        setVisible: (uuid, visible) => {
+          const target = scene.getObjectByProperty("uuid", uuid);
+          if (target) target.visible = visible;
+        },
+        showAll: () => {
+          scene.traverse((child) => {
+            child.visible = true;
+          });
+        },
+      };
+      let debugDown: { x: number; y: number } | null = null;
+      const onDebugPointerDown = (event: PointerEvent) => {
+        if (!mapInspectRef.current || event.button !== 0) return;
+        debugDown = { x: event.clientX, y: event.clientY };
+        event.stopPropagation();
+      };
+      const onDebugPointerUp = (event: PointerEvent) => {
+        if (!mapInspectRef.current || !debugDown) return;
+        const start = debugDown;
+        debugDown = null;
+        event.stopPropagation();
+        if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
+        clearHoverHighlight();
+        setPickedMapObject(pickMapObject(event.clientX, event.clientY));
+      };
+      const onDebugPointerMove = (event: PointerEvent) => {
+        if (!mapInspectRef.current) return;
+        const hit = raycastMapAt(event.clientX, event.clientY);
+        setHoverHighlight(hit);
+        const canvasRect = canvas.getBoundingClientRect();
+        const hostRect = element.getBoundingClientRect();
+        const target = hit ? describeMapObject(hit.object) : describeMapObject(starPoints, "Space backdrop / wall (starfield)");
+        setMapHover({
+          name: target.name,
+          x: event.clientX - hostRect.left + Math.max(0, canvasRect.left - hostRect.left),
+          y: event.clientY - hostRect.top + Math.max(0, canvasRect.top - hostRect.top),
+        });
+      };
+      const onDebugPointerLeave = () => {
+        if (!mapInspectRef.current) return;
+        clearHoverHighlight();
+        setMapHover(null);
+      };
+      canvas.addEventListener("pointerdown", onDebugPointerDown, true);
+      canvas.addEventListener("pointerup", onDebugPointerUp, true);
+      canvas.addEventListener("pointermove", onDebugPointerMove, true);
+      canvas.addEventListener("pointerleave", onDebugPointerLeave, true);
       const heldKeys = new Set<string>();
       let leftHeld = false;
       const onKeyDown = (event: KeyboardEvent) => {
@@ -1460,6 +1684,12 @@ export function MemoryMap3D({
         window.removeEventListener("keydown", onKeyDown);
         window.removeEventListener("keyup", onKeyUp);
         window.removeEventListener("blur", clearKeys);
+        mapDebugRef.current = null;
+        canvas.removeEventListener("pointerdown", onDebugPointerDown, true);
+        canvas.removeEventListener("pointerup", onDebugPointerUp, true);
+        canvas.removeEventListener("pointermove", onDebugPointerMove, true);
+        canvas.removeEventListener("pointerleave", onDebugPointerLeave, true);
+        clearHoverHighlight();
         controls.dispose();
         sphere.dispose();
         hierarchyLines?.geometry.dispose();
@@ -1508,6 +1738,89 @@ export function MemoryMap3D({
     <div className="relative h-full w-full" style={{ backgroundColor: "var(--color-surface)" }}>
       <div ref={host} className="h-full w-full" style={{ backgroundColor: "var(--color-surface)" }} />
       <div ref={labels} className="pointer-events-none absolute inset-0 overflow-hidden" />
+      {developerMode && mapInspect && mapHover ? (
+        <div
+          className="pointer-events-none absolute z-30 rounded-md border border-accent/55 bg-surface/95 px-2 py-1 font-mono text-[10px] text-accent shadow-card backdrop-blur"
+          style={{ left: mapHover.x + 12, top: mapHover.y + 12 }}
+        >
+          {mapHover.name}
+        </div>
+      ) : null}
+      {developerMode ? (
+        <div
+          data-dev-inspector
+          className="absolute right-3 top-3 z-40 flex max-w-[min(380px,48vw)] flex-col items-end gap-1.5"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setMapInspect((value) => !value);
+              setPickedMapObject(null);
+            }}
+            className={`inline-flex h-6 items-center rounded-full border px-2.5 text-[11px] font-medium transition-all ${
+              mapInspect
+                ? "border-accent bg-accent/15 text-accent shadow-[0_0_10px_rgba(154,245,220,0.25)]"
+                : "border-border bg-surface-secondary/90 text-muted hover:border-accent/50 hover:text-ink-800"
+            }`}
+            title="Hover to highlight an element, then click to inspect its Three.js object/material"
+          >
+            {mapInspect ? "Click a map object..." : "Inspect 3D"}
+          </button>
+          {pickedMapObject ? (
+            <div className="w-full rounded-xl border border-border bg-surface/95 p-2.5 text-[10px] text-ink-700 shadow-elevated backdrop-blur">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className="truncate font-semibold text-ink-900">{pickedMapObject.name}</span>
+                <button
+                  type="button"
+                  aria-label="Close 3D inspector result"
+                  className="rounded p-0.5 text-muted hover:text-ink-900"
+                  onClick={() => setPickedMapObject(null)}
+                >
+                  <CloseIcon className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="grid gap-0.5 font-mono leading-snug">
+                <div>type: {pickedMapObject.type}</div>
+                <div>geometry: {pickedMapObject.geometry}</div>
+                <div>material: {pickedMapObject.material}</div>
+                <div>renderOrder: {pickedMapObject.renderOrder} ? visible: {String(pickedMapObject.visible)}</div>
+                <div>depthTest: {pickedMapObject.depthTest} ? depthWrite: {pickedMapObject.depthWrite}</div>
+                <div>transparent: {pickedMapObject.transparent} ? blending: {pickedMapObject.blending}</div>
+                <div>position: {pickedMapObject.position}</div>
+                <div>uniforms: {pickedMapObject.uniforms}</div>
+              </div>
+              <p className="mt-1.5 max-h-16 overflow-hidden break-words font-mono text-[9px] leading-snug text-muted">
+                {pickedMapObject.shader}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {pickedMapObject.uuid ? (
+                  <button
+                    type="button"
+                    className="rounded-md border border-border px-2 py-0.5 text-[10px] font-medium text-ink-800 hover:bg-surface-tertiary"
+                    onClick={() => {
+                      const next = !pickedMapObject.visible;
+                      mapDebugRef.current?.setVisible(pickedMapObject.uuid, next);
+                      setPickedMapObject({ ...pickedMapObject, visible: next });
+                    }}
+                  >
+                    {pickedMapObject.visible ? "Hide object" : "Show object"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="rounded-md border border-border px-2 py-0.5 text-[10px] font-medium text-muted hover:bg-surface-tertiary hover:text-ink-800"
+                  onClick={() => {
+                    mapDebugRef.current?.showAll();
+                    setPickedMapObject((current) => (current ? { ...current, visible: true } : current));
+                  }}
+                >
+                  Show all hidden
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {hover ? (
         <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-surface/90 px-2 py-1 text-[11px] text-ink-600">
           {hover.startsWith("folder:")

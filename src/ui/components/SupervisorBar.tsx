@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useDesignPreview, type PreviewSupervisorSelection } from "../lib/designPreview";
 import { useAppStore } from "../store";
 import type { SupervisorState } from "../types";
 
@@ -29,15 +30,83 @@ function statusLabel(state: SupervisorState): string {
   }
 }
 
+
+function previewSupervisorState(
+  selection: PreviewSupervisorSelection,
+  conversationId: string | null,
+): SupervisorState | null {
+  if (!selection) return null;
+  const startedAt = Date.now() - 6 * 60_000 - 16_000;
+  const research = selection.mode === "research";
+  return {
+    conversationId: conversationId ?? "preview",
+    mode: selection.mode,
+    status: selection.status,
+    goal: research
+      ? "Design preview: research the local LLM hardware options"
+      : "Design preview: long-running build task",
+    cwd: "E:\\preview",
+    workspace: "E:\\preview\.letta\\runs\\preview",
+    planPath: "E:\\preview\\.letta\\runs\\preview\\PLAN.md",
+    progressPath: "E:\\preview\\.letta\\runs\\preview\\PROGRESS.md",
+    deliverablePath: research ? "E:\\preview\\report.md" : "E:\\preview\\STATE.md",
+    startedAt,
+    updatedAt: Date.now(),
+    turnsCompleted: selection.status === "completed" ? 6 : 3,
+    maxTurns: 24,
+    maxMinutes: 480,
+    message: {
+      running: "Long-task supervisor active; will auto-continue until the plan and deliverable are verified.",
+      continuing: "Continuing to turn 4/24 (verify the remaining checklist items).",
+      completed: "Verified complete after 6 turns.",
+      stopped: "Stopped by the user. Plan and progress files remain in the run workspace.",
+      stalled: "Stopped: no new evidence or artifact changes for two consecutive turns.",
+      blocked: "Agent reported it is blocked on something only the user can provide.",
+      paused: "Paused after app restart; resume to continue the run.",
+      failed: "Turn failed: The model provider closed the connection.",
+    }[selection.status],
+    planDone: selection.status === "completed" ? 7 : 3,
+    planTotal: 7,
+    planItems: [
+      { text: "Investigate camera, ship, projectile render code", done: true },
+      { text: "Fix 6DOF flight + chase camera", done: true },
+      { text: "Rework projectiles and VFX", done: true },
+      { text: "Redesign player and enemy ships", done: selection.status === "completed" },
+      { text: "Run integrated verification", done: selection.status === "completed" },
+      { text: "Capture screenshots and checkpoint", done: selection.status === "completed" },
+      { text: "Final report", done: selection.status === "completed" },
+    ],
+    verifier: {
+      ok: selection.status === "completed",
+      reasons: selection.status === "completed" ? [] : ["plan: 3/7 checked in PLAN.md", "deliverable: not checked yet"],
+      checks: [
+        { name: "plan", ok: selection.status === "completed", detail: selection.status === "completed" ? "7/7 checked in PLAN.md" : "3/7 checked in PLAN.md" },
+        { name: "deliverable", ok: selection.status === "completed", detail: selection.status === "completed" ? "deliverable exists (2,373 bytes)" : "deliverable not checked yet" },
+      ],
+    },
+    research: research
+      ? { queries: ["qwen4 vram", "strata launch flags", "16gb local llm benchmarks"], pages: ["https://example.test/a", "https://example.test/b"], urls: ["https://example.test/a", "https://example.test/b", "https://example.test/c"] }
+      : { queries: [], pages: [], urls: [] },
+    noProgress: 0,
+  };
+}
+
 /**
  * Harness-level long-run status bar. Shows that the supervisor is driving a
  * research or long-task run, the concrete gates it is checking, and lets the
  * user stop, resume, dismiss, or inspect the plan workspace.
  */
 export function SupervisorBar({ conversationId }: { conversationId: string | null }) {
-  const supervisor = useAppStore((state) =>
+  const storedSupervisor = useAppStore((state) =>
     conversationId ? state.supervisors[conversationId] : undefined,
   );
+  const previewSelection = useDesignPreview((state) => state.supervisor);
+  const previewSupervisor = useMemo(
+    () => previewSupervisorState(previewSelection, conversationId),
+    [conversationId, previewSelection],
+  );
+  const supervisor = previewSupervisor ?? storedSupervisor;
+  const isPreview = Boolean(previewSupervisor);
   const refreshSupervisor = useAppStore((state) => state.refreshSupervisor);
   const stopSupervisor = useAppStore((state) => state.stopSupervisor);
   const resumeSupervisor = useAppStore((state) => state.resumeSupervisor);
@@ -46,9 +115,9 @@ export function SupervisorBar({ conversationId }: { conversationId: string | nul
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!conversationId) return;
+    if (!conversationId || isPreview) return;
     void refreshSupervisor(conversationId);
-  }, [conversationId, refreshSupervisor]);
+  }, [conversationId, isPreview, refreshSupervisor]);
 
   const active = supervisor?.status === "running" || supervisor?.status === "continuing";
   useEffect(() => {
@@ -59,7 +128,7 @@ export function SupervisorBar({ conversationId }: { conversationId: string | nul
     return () => window.clearInterval(timer);
   }, [active, supervisor?.conversationId, supervisor?.status]);
 
-  if (!conversationId || !supervisor) return null;
+  if ((!conversationId && !isPreview) || !supervisor) return null;
 
   const modeLabel = supervisor.mode === "research" ? "Research supervisor" : "Long-run supervisor";
   const statusTone =
@@ -76,6 +145,11 @@ export function SupervisorBar({ conversationId }: { conversationId: string | nul
     supervisor.maxTurns > 0 ? Math.min(100, Math.round((supervisor.turnsCompleted / supervisor.maxTurns) * 100)) : 0;
   const research = supervisor.research;
   const canResume = ["paused", "stalled", "blocked", "stopped", "failed"].includes(supervisor.status);
+  const previewNotice = () =>
+    useAppStore.getState().setNotice("Design preview only", "info", "Toggle it off in Developer -> Preview UI.");
+  const handleStop = () => (isPreview ? previewNotice() : conversationId ? void stopSupervisor(conversationId) : undefined);
+  const handleResume = () => (isPreview ? previewNotice() : conversationId ? void resumeSupervisor(conversationId) : undefined);
+  const handleDismiss = () => (isPreview ? previewNotice() : conversationId ? void dismissSupervisor(conversationId) : undefined);
 
   return (
     <div className="shrink-0 border-b border-border bg-surface/95">
@@ -110,7 +184,7 @@ export function SupervisorBar({ conversationId }: { conversationId: string | nul
             {active ? (
               <button
                 type="button"
-                onClick={() => void stopSupervisor(conversationId)}
+                onClick={handleStop}
                 className="rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-ink-800 hover:border-error/50 hover:bg-error/10"
               >
                 Stop run
@@ -119,7 +193,7 @@ export function SupervisorBar({ conversationId }: { conversationId: string | nul
             {canResume && !active ? (
               <button
                 type="button"
-                onClick={() => void resumeSupervisor(conversationId)}
+                onClick={handleResume}
                 className="rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent hover:bg-accent/15"
               >
                 Resume
@@ -135,7 +209,7 @@ export function SupervisorBar({ conversationId }: { conversationId: string | nul
             {!active ? (
               <button
                 type="button"
-                onClick={() => void dismissSupervisor(conversationId)}
+                onClick={handleDismiss}
                 className="rounded-md border border-border px-2 py-0.5 text-[11px] text-muted hover:bg-surface-tertiary hover:text-ink-800"
               >
                 Dismiss

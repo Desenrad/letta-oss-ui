@@ -1,6 +1,8 @@
 /* ==========================================================================
  * OSS-UI stylesheet map (edit by section; HMR applies instantly)
- * 1. Tailwind theme tokens + light/dark surfaces (top): --color-* variables.
+ * 1. DESIGN SETTINGS - Tailwind theme tokens + light/dark surfaces (top):
+ *    --color-* variables. Open this file in the app; color pickers appear next
+ *    to hex values and edit/save the value directly.
  * 2. Base layout: app drag regions, chips/buttons/fields, composer dock/blur,
  *    message bubbles and transcript markdown.
  * 3. Desktop turn spline: rail, origin, tool icons, say agent robot/name tag.
@@ -1112,3 +1114,30 @@ input:focus-visible {
     transition: none;
   }
 }
+
+
+/* Inline color picker next to hex color values in the FilePane code view. */
+.file-color-swatch {
+  width: 14px;
+  height: 14px;
+  margin-left: 5px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: transparent;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.file-color-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.file-color-swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: 2px;
+}
+
+@keyframes console-progress-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(200%); }
+}
+.console-progress { animation: console-progress-slide 1.2s linear infinite; }

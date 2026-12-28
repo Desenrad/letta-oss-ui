@@ -26,7 +26,7 @@ const timers = new Map<string, NodeJS.Timeout>();
 
 const CAPS: Record<SupervisorMode, { maxTurns: number; maxMinutes: number }> = {
   research: { maxTurns: 14, maxMinutes: 90 },
-  long: { maxTurns: 10, maxMinutes: 60 },
+  long: { maxTurns: 24, maxMinutes: 480 },
 };
 
 /** Minimum evidence for a research run. These are harness gates, not prompt wishes. */
@@ -520,6 +520,10 @@ export function loadSupervisorState(conversationId: string, cwd: string): Superv
     state.planPath = join(state.workspace, "PLAN.md");
     state.progressPath = join(state.workspace, "PROGRESS.md");
     state.cwd = cwd;
+    // Raise legacy caps so long overnight runs are not cut off at an hour.
+    const caps = CAPS[state.mode] ?? CAPS.long;
+    if ((state.maxTurns ?? 0) < caps.maxTurns) state.maxTurns = caps.maxTurns;
+    if ((state.maxMinutes ?? 0) < caps.maxMinutes) state.maxMinutes = caps.maxMinutes;
     const plan = readPlanSummary(state);
     state.planItems = plan.items;
     state.planDone = plan.done;
@@ -563,9 +567,23 @@ export function stopSupervisor(conversationId: string, cwd?: string): boolean {
 export function resumeSupervisor(conversationId: string, cwd: string): SupervisorState | null {
   const state = loadSupervisorState(conversationId, cwd);
   if (!state) return null;
-  if (state.status === "completed" || state.status === "running") return publicState(state);
-  if (hooks?.isTurnActive(conversationId)) return publicState(state);
+  if (state.status === "completed") return publicState(state);
+  if (state.status === "running" && hooks?.isTurnActive(conversationId)) return publicState(state);
+  // An explicit resume is also a fresh budget: extend caps that were already
+  // reached instead of immediately stopping again after one turn.
+  const caps = CAPS[state.mode] ?? CAPS.long;
+  const elapsedMinutes = Math.max(0, (Date.now() - state.startedAt) / 60_000);
+  if (state.turnsCompleted >= state.maxTurns) {
+    state.maxTurns = state.turnsCompleted + caps.maxTurns;
+  }
+  if (elapsedMinutes >= state.maxMinutes) {
+    state.maxMinutes = Math.ceil(elapsedMinutes) + caps.maxMinutes;
+  }
+  state.noProgress = 0;
+  state.lastError = undefined;
   state.message = "Resumed by the user.";
+  // scheduleContinue itself waits while a turn is active, so Resume works even
+  // when clicked during a manual turn instead of silently doing nothing.
   scheduleContinue(state);
   return publicState(state);
 }

@@ -32,6 +32,7 @@ import type {
   ConversationSummary,
   MemoryFile,
   ModelOption,
+  PerformanceStatus,
   ProviderSummary,
   SettingsUpdate,
   SupervisorMode,
@@ -88,7 +89,7 @@ export type MemoryState = {
   files: MemoryFile[];
 };
 
-export type SettingsTab = "connection" | "providers" | "presets" | "permissions" | "toolset" | "voice" | "wire" | "usage" | "developer" | "dream" | "features";
+export type SettingsTab = "connection" | "providers" | "presets" | "permissions" | "toolset" | "voice" | "wire" | "remote" | "usage" | "dream" | "features";
 export type SearchMode = "auto" | "always" | "off";
 
 const EMPTY_CHAT: ChatState = {
@@ -267,7 +268,17 @@ type AppState = {
   togglePreset: (conversationId: string, name: string) => void;
   clearPresets: (conversationId: string) => void;
   preloading: { active: boolean; message: string; detail?: string } | null;
+  performanceStatus: PerformanceStatus | null;
   turnProgress: { conversationId: string; percent: number; label: string; message?: string; done?: boolean; ts?: number } | null;
+  commandConsole: {
+    id: string;
+    label: string;
+    command: string;
+    text: string;
+    running: boolean;
+    error?: boolean;
+    updatedAt: number;
+  } | null;
   sidebarHidden: boolean;
   toggleSidebar: () => void;
   turnSpeeds: Record<string, { tokens: number; seconds: number }>;
@@ -285,6 +296,8 @@ type AppState = {
   ) => Promise<void>;
   /** Harness-level long research/task supervisor state per chat. */
   supervisors: Record<string, SupervisorState>;
+  /** Resume requested while a turn was still running; fire when it ends. */
+  pendingSupervisorResumes: Record<string, boolean>;
   refreshSupervisor: (conversationId: string) => Promise<void>;
   stopSupervisor: (conversationId: string) => Promise<void>;
   resumeSupervisor: (conversationId: string) => Promise<void>;
@@ -296,6 +309,8 @@ type AppState = {
   revokeGrants: () => void;
   renameConversation: (conversationId: string, title: string) => Promise<void>;
   archiveConversation: (conversationId: string) => Promise<void>;
+  unarchiveConversation: (conversationId: string) => Promise<void>;
+  deleteConversation: (conversationId: string) => Promise<void>;
   /** Copy a chat into a new one so it can be taken in another direction. */
   branchChat: (conversationId: string) => Promise<void>;
   /** Copy a chat up to and including one message, then open the copy. */
@@ -425,8 +440,6 @@ const CLEARED = {
 const PINS_KEY = "oss-ui.pins";
 const SPEED_KEY = "oss-ui.turnSpeed";
 
-/** Set once the built-in presets were seeded, so deleting them all sticks. */
-const PRESET_SEED_KEY = "oss-ui.presetsSeeded";
 /** The last model picked anywhere, so a new chat starts on it instead of the agent default. */
 const MODEL_KEY = "oss-ui.model";
 
@@ -557,6 +570,17 @@ const MIN_PANE_WIDTH = 0.2;
 const MAX_PANE_WIDTH = 0.75;
 
 const NOTES_WIDTH_KEY = "oss-ui.notesWidth";
+let paneWidthSaveTimer: ReturnType<typeof setTimeout> | undefined;
+let notesWidthSaveTimer: ReturnType<typeof setTimeout> | undefined;
+function saveWidthSoon(key: string, value: number, which: "pane" | "notes"): void {
+  if (which === "pane") clearTimeout(paneWidthSaveTimer);
+  else clearTimeout(notesWidthSaveTimer);
+  const timer = setTimeout(() => {
+    try { globalThis.localStorage?.setItem(key, String(value)); } catch { /* width still applies this session */ }
+  }, 120);
+  if (which === "pane") paneWidthSaveTimer = timer;
+  else notesWidthSaveTimer = timer;
+}
 const DEFAULT_NOTES_WIDTH = 0.5;
 const MIN_NOTES_WIDTH = 0.2;
 const MAX_NOTES_WIDTH = 0.8;
@@ -683,6 +707,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   media: {},
   lastSources: [],
   preloading: null,
+  performanceStatus: null,
+  pendingSupervisorResumes: {},
   turnProgress: null,
   sidebarHidden: (() => {
     try {
@@ -697,6 +723,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   messageStats: readMessageStats(),
   references: [],
   notices: [],
+  commandConsole: null,
   settingsOpen: false,
   settingsTab: "connection",
   newAgentOpen: false,
@@ -719,18 +746,21 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }
     // Pinned notepads reopen with their chat, from the last session's choice.
-    set({ settings, notesOpen: pins.open });
+    const savedSearch = settings.searchMode === "auto" || settings.searchMode === "always" ? settings.searchMode : "off";
+    set({ settings, notesOpen: pins.open, searchMode: savedSearch });
+    try {
+      window.bridge?.setPortalSearchMode?.(savedSearch);
+    } catch {
+      // best effort
+    }
     get().handleEvent({ type: "connection", state: connection });
   },
 
   seedPresets: async (settings) => {
     if ((settings.presets?.length ?? 0) > 0) return settings;
-    try {
-      if (window.localStorage.getItem(PRESET_SEED_KEY)) return settings;
-      window.localStorage.setItem(PRESET_SEED_KEY, "1");
-    } catch {
-      // No storage: seeding still beats an empty menu, it may just repeat.
-    }
+    // The marker lives in settings.json, not localStorage: a fresh profile with
+    // an old localStorage marker could otherwise wipe every built-in preset.
+    if (settings.presetsSeeded) return settings;
     try {
       return await api.updateSettings({ presets: DEFAULT_PRESETS });
     } catch {
@@ -745,6 +775,29 @@ export const useAppStore = create<AppState>((set, get) => ({
   // portal mirroring. Components only dispatch actions; state mutation lives here.
   handleEvent: (event) => {
     switch (event.type) {
+      case "performance.updated": {
+        set({ performanceStatus: event.status });
+        break;
+      }
+      case "command.console": {
+        set((state) => {
+          const current =
+            state.commandConsole && state.commandConsole.id === event.id
+              ? state.commandConsole
+              : { id: event.id, label: event.label, command: event.command, text: "", running: true, error: false, updatedAt: Date.now() };
+          const text = `${current.text}${event.text || ""}`.slice(-12_000);
+          return {
+            commandConsole: {
+              ...current,
+              text,
+              running: !event.done,
+              error: event.error ?? current.error,
+              updatedAt: Date.now(),
+            },
+          };
+        });
+        break;
+      }
       case "connection": {
         const previous = get().connection;
         const state = event.state;
@@ -1013,6 +1066,15 @@ export const useAppStore = create<AppState>((set, get) => ({
           // Stats are top-level AppState, keyed by conversation + message id.
           messageStats: nextStats,
         }));
+        // Resume a supervisor that was waiting for this active turn to end.
+        if (get().pendingSupervisorResumes[event.conversationId]) {
+          set((state) => {
+            const next = { ...state.pendingSupervisorResumes };
+            delete next[event.conversationId];
+            return { pendingSupervisorResumes: next };
+          });
+          setTimeout(() => void get().resumeSupervisor(event.conversationId), 250);
+        }
         // Reconcile live stream rows with persisted history right away; live
         // stream deltas can use synthetic keys, so leaving them until the idle
         // poll made completed turns flash duplicated reasoning/tool rows.
@@ -1116,6 +1178,21 @@ export const useAppStore = create<AppState>((set, get) => ({
             rows: upsertRows(chat.rows, [row]),
           })),
         );
+        break;
+      }
+      case "conversation.deleted": {
+        set((state) => {
+          const chats = { ...state.chats };
+          delete chats[event.conversationId];
+          const pinned = state.pinned.filter((id) => id !== event.conversationId);
+          if (pinned.length !== state.pinned.length) writePinned(pinned);
+          return {
+            chats,
+            pinned,
+            conversations: state.conversations.filter((item) => item.id !== event.conversationId),
+            activeId: state.activeId === event.conversationId ? null : state.activeId,
+          };
+        });
         break;
       }
       case "portal.open": {
@@ -1296,10 +1373,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (get().agentId === agentId) {
         set({ conversations, conversationsLoaded: true });
         const last = readLastChat(agentId);
-        if (last && last !== NEW_CHAT && !get().activeId && conversations.some((item) => item.id === last)) {
+        const lastItem = last ? conversations.find((item) => item.id === last) : undefined;
+        const recent = conversations.filter((item) => !item.archived);
+        if (last && last !== NEW_CHAT && !get().activeId && lastItem && !lastItem.archived) {
           get().openChat(last);
-        } else if (chosenSubagent && !get().activeId && conversations[0]) {
-          get().openChat(conversations[0].id);
+        } else if (last && last !== NEW_CHAT && lastItem?.archived && !get().activeId) {
+          // A relaunch must land on a new chat, never reopen an archived chat.
+          writeLastChat(agentId, NEW_CHAT);
+        } else if (chosenSubagent && !get().activeId && recent[0]) {
+          get().openChat(recent[0].id);
         }
         if (!chosenSubagent) void get().refreshSubagents(agentId);
       }
@@ -1606,6 +1688,17 @@ export const useAppStore = create<AppState>((set, get) => ({
         : selected.some((preset) => preset.name === "Long Haul")
           ? "long"
           : undefined);
+    // A normal user message in a run that was stopped/paused is a resume
+    // request. New main processes auto-resume in sendMessage; this flag is the
+    // renderer fallback so the current running app can resume once the turn ends.
+    if (activeId && !supervisorMode) {
+      const existing = state.supervisors[activeId];
+      if (existing && ["paused", "stopped", "stalled", "blocked", "failed"].includes(existing.status)) {
+        set((current) => ({
+          pendingSupervisorResumes: { ...current.pendingSupervisorResumes, [activeId]: true },
+        }));
+      }
+    }
     // The bubble shows what was typed; the agent can be given a grounded version.
     const styled = withStyle((outboundText ?? text).trim());
     const payload = block ? `${styled}\n\n${block}` : styled;
@@ -1820,6 +1913,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   archiveConversation: async (conversationId) => {
     try {
       await api.archiveConversation(conversationId);
+      const wasActive = get().activeId === conversationId;
+      if (wasActive && get().agentId) writeLastChat(get().agentId!, NEW_CHAT);
       set((state) => {
         const chats = { ...state.chats };
         delete chats[conversationId];
@@ -1828,6 +1923,39 @@ export const useAppStore = create<AppState>((set, get) => ({
           conversations: state.conversations.map((item) =>
             item.id === conversationId ? { ...item, archived: true } : item,
           ),
+          activeId: wasActive ? null : state.activeId,
+        };
+      });
+    } catch (error) {
+      set({ notices: pushNotice(get().notices, errorMessage(error), "error") });
+    }
+  },
+
+  unarchiveConversation: async (conversationId) => {
+    try {
+      const restored = await api.unarchiveConversation(conversationId);
+      set((state) => ({
+        conversations: state.conversations.map((item) =>
+          item.id === conversationId ? { ...item, ...restored, archived: false } : item,
+        ),
+      }));
+    } catch (error) {
+      set({ notices: pushNotice(get().notices, errorMessage(error), "error") });
+    }
+  },
+
+  deleteConversation: async (conversationId) => {
+    try {
+      await api.deleteConversation(conversationId);
+      set((state) => {
+        const chats = { ...state.chats };
+        delete chats[conversationId];
+        const nextPinned = state.pinned.filter((id) => id !== conversationId);
+        if (nextPinned.length !== state.pinned.length) writePinned(nextPinned);
+        return {
+          chats,
+          pinned: nextPinned,
+          conversations: state.conversations.filter((item) => item.id !== conversationId),
           activeId: state.activeId === conversationId ? null : state.activeId,
         };
       });
@@ -1929,21 +2057,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   setPaneWidth: (width) => {
     const clamped = Math.min(MAX_PANE_WIDTH, Math.max(MIN_PANE_WIDTH, width));
     set({ paneWidth: clamped });
-    try {
-      globalThis.localStorage?.setItem(PANE_WIDTH_KEY, String(clamped));
-    } catch {
-      // The width still applies for this session.
-    }
+    saveWidthSoon(PANE_WIDTH_KEY, clamped, "pane");
   },
 
   setNotesWidth: (width) => {
     const clamped = Math.min(MAX_NOTES_WIDTH, Math.max(MIN_NOTES_WIDTH, width));
     set({ notesWidth: clamped });
-    try {
-      globalThis.localStorage?.setItem(NOTES_WIDTH_KEY, String(clamped));
-    } catch {
-      // The width still applies for this session.
-    }
+    saveWidthSoon(NOTES_WIDTH_KEY, clamped, "notes");
   },
 
   toggleNotes: async (conversationId) => {
@@ -2066,7 +2186,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   webSearch: null,
   setWebSearch: (search) => set({ webSearch: search }),
   searchMode: "off",
-  setSearchMode: (mode) => set({ searchMode: mode }),
+  setSearchMode: (mode) => {
+    set({ searchMode: mode });
+    try {
+      window.bridge?.setPortalSearchMode?.(mode);
+      void window.bridge
+        ?.updateSettings({ searchMode: mode })
+        .then((settings) => set({ settings }))
+        .catch(() => undefined);
+    } catch {
+      // Bridge absent during tests/early boot; state still updates locally.
+    }
+  },
 
   activePresets: {},
   togglePreset: (conversationId, name) =>
@@ -2152,6 +2283,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   stopSupervisor: async (conversationId) => {
+    set((state) => {
+      const next = { ...state.pendingSupervisorResumes };
+      delete next[conversationId];
+      return { pendingSupervisorResumes: next };
+    });
     try {
       await api.stopSupervisor(conversationId);
     } catch {
@@ -2167,6 +2303,18 @@ export const useAppStore = create<AppState>((set, get) => ({
         set((current) => ({
           supervisors: { ...current.supervisors, [conversationId]: state },
         }));
+        const stillResumable = ["paused", "stopped", "stalled", "blocked", "failed"].includes(state.status);
+        const running = get().chats[conversationId]?.running ?? false;
+        if (stillResumable && running) {
+          set((current) => ({
+            pendingSupervisorResumes: { ...current.pendingSupervisorResumes, [conversationId]: true },
+          }));
+          get().setNotice(
+            "Supervisor resume queued",
+            "info",
+            "It will continue automatically when the current turn finishes.",
+          );
+        }
       }
     } catch {
       // leave paused; the user can retry
@@ -2182,7 +2330,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((current) => {
       const supervisors = { ...current.supervisors };
       delete supervisors[conversationId];
-      return { supervisors };
+      const pending = { ...current.pendingSupervisorResumes };
+      delete pending[conversationId];
+      return { supervisors, pendingSupervisorResumes: pending };
     });
   },
 

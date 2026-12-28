@@ -71,7 +71,8 @@ export type BundledSkillsResult = {
  */
 export function ensureBundledSkills(options: { home?: string; sourceDir?: string } = {}): BundledSkillsResult {
   const home = options.home ?? homedir();
-  const targetDir = join(home, ".letta", "skills");
+  const lettaHome = process.env.LETTA_HOME?.trim() || join(home, ".letta");
+  const targetDir = join(lettaHome, "skills");
   const sourceDir = findSourceDir(options.sourceDir);
   const seeded: string[] = [];
   if (!sourceDir) return { sourceDir: null, targetDir, seeded };
