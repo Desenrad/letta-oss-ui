@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { VoiceSpeechFilter } from "../lib/tts";
 import { micAudioConstraints } from "../lib/microphone";
 import { NEW_CHAT, selectModel, useAppStore } from "../store";
+import type { ApprovalRequest } from "../types";
 import { MicIcon, StopIcon } from "./icons";
 import { playChime } from "../lib/chime";
 
@@ -154,13 +155,17 @@ const RMS_THRESHOLD = 0.012;
 
 const VOICE_PRESET =
   "[VOICE MODE: This conversation is spoken aloud. Do not think step by step; answer directly. Never repeat a sentence you already said. " +
-  "Prefer concise spoken answers when natural, but finish your complete thought ? give a longer answer when asked for an idea, explanation, or opinion. " +
+  "Prefer concise spoken answers when natural, but finish your complete thought; give a longer answer when asked for an idea, explanation, or opinion. " +
   "For simple replies or direct questions, answer immediately with no preamble and no 'working on it' line. When a request needs tools or is a longer task, begin with one short natural spoken sentence telling the user what you are about to do before any tool call. " +
   "Use web search/fetch or other tools ONLY when the request actually needs current facts, a lookup, or an action. " +
   "For opinions, explanations, ideas, or questions about your own behavior, answer directly without searching. " +
   "When you do use sources, include their URLs as markdown links. " +
   "If the task will take a while (like deep research), mention a rough time estimate such as about ten minutes and that you will keep working even if voice mode is stopped. " +
-  "Add brief natural progress notes when useful, then give the final result.]";
+  "Add brief natural progress notes when useful, then give the final result. " +
+  "Voice input is automatic speech recognition and may contain fragments, background speech, or misheard words; treat transcripts as noisy evidence, not automatic commands. " +
+  "If a request is ambiguous, changes a plan or file, is destructive or expensive, or you are unsure what the user intends, briefly say what you heard and ask for confirmation before acting. " +
+  "For a confirmation, use AskUserQuestion with one short question and 2-4 clear options (for example Yes, No, Let me explain); if that tool is unavailable, ask a short plain question and wait. Keep confirmations rare and only when accuracy matters. " +
+  "Never treat silence, noise, or an unclear reply as yes. After confirmation, restate the understood request in one sentence and proceed.]";
 
 type VoiceUiMode = "off" | "listening" | "transcribing";
 
@@ -181,6 +186,94 @@ function base64ToArrayBuffer(base64: string): ArrayBuffer {
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   return bytes.buffer;
+}
+
+type VoiceQuestion = {
+  question: string;
+  header?: string;
+  options?: Array<{ label: string; description?: string }>;
+  multiSelect?: boolean;
+};
+
+function questionListFromRequest(request: ApprovalRequest): VoiceQuestion[] {
+  if (request.toolName !== "AskUserQuestion") return [];
+  const raw = (request.input as { questions?: unknown }).questions;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is VoiceQuestion => Boolean(item && typeof item === "object" && typeof (item as VoiceQuestion).question === "string"))
+    .map((item) => ({
+      question: String(item.question),
+      header: item.header ? String(item.header) : undefined,
+      multiSelect: Boolean(item.multiSelect),
+      options: Array.isArray(item.options)
+        ? item.options
+            .filter((option): option is { label: string; description?: string } =>
+              Boolean(option && typeof option === "object" && typeof (option as { label?: unknown }).label === "string"),
+            )
+            .map((option) => ({ label: String(option.label), description: option.description ? String(option.description) : undefined }))
+        : [],
+    }));
+}
+
+function normalizeSpeech(value: string): string {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9\s']/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function speechTokens(value: string): string[] {
+  return normalizeSpeech(value).split(" ").filter(Boolean);
+}
+
+function optionMatchesSpeech(label: string, spoken: string): boolean {
+  const spokenNorm = normalizeSpeech(spoken);
+  const labelNorm = normalizeSpeech(label);
+  if (!spokenNorm || !labelNorm) return false;
+  if (spokenNorm === labelNorm || spokenNorm.includes(labelNorm) || labelNorm.includes(spokenNorm)) return true;
+  const labelWords = speechTokens(label).filter((word) => word.length > 2);
+  const spokenWords = new Set(speechTokens(spoken));
+  if (labelWords.length > 0 && labelWords.every((word) => spokenWords.has(word))) return true;
+  const yesOption = /\b(?:yes|yeah|yep|yup|correct|confirm|do it|go ahead|sure|ok|okay|allow|proceed|accept|continue|delete|remove)\b/i.test(labelNorm);
+  const noOption = /\b(?:no|nope|nah|cancel|deny|skip|stop|never|reject|keep|don't|do not)\b/i.test(labelNorm);
+  if (yesOption && /\b(?:yes|yeah|yep|yup|correct|confirm|confirmed|do it|go ahead|sure|ok|okay|allow|proceed|accept|continue)\b/i.test(spokenNorm)) return true;
+  if (noOption && /\b(?:no|nope|nah|cancel|deny|skip|stop|never|reject|don't|do not|keep)\b/i.test(spokenNorm)) return true;
+  return false;
+}
+
+function voiceQuestionAnswers(questions: VoiceQuestion[], spokenRaw: string): Record<string, string> | null {
+  const spoken = String(spokenRaw || "").trim();
+  const normalized = normalizeSpeech(spoken);
+  if (!spoken || !normalized) return null;
+  if (/^(?:uh|um|hmm|hm|ah|oh|okay|ok)$/.test(normalized)) return null;
+  if (!questions.length) return null;
+  if (questions.length > 1) {
+    const answers: Record<string, string> = {};
+    for (const question of questions) {
+      const match = (question.options ?? []).find((option) => optionMatchesSpeech(option.label, spoken));
+      if (!match) return null;
+      answers[question.question] = match.label;
+    }
+    return answers;
+  }
+  const question = questions[0]!;
+  const options = question.options ?? [];
+  const matched = options.find((option) => optionMatchesSpeech(option.label, spoken));
+  if (matched) return { [question.question]: matched.label };
+  if (question.multiSelect) {
+    const picked = options.filter((option) => optionMatchesSpeech(option.label, spoken)).map((option) => option.label);
+    if (picked.length) return { [question.question]: picked.join(", ") };
+  }
+  if (spoken.length >= 2 && speechTokens(spoken).length >= 1) {
+    return { [question.question]: spoken.slice(0, 240) };
+  }
+  return null;
+}
+
+function questionSpeechText(questions: VoiceQuestion[]): string {
+  return questions
+    .map((question) => {
+      const labels = (question.options ?? []).map((option) => option.label);
+      return labels.length ? `${question.question}. Choices: ${labels.join(", ")}.` : question.question;
+    })
+    .join(" ");
 }
 
 /**
@@ -245,11 +338,18 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
   const sawRunningRef = useRef(false);
   const turnFinishedRef = useRef(false);
   const unsubscribeRef = useRef<(() => void) | null>(null);
+  const questionRequestRef = useRef<ApprovalRequest | null>(null);
+  const seenQuestionIdRef = useRef("");
+  const [questionHint, setQuestionHint] = useState(false);
 
   const agentName = useAppStore((state) => state.agents.find((item) => item.id === state.agentId)?.name?.trim() || "Agent");
   const storedWake = useAppStore((state) => state.settings?.voiceWakeName?.trim() || agentName);
   const wakeWord = storedWake.replace(/^(?:hey|hay)\s+/i, "").split(/\s+/)[0] || storedWake || "Agent";
   const turnRunning = useAppStore((state) => (state.activeId ? Boolean(state.chats[state.activeId]?.running) : false));
+  const activeQuestionRequest = useAppStore((state) => {
+    const approvals = state.activeId ? state.chats[state.activeId]?.approvals ?? [] : [];
+    return approvals.find((item) => item.toolName === "AskUserQuestion") ?? null;
+  });
   const voiceActive = uiMode !== "off";
   const voicePauseMs = useAppStore((state) => state.settings?.voicePauseMs ?? VOICE_PAUSE_MS);
   const voiceNoSpeechMs = useAppStore((state) => state.settings?.voiceNoSpeechMs ?? NO_SPEECH_MS);
@@ -402,6 +502,23 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
         }
       });
   };
+
+  useEffect(() => {
+    if (!activeQuestionRequest) {
+      questionRequestRef.current = null;
+      seenQuestionIdRef.current = "";
+      setQuestionHint(false);
+      return;
+    }
+    questionRequestRef.current = activeQuestionRequest;
+    if (seenQuestionIdRef.current === activeQuestionRequest.requestId) return;
+    seenQuestionIdRef.current = activeQuestionRequest.requestId;
+    const questions = questionListFromRequest(activeQuestionRequest);
+    if (!questions.length || !activeRef.current) return;
+    setQuestionHint(true);
+    enqueueSpeech(questionSpeechText(questions) + " Please answer yes, no, or one of the choices.");
+    setMode("listening");
+  }, [activeQuestionRequest?.requestId]);
 
   const restartListening = (delay = 150) => {
     window.setTimeout(() => {
@@ -589,6 +706,28 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
       if (turnInProgress) interruptTurn();
       setMode("listening");
       restartListening(180);
+      return;
+    }
+
+    const pendingQuestion = questionRequestRef.current;
+    if (pendingQuestion) {
+      const questions = questionListFromRequest(pendingQuestion);
+      const answers = voiceQuestionAnswers(questions, spokenRaw);
+      if (!answers) {
+        enqueueSpeech("I did not catch an answer. Please say yes, no, or one of the choices.");
+        setMode("listening");
+        restartListening(180);
+        return;
+      }
+      useAppStore.getState().respondApproval(pendingQuestion.requestId, {
+        behavior: "allow",
+        updatedInput: { ...pendingQuestion.input, answers },
+      });
+      questionRequestRef.current = null;
+      seenQuestionIdRef.current = "";
+      setQuestionHint(false);
+      setMode("listening");
+      restartListening(150);
       return;
     }
 
@@ -969,7 +1108,9 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
         : "Listening - say hey " + wakeWord + ". Click to stop.";
   const hintText = !voiceActive || speaking || holdResponseOnlyRef.current
     ? null
-    : holdHint || holdModeRef.current
+    : questionHint
+      ? "Answer the question - say yes / no / a choice, or use the buttons."
+      : holdHint || holdModeRef.current
       ? "Listening..."
       : alwaysListening
         ? "Always listening"

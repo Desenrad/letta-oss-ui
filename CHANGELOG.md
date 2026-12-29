@@ -59,6 +59,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Chat context ring now uses the desktop prompt budget and full window from conversation history instead of only settings.json.
 - Added a Resend button on portal user messages.
 - Portal mobile memory map starfield matches the single-sphere shell.
+### Voice confirmations + game-dev skill workflow
+- Voice-mode prompt contract now tells the agent that STT transcripts are noisy evidence, not automatic commands, and to confirm ambiguous/high-impact requests with AskUserQuestion (rarely, with clear options).
+- Desktop voice mode speaks AskUserQuestion prompts/options and accepts voice answers, resolving the pending approval directly instead of sending them as chat turns.
+- Portal renders pending questionnaire and tool-approval cards with options, custom answers, Allow/Deny, and voice answer matching; answers post through `/api/chat/approval` and the bridge `/portal/approval`, and question/question_done events flow through SSE and live tail.
+- Added memory skill `game-dev-skill-acquisition`, plan `reference/projects/game-dev-skill-acquisition-plan.md`, and catalog `reference/projects/game-dev-skill-catalog.md` for research-driven game-dev skills.
 ### Final voice polish
 - Voice capture timing & sensitivity settings moved beneath Speed in Settings > Voice and collapsed into a details panel (open only when needed).
 - Fresh-install defaults locked by tests: pause 3s, no-speech reset 9s, max phrase 60s, wake follow-up 15s, RMS threshold 0.012, with range clamps.

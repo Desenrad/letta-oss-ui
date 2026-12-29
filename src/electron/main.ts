@@ -45,7 +45,7 @@ import {
   stopPerformance,
 } from "./libs/performance.js";
 import { ensureBundledSkills } from "./libs/bundledSkills.js";
-import { deleteConversation as deleteRuntimeConversation, disconnect, initRuntime, listConversations as listRuntimeConversations, loadHistory as loadRuntimeHistory, sendMessage, stopTurn, updateAgent, warmupAgent } from "./libs/runtime.js";
+import { deleteConversation as deleteRuntimeConversation, disconnect, initRuntime, listConversations as listRuntimeConversations, loadHistory as loadRuntimeHistory, respondApproval as respondRuntimeApproval, sendMessage, stopTurn, updateAgent, warmupAgent } from "./libs/runtime.js";
 import { visibleUserText } from "./libs/transcript.js";
 import { registerLocalSendHandler, startPortalBridge, type PortalBridge } from "./libs/portal-bridge.js";
 import { duckduckgoBrowserSearch, googleBrowserSearch } from "./libs/browserSearch.js";
@@ -1182,6 +1182,7 @@ if (!app.requestSingleInstanceLock()) {
           contextWindowLimit: fullWindow,
           contextPromptBudget: promptBudget,
           maxTokens: history.maxTokens ?? null,
+          approvals: history.approvals as unknown as Array<Record<string, unknown>>,
         };
       },
       deletePortalConversation: async (conversationId) => {
@@ -1273,6 +1274,10 @@ if (!app.requestSingleInstanceLock()) {
           providers,
           selected: getSettings().lastModel || "",
         };
+      },
+      respondPortalApproval: async (conversationId, requestId, decision) => {
+        respondRuntimeApproval(conversationId, requestId, decision as never);
+        return { ok: true };
       },
       selectPortalModel: async (handle) => {
         const models = await portalModels();

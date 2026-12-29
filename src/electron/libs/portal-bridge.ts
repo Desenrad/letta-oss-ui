@@ -118,6 +118,7 @@ export function startPortalBridge(options: {
     contextWindowLimit?: number | null;
     contextPromptBudget?: number | null;
     maxTokens?: number | null;
+    approvals?: Array<Record<string, unknown>>;
     error?: string;
   }>;
   /** Authoritative delete from the phone; removes the desktop local conversation. */
@@ -132,6 +133,12 @@ export function startPortalBridge(options: {
   getPortalApiModels?: (query: { q?: string; provider?: string; limit?: number }) => Promise<Record<string, unknown>> | Record<string, unknown>;
   /** Select/persist an API model (or other listed model) from the phone. */
   selectPortalModel?: (handle: string) => Promise<{ ok: boolean; model?: string; error?: string }>;
+  /** Answer a pending tool approval or AskUserQuestion from the phone. */
+  respondPortalApproval?: (
+    conversationId: string,
+    requestId: string,
+    decision: Record<string, unknown>,
+  ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
   log?: (line: string) => void;
 }): PortalBridge {
   const subscribers = new Set<Subscriber>();
@@ -252,7 +259,11 @@ export function startPortalBridge(options: {
         emitPhone(conversationId, "status", { text: label });
       }
     } else if (event.type === "approval.requested") {
-      emitPhone(conversationId, "status", { text: "Waiting for approval on the desktop…" });
+      const request = event.request as unknown as Record<string, unknown>;
+      emitPhone(conversationId, "question", { request });
+      emitPhone(conversationId, "status", { text: "Waiting for your answer" });
+    } else if (event.type === "approval.resolved") {
+      emitPhone(conversationId, "question_done", { requestId: String(event.requestId ?? "") });
     } else if (event.type === "turn.finished") {
       turn.active = false;
       emitPhone(conversationId, "done", {
@@ -488,6 +499,29 @@ export function startPortalBridge(options: {
           req.on("close", () => {
             subscribers.delete(sub);
           });
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/portal/approval") {
+          try {
+            const body = await readJson(req);
+            const conversationId = typeof body.conversationId === "string" ? body.conversationId.trim() : "";
+            const requestId = typeof body.requestId === "string" ? body.requestId.trim() : "";
+            const decision =
+              body.decision && typeof body.decision === "object"
+                ? (body.decision as Record<string, unknown>)
+                : null;
+            if (!conversationId || !requestId || !decision) {
+              sendJson(res, 400, { ok: false, error: "conversationId, requestId and decision required" });
+              return;
+            }
+            const result = (await options.respondPortalApproval?.(conversationId, requestId, decision)) ?? {
+              ok: false,
+              error: "approval response unsupported",
+            };
+            sendJson(res, result.ok ? 200 : 400, result);
+          } catch (error) {
+            sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
           return;
         }
         if (req.method === "GET" && url.pathname === "/portal/state") {
