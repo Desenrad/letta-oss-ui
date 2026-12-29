@@ -47,6 +47,11 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Fixed all ESLint errors (no-useless-assignment, unused vars, empty catches, hook order in markdown, config types, preserve-caught-error) and scoped the React Compiler advisory rules as non-blocking in eslint.config.js.
 - Made unload-on-quit integration tests skip automatically when the local llama binary/GGUF or Ollama model is unavailable (they previously failed in CI/other environments).
 - Verified `bun run check` (typecheck + lint + 202 tests) and production build both pass.
+### Portal mobile polish and voice auto-recovery
+- Moved LOCAL/API status into the top bar as compact glowing text beside the dynamic agent name (no extra status strip/boxes); agent name updates from live status and preserves its configured casing.
+- API model search results are now compact mobile rows: search/provider side-by-side, no full-width select button, one-line ellipsis metadata/description, reduced padding.
+- Host status labels use plain ASCII separators (no stray glyphs).
+- Voice engine failures now auto-retry with backoff on the server, reset partial engine/STT state, expose RETRYING status, and the portal auto-calls `/api/voice/restart` when load errors persist or a voice request reports Load failed.
 ### Portal: engine start status, API model browser, status bar, context and resend
 - Portal backend Strata now targets desktop port 8091 with the Qwen4 preset; model load/unload runs as a background job with live stage messages, elapsed feedback and a progress panel on Models.
 - Desktop portal bridge exposes `/portal/state`, `/portal/api-models` and `/portal/select-model`; portal status bar shows LOCAL up/down and API selected/usable state, polled every 5s.
