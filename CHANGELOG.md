@@ -59,6 +59,12 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Chat context ring now uses the desktop prompt budget and full window from conversation history instead of only settings.json.
 - Added a Resend button on portal user messages.
 - Portal mobile memory map starfield matches the single-sphere shell.
+### Voice reliability: tap-to-talk, echo gate and hallucination filter
+- Portal voice mode is now tap-to-talk: opening voice skips wake-word dormancy, tapping the center orb stops TTS and starts listening immediately, hold-to-talk remains.
+- Disabled automatic barge listening while TTS/turns run; portal stops recording while TTS plays, delays re-listen until playback finishes, and no longer plays the wake chime into the mic.
+- Raised pause floor from 3s to 4s, stopped using base.en fast transcription for wake clips.
+- Expanded Whisper hallucination filtering: beep/here-we-go variants, repeated filler ("okay okay okay"), "if you're listening to this video"/"I'm just going to say" noise; pending confirmation answers bypass the short-answer filter.
+- Desktop VoiceMic also refuses to start recording while TTS is queued/playing.
 ### Context budget/compaction-loop protection
 - Repair conversation context limits before every turn: cap output reserve at 32K and always leave prompt room, so a model's raw max completion tokens (e.g. 943,718) cannot collapse the prompt budget to 1K and trigger repeated auto-compaction.
 - Restored local-conv-59 pre-loop context/messages from the transcript backup and set its DeepSeek context to 1M with 32K output reserve.
