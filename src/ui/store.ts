@@ -2511,6 +2511,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((current) => ({
       modelOverrides: { ...current.modelOverrides, [current.activeId ?? NEW_CHAT]: handle },
     }));
+    // A conversation's stored context limit belongs to its old model until the
+    // next history sync. Refresh it immediately on model switch so the context
+    // ring reflects the newly selected local/API model without waiting a turn.
+    const switchedConversationId = get().activeId;
+    if (switchedConversationId && !get().chats[switchedConversationId]?.running) {
+      const existingChat = get().chats[switchedConversationId];
+      void get()
+        .loadHistory(
+          switchedConversationId,
+          Math.max(existingChat?.limit ?? HISTORY_PAGE, existingChat?.rows.length ?? 0),
+        )
+        .catch(() => undefined);
+    }
     if (isRemoteApiModel(handle)) {
       // Switching to a cloud/API model must free the GPU/VRAM held by local engines.
       void api

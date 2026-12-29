@@ -59,6 +59,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Chat context ring now uses the desktop prompt budget and full window from conversation history instead of only settings.json.
 - Added a Resend button on portal user messages.
 - Portal mobile memory map starfield matches the single-sphere shell.
+### Sub-agent replies spacing + context ring model switch sync
+- Removed the redundant "Sub-agent replies" heading and tightened the reply pill area.
+- Fixed context ring showing a stale API window after switching to local Strata: local window is clamped to the actual model limit, and model switches immediately refresh the conversation context limits for both local and API models.
 ### Sub-agent view: regular view-only chat + live running state
 - Sub-agent transcript now uses the regular chat view: removed the blue view-only banner and disabled composer/model footer, replaced with a slim bottom status pill (name - working/complete - view only) and the delete control.
 - Sub-agent running state is inferred from its own transcript (pending tool call / tool result / user task = running, final assistant text = complete) instead of a 90s write-age heuristic, so slow API subagent turns no longer show as ended.

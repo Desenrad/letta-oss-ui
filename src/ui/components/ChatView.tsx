@@ -1110,8 +1110,7 @@ export function ChatView() {
       {!isSubagent && subagentReplies.length > 0 ? (
         <div className="shrink-0 border-b border-border bg-surface/95">
           {!isSubagent && subagentReplies.length > 0 ? (
-            <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-1 px-6 py-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Sub-agent replies</div>
+            <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-1 px-6 py-1">
               {subagentReplies.map((reply) => {
                 const ok = /completed|success|done/i.test(reply.status);
                 return (

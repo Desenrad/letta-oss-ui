@@ -1266,7 +1266,22 @@ export function Composer({
   // API models advertise their window in catalog metadata; use it immediately
   // instead of waiting for the conversation's stored backend limit to sync.
   const API_OUTPUT_RESERVE = 32 * 1024;
-  const effectiveFullWindow = apiModel ? (modelWindow ?? backendWindow) : backendWindow;
+  // Switching a conversation from an API model (e.g. 1M window) to a local
+  // model leaves the old backendWindow in chat state until the next sync.
+  // Never show or auto-compact against a window larger than the local model
+  // actually serves; use the smallest known real limit.
+  const localWindowCap =
+    [modelWindow, autoWindow, windowLimit].find(
+      (value): value is number => typeof value === "number" && value > 0,
+    ) ?? null;
+  const effectiveFullWindow = apiModel
+    ? (modelWindow ?? backendWindow)
+    : (() => {
+        const candidates = [backendWindow, localWindowCap].filter(
+          (value): value is number => typeof value === "number" && value > 0,
+        );
+        return candidates.length > 0 ? Math.min(...candidates) : null;
+      })();
   const effectiveOutputReserve = apiModel
     ? backendOutputReserve > 0
       ? Math.min(backendOutputReserve, API_OUTPUT_RESERVE)
