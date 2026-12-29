@@ -59,6 +59,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Chat context ring now uses the desktop prompt budget and full window from conversation history instead of only settings.json.
 - Added a Resend button on portal user messages.
 - Portal mobile memory map starfield matches the single-sphere shell.
+### AskUserQuestion for local agent + Agent tab build info
+- Added an app-provided AskUserQuestion external tool to local agent sessions (the bundled Letta/Claude/Codex toolsets omit the interactive question tool and the SDK excludes it from turns). It emits the normal desktop/portal approval question, waits for the answer, and returns answers to the model as a tool result.
+- Portal Agent tab now shows Build and connection info: desktop channel (stable/preview), commit, branch, version, app/userData paths, portal bind/port and bridge URL.
+- Copied the game-dev-skill-acquisition skill, plan and catalog into the local Dev agent's memory tree as well as Dev Cloud's.
 ### Voice confirmations + game-dev skill workflow
 - Voice-mode prompt contract now tells the agent that STT transcripts are noisy evidence, not automatic commands, and to confirm ambiguous/high-impact requests with AskUserQuestion (rarely, with clear options).
 - Desktop voice mode speaks AskUserQuestion prompts/options and accepts voice answers, resolving the pending approval directly instead of sending them as chat turns.

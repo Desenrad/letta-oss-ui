@@ -2142,6 +2142,107 @@ function notesToolFor(conversationId: string) {
   );
 }
 
+/**
+ * App-provided AskUserQuestion tool for the local toolset.
+ *
+ * The bundled harness currently leaves its interactive question tool out of the
+ * Letta/Claude/Codex toolsets and excludes it from SDK turns. This external tool
+ * keeps the same structured prompt contract: it emits the normal approval
+ * request, waits for the desktop/phone answer, and returns the answers to the
+ * model as a tool result. It is intentionally callable only while this turn is
+ * active so the answer resolves the right conversation.
+ */
+function askUserQuestionToolFor(getTurn: () => Turn) {
+  return {
+    label: "Ask user",
+    name: "AskUserQuestion",
+    description:
+      "Ask the user one or more structured questions and wait for their answer. Use only when a confirmation or decision is genuinely needed (ambiguous voice transcripts, destructive or expensive actions, or plan changes). Provide 1-4 questions, each with 2-4 labeled options plus descriptions. Keep questions short. The user can also give a custom answer.",
+    parameters: {
+      type: "object",
+      properties: {
+        questions: {
+          type: "array",
+          minItems: 1,
+          maxItems: 4,
+          items: {
+            type: "object",
+            properties: {
+              question: { type: "string", description: "The complete question, ending with a question mark." },
+              header: { type: "string", description: "Short 1-2 word label for the question." },
+              multiSelect: { type: "boolean", description: "Allow selecting more than one option." },
+              options: {
+                type: "array",
+                minItems: 2,
+                maxItems: 4,
+                items: {
+                  type: "object",
+                  properties: {
+                    label: { type: "string", description: "Short answer label." },
+                    description: { type: "string", description: "One-line explanation of this choice." },
+                  },
+                  required: ["label"],
+                },
+              },
+            },
+            required: ["question", "options"],
+          },
+        },
+      },
+      required: ["questions"],
+    },
+    execute: async (toolCallId: string, args: unknown) => {
+      const turn = getTurn();
+      const input = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+      const requestId = randomUUID();
+      const request: ApprovalRequest = {
+        requestId,
+        toolCallId: toolCallId || null,
+        toolName: "AskUserQuestion",
+        input,
+        suggestions: [],
+      };
+      const decision = await new Promise<CanUseToolResponse>((resolve) => {
+        turn.approvals.set(requestId, { request, resolve });
+        // Make sure the question card can appear before we wait for an answer.
+        flushRows(turn);
+        emit({ type: "approval.requested", conversationId: turn.conversationId, request });
+      });
+      if (decision.behavior === "deny") {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `User did not answer the question: ${decision.message || "dismissed"}. Do not assume yes.`,
+            },
+          ],
+        };
+      }
+      const updated = (decision.updatedInput ?? input) as { answers?: unknown };
+      const answers =
+        updated.answers && typeof updated.answers === "object"
+          ? (updated.answers as Record<string, unknown>)
+          : {};
+      const questions = Array.isArray(input.questions)
+        ? (input.questions as Array<Record<string, unknown>>)
+        : [];
+      const lines = questions.map((question) => {
+        const q = String(question?.question ?? "");
+        const answer = String(answers[q] ?? "").trim();
+        return `- ${q} ${answer || "(no answer)"}`;
+      });
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `User answered the confirmation:\n${lines.join("\n") || JSON.stringify(answers)}`,
+          },
+        ],
+      };
+    },
+  };
+}
+
 export async function sendMessage(
   input: SendMessageInput,
   options?: { fromSupervisor?: boolean },
@@ -2272,6 +2373,7 @@ export async function sendMessage(
     (apiReasoningEfforts.length === 0 || apiReasoningEfforts.includes(desiredApiReasoning))
       ? desiredApiReasoning
       : undefined;
+  const turnRef: { current: Turn | null } = { current: null };
   const turn: Turn = {
     conversationId: conversation.id,
     cwd: input.cwd,
@@ -2321,7 +2423,14 @@ export async function sendMessage(
       // The notes tool joins them: the notes are injected into every turn (see
       // withNotes), and without a tool the agent could read them but never
       // write them. It is per conversation, since the notes are per chat.
-      tools: searchMode === "off" ? [notesToolFor(conversation.id)] : [...webTools, notesToolFor(conversation.id)],
+      tools: [
+        ...(searchMode === "off" ? [] : webTools),
+        notesToolFor(conversation.id),
+        askUserQuestionToolFor(() => {
+          if (!turnRef.current) throw new Error("This conversation is no longer active.");
+          return turnRef.current;
+        }),
+      ],
       canUseTool: (toolName, toolInput, context) =>
         new Promise<CanUseToolResponse>((resolve) => {
           const request: ApprovalRequest = {
@@ -2338,6 +2447,7 @@ export async function sendMessage(
         }),
     }),
   };
+  turnRef.current = turn;
   await applyConversationToolset(turn.session, sessionAgentId, conversation.id);
   turns.set(conversation.id, turn);
   // A user message in a chat with a stopped/paused supervisor means "keep the

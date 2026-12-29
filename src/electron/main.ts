@@ -1208,6 +1208,26 @@ if (!app.requestSingleInstanceLock()) {
       },
       getPortalState: async () => {
         const settings = getSettings();
+        const appPath = app.getAppPath();
+        const userData = app.getPath("userData");
+        const previewBuild = /preview/i.test(appPath) || /preview/i.test(userData);
+        let commit = "";
+        let branch = "";
+        try {
+          commit = execFileSync("git", ["-C", appPath, "rev-parse", "--short", "HEAD"], { encoding: "utf8", timeout: 3000 }).trim();
+          branch = execFileSync("git", ["-C", appPath, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8", timeout: 3000 }).trim();
+        } catch {
+          // Packaged or non-git builds still report path/version/channel.
+        }
+        const build = {
+          channel: previewBuild ? "preview" : "stable",
+          appPath,
+          userData,
+          version: app.getVersion(),
+          packaged: app.isPackaged,
+          commit,
+          branch,
+        };
         const selected = settings.lastModel || "";
         const models = await portalModels();
         const apiModels = models.filter((model) => isPortalApiHandle(model.handle));
@@ -1218,6 +1238,7 @@ if (!app.requestSingleInstanceLock()) {
         const strataModels = await probeStrataModels().catch(() => []);
         const localModels = loaded.models.map((model) => ({ name: model.name, port: model.port ?? null }));
         return {
+          build,
           lastModel: selected,
           localEngine: settings.localEngine,
           contextWindowLimit: settings.contextWindowLimit ?? null,
