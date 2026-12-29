@@ -59,6 +59,8 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Chat context ring now uses the desktop prompt budget and full window from conversation history instead of only settings.json.
 - Added a Resend button on portal user messages.
 - Portal mobile memory map starfield matches the single-sphere shell.
+### Temporary wake-word bypass in portal and desktop voice
+- Added `WAKE_WORD_ENABLED = false` bypass while preserving all wake-word code and "Hey <name>" stripping logic. Every utterance passes through verbatim; UI labels no longer wait for/Say the wake word until re-enabled.
 ### Sub-agent replies spacing + context ring model switch sync
 - Removed the redundant "Sub-agent replies" heading and tightened the reply pill area.
 - Fixed context ring showing a stale API window after switching to local Strata: local window is clamped to the actual model limit, and model switches immediately refresh the conversation context limits for both local and API models.

@@ -148,6 +148,9 @@ function MicStatusHint({ text }: { text: string }) {
   );
 }
 
+// Temporary wake-word bypass: keep the wake-word implementation, but pass every
+// utterance through without requiring "Hey <name>". Set to true to restore gating.
+const WAKE_WORD_ENABLED = false;
 const VOICE_PAUSE_MS = 3_000;
 const NO_SPEECH_MS = 9_000;
 const MAX_RECORD_MS = 60_000;
@@ -372,7 +375,7 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
     wakeWordRef.current = wakeWord;
   }, [wakeWord]);
   useEffect(() => {
-    if (!voiceActive || alwaysListening) {
+    if (!WAKE_WORD_ENABLED || !voiceActive || alwaysListening) {
       wakePromptRef.current = false;
       setWakePrompt(false);
       return;
@@ -775,8 +778,9 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
         return;
       }
       // Wake-word gate: "Hey <wake word> ..." (fuzzy against common STT spellings).
-      const wake = extractWakePhrase(spokenRaw, wakeWordRef.current);
-      const awakeRecently = Date.now() < awakeUntilRef.current;
+      // Bypassed while WAKE_WORD_ENABLED is false: every transcript goes through verbatim.
+      const wake = WAKE_WORD_ENABLED ? extractWakePhrase(spokenRaw, wakeWordRef.current) : null;
+      const awakeRecently = WAKE_WORD_ENABLED && Date.now() < awakeUntilRef.current;
       if (wake) {
         toSend = wake.remainder;
         if (!toSend) {
@@ -789,7 +793,7 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
         awakeUntilRef.current = 0;
       } else if (awakeRecently) {
         awakeUntilRef.current = 0;
-      } else {
+      } else if (WAKE_WORD_ENABLED) {
         setMode("listening");
         restartListening(150);
         return;
@@ -1112,15 +1116,17 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
       ? "Start voice mode"
       : workingRing
         ? "Agent is thinking / responding - mic is on. Click to stop."
-        : "Listening - say hey " + wakeWord + ". Click to stop.";
+        : WAKE_WORD_ENABLED
+          ? "Listening - say hey " + wakeWord + ". Click to stop."
+          : "Listening - speak now. Click to stop.";
   const hintText = !voiceActive || speaking || holdResponseOnlyRef.current
     ? null
     : questionHint
       ? "Answer the question - say yes / no / a choice, or use the buttons."
       : holdHint || holdModeRef.current
       ? "Listening..."
-      : alwaysListening
-        ? "Always listening"
+      : alwaysListening || !WAKE_WORD_ENABLED
+        ? "Listening - speak now"
         : wakePrompt
           ? `Say hey ${wakeWord}`
           : "Waiting for wake word";
@@ -1128,11 +1134,13 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
     ? {
         title: "Microphone",
         rows: [
-          ["Click", "Turn the mic on and wait for the wake word"],
+          ["Click", WAKE_WORD_ENABLED ? "Turn the mic on and wait for the wake word" : "Turn the mic on and speak"],
           ["Hold", "Push-to-talk while held; release to send"],
           ["Right-click", "Voice controls, Always listening and settings"],
         ] as Array<[string, string]>,
-        note: `Wake word: "Hey ${wakeWord}". After 5 seconds of quiet, the mic reminds you.`,
+        note: WAKE_WORD_ENABLED
+          ? `Wake word: "Hey ${wakeWord}". After 5 seconds of quiet, the mic reminds you.`
+          : "Wake word is bypassed for now; everything you say is sent.",
       }
     : speaking
       ? {
@@ -1162,11 +1170,16 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
           : {
               title: "Listening",
               rows: [
-                ["Say", `"Hey ${wakeWord}", then speak`],
+                [
+                  WAKE_WORD_ENABLED ? "Say" : "Speak",
+                  WAKE_WORD_ENABLED ? `"Hey ${wakeWord}", then speak` : "Everything you say is sent",
+                ],
                 ["Click", "Turn the mic off"],
                 ["Right-click", "Voice controls"],
               ] as Array<[string, string]>,
-              note: "Turn on Always listening to speak without the wake word.",
+              note: WAKE_WORD_ENABLED
+                ? "Turn on Always listening to speak without the wake word."
+                : "Wake word is bypassed for now; no wake phrase needed.",
             };
 
   return (
