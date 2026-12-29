@@ -59,6 +59,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Chat context ring now uses the desktop prompt budget and full window from conversation history instead of only settings.json.
 - Added a Resend button on portal user messages.
 - Portal mobile memory map starfield matches the single-sphere shell.
+### Wire preset tags + voiceNoThink scoping fix
+- THE WIRE now supports optional `--preset` / `--preset-file` on send/reply; delivery wraps the text in `<harness-preset>` for Dev Local/Dev Cloud.
+- Fixed `voiceNoThink` forcing an unsupported `none` reasoning tier on normal chats/wire turns; it now applies only to fast voice turns.
 ### AskUserQuestion for local agent + Agent tab build info
 - Added an app-provided AskUserQuestion external tool to local agent sessions (the bundled Letta/Claude/Codex toolsets omit the interactive question tool and the SDK excludes it from turns). It emits the normal desktop/portal approval question, waits for the answer, and returns answers to the model as a tool result.
 - Portal Agent tab now shows Build and connection info: desktop channel (stable/preview), commit, branch, version, app/userData paths, portal bind/port and bridge URL.

@@ -2365,7 +2365,11 @@ export async function sendMessage(
   }
   await ensureLlamaCppProviderFor(effectiveModel);
   const sessionAgentId = input.agentId ?? conversation.agentId ?? getSettings().agentId ?? undefined;
-  const desiredApiReasoning = getSettings().voiceNoThink ? "none" : getSettings().apiReasoningLevel;
+  // voiceNoThink is a voice-mode quick-reply override, not a global setting:
+  // applying "none" to normal chats/wire turns breaks API models that do not
+  // expose a "none" reasoning tier.
+  const desiredApiReasoning =
+    input.fast && getSettings().voiceNoThink ? "none" : getSettings().apiReasoningLevel;
   const apiReasoningEfforts = apiLimits?.reasoningEfforts ?? [];
   const apiReasoningEffort =
     apiLimits?.supportsReasoning &&
