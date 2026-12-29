@@ -59,6 +59,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Chat context ring now uses the desktop prompt budget and full window from conversation history instead of only settings.json.
 - Added a Resend button on portal user messages.
 - Portal mobile memory map starfield matches the single-sphere shell.
+### Context budget/compaction-loop protection
+- Repair conversation context limits before every turn: cap output reserve at 32K and always leave prompt room, so a model's raw max completion tokens (e.g. 943,718) cannot collapse the prompt budget to 1K and trigger repeated auto-compaction.
+- Restored local-conv-59 pre-loop context/messages from the transcript backup and set its DeepSeek context to 1M with 32K output reserve.
 ### Wire preset tags + voiceNoThink scoping fix
 - THE WIRE now supports optional `--preset` / `--preset-file` on send/reply; delivery wraps the text in `<harness-preset>` for Dev Local/Dev Cloud.
 - Fixed `voiceNoThink` forcing an unsupported `none` reasoning tier on normal chats/wire turns; it now applies only to fast voice turns.
