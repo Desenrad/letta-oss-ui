@@ -631,7 +631,14 @@ export function VoiceMic({ disabled }: { disabled: boolean }) {
       }
       return;
     }
-    if (!activeRef.current || recordingRef.current) return;
+    // Do not open the mic while TTS is queued/playing or an audio source is active.
+    if (
+      !activeRef.current ||
+      recordingRef.current ||
+      ttsPendingRef.current > 0 ||
+      sourceRef.current ||
+      awaitingRef.current
+    ) return;
     turnFinishedRef.current = false;
     setMode("listening");
     startSegment();

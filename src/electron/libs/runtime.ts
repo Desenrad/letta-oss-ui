@@ -643,6 +643,7 @@ function readLocalAgentRecords(): LocalSubagentRecord[] {
 }
 
 type LocalSubagentConversation = {
+  dir: string;
   rawId: string;
   agentId: string;
   updatedAt: number;
@@ -675,6 +676,7 @@ function readLocalSubagentConversations(): LocalSubagentConversation[] {
         timestamp(raw.last_message_at) || timestamp(raw.updated_at) || 0;
       if (!updatedAt) continue;
       found.push({
+        dir: join(root, dir),
         rawId: raw.id || "default",
         agentId: raw.agent_id,
         updatedAt,
@@ -720,6 +722,57 @@ function firstUserTitle(conversationId: string): string {
     // fall back to a generic title
   }
   return "";
+}
+
+
+/**
+ * A background subagent runs in its own local-backend session, so the parent
+ * app does not receive live turn events for it. Infer activity from its own
+ * transcript: a pending tool call, a tool result, or a new user task means the
+ * turn is still running; a final assistant text message means it finished.
+ * This stays accurate during long API turns (the old 90s write-age heuristic
+ * marked API turns idle while they were still thinking).
+ */
+function localSubagentTranscriptRunning(conversation: LocalSubagentConversation | undefined): boolean | null {
+  if (!conversation) return null;
+  if (Date.now() - conversation.updatedAt > 30 * 60_000) return false;
+  try {
+    const file = join(conversation.dir, "messages.jsonl");
+    const lines = readFileSync(file, "utf8").split(/\r?\n/).filter((line) => line.trim()).slice(-60);
+    let last: { role?: string; content?: unknown } | null = null;
+    for (const line of lines) {
+      try {
+        const row = JSON.parse(line) as { message?: { role?: string; content?: unknown } };
+        const message = row.message;
+        if (!message?.role) continue;
+        const content = message.content;
+        let text = "";
+        if (typeof content === "string") text = content;
+        else if (Array.isArray(content)) {
+          text = content
+            .map((part) =>
+              part && typeof part === "object" && (part as { type?: string }).type === "text"
+                ? String((part as { text?: string }).text ?? "")
+                : "",
+            )
+            .join(" ");
+        }
+        if (message.role === "user" && text.trim().startsWith("<system-reminder>")) continue;
+        last = message;
+      } catch {
+        // skip malformed row
+      }
+    }
+    if (!last) return null;
+    if (last.role === "assistant") {
+      const content = last.content;
+      return Array.isArray(content) && content.some((part) => part && typeof part === "object" && (part as { type?: string }).type === "toolCall");
+    }
+    if (last.role === "user" || last.role === "toolResult") return true;
+    return false;
+  } catch {
+    return null;
+  }
 }
 
 function isLocalSubagentAgent(agentId: string): boolean {
@@ -853,6 +906,7 @@ export function listSubagents(parentAgentId: string): AgentSummary[] {
       const subagentType = typeTag ? typeTag.slice("type:".length) : null;
       const ageMs = updatedAt > 0 ? Date.now() - updatedAt : Number.POSITIVE_INFINITY;
       const isReflection = subagentType === "reflection";
+      const transcriptRunning = isReflection ? null : localSubagentTranscriptRunning(conversation);
       const reflectionStatus = isReflection
         ? reflectionRunning === null
           ? record.id === latestReflectionId && ageMs < 90_000
@@ -870,9 +924,13 @@ export function listSubagents(parentAgentId: string): AgentSummary[] {
           ? reflectionStatus
             ? "running"
             : "idle"
-          : ageMs < 90_000
-            ? "running"
-            : "idle",
+          : transcriptRunning !== null
+            ? transcriptRunning
+              ? "running"
+              : "idle"
+            : ageMs < 90_000
+              ? "running"
+              : "idle",
         subagentUpdatedAt: updatedAt,
       } satisfies AgentSummary;
     })
@@ -1591,13 +1649,22 @@ export async function updateConversationContext(
     };
     const existing = raw.modelSettings ?? raw.model_settings ?? {};
     const limits = loadLocalConversationLimits(conversationId);
-    const reserve = maxTokens ?? limits.maxTokens;
+    const safeContext = Math.max(1024, Number(contextWindowLimit) || 0);
+    const requestedReserve = maxTokens ?? limits.maxTokens;
+    // An output reserve at or above the context window collapses the prompt
+    // budget to the 1K safety floor and triggers a compaction loop. Cap the
+    // reserve at 32K (matching the API limit cap) and always leave prompt room.
+    const maxSafeReserve = Math.max(1024, safeContext - 32_768);
+    const reserve =
+      requestedReserve && requestedReserve > 0
+        ? Math.min(requestedReserve, 32_768, maxSafeReserve)
+        : undefined;
     await sdk.conversations.update(conversationId, {
-      contextWindowLimit,
+      contextWindowLimit: safeContext,
       modelSettings: {
         ...existing,
         ...(reserve ? { max_tokens: reserve } : {}),
-        context_window_limit: contextWindowLimit,
+        context_window_limit: safeContext,
       } as never,
     });
     const cached = conversations.get(conversationId);
@@ -2304,16 +2371,27 @@ export async function sendMessage(
 
   const configuredWindow = apiLimits?.contextWindowLimit ?? getSettings().contextWindowLimit;
   if (input.conversationId) {
-    if (apiLimits?.contextWindowLimit) {
-      const currentLimits = loadLocalConversationLimits(conversation.id);
-      if (
-        currentLimits.contextWindowLimit !== apiLimits.contextWindowLimit ||
-        (apiLimits.maxTokens && currentLimits.maxTokens !== apiLimits.maxTokens)
-      ) {
-        await updateConversationContext(conversation.id, apiLimits.contextWindowLimit, apiLimits.maxTokens).catch(
-          () => undefined,
-        );
-      }
+    // Repair bad persisted conversation limits before every turn. The local
+    // harness can store a model's raw max_completion_tokens (e.g. 943,718)
+    // beside an older context_window_limit (e.g. 262,144), which leaves only a
+    // 1K prompt budget and makes auto-compaction loop until the chat is gone.
+    const currentLimits = loadLocalConversationLimits(conversation.id);
+    const fallbackContext = getSettings().contextWindowLimit ?? 0;
+    let desiredContext = apiLimits?.contextWindowLimit ?? currentLimits.contextWindowLimit ?? (fallbackContext > 0 ? fallbackContext : undefined);
+    if (desiredContext !== undefined && desiredContext < 4096) {
+      desiredContext = Math.max(32768, fallbackContext);
+    }
+    const rawReserve = apiLimits?.maxTokens ?? currentLimits.maxTokens ?? (desiredContext ? 32_768 : undefined);
+    const safeReserve =
+      rawReserve && desiredContext
+        ? Math.min(rawReserve, 32_768, Math.max(1024, desiredContext - 32_768))
+        : rawReserve;
+    if (
+      desiredContext !== undefined &&
+      (currentLimits.contextWindowLimit !== desiredContext ||
+        (safeReserve !== undefined && currentLimits.maxTokens !== safeReserve))
+    ) {
+      await updateConversationContext(conversation.id, desiredContext, safeReserve).catch(() => undefined);
     }
   } else if (configuredWindow && configuredWindow > 0) {
     await updateConversationContext(conversation.id, configuredWindow, apiLimits?.maxTokens).catch(() => undefined);

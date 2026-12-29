@@ -488,7 +488,10 @@ export function ChatView() {
 
   const running = activeId ? chat.running : pendingFirstMessage !== null;
   const liveReflectionRunning = agent?.subagentType === "reflection" && reflectionRunning;
-  const displayRunning = running || liveReflectionRunning;
+  // Background subagent turns run in their own local session; runtime infers
+  // running from their transcript, and we poll that transcript while active.
+  const liveSubagentRunning = Boolean(isSubagent && agent?.subagentStatus === "running");
+  const displayRunning = running || liveReflectionRunning || liveSubagentRunning;
   const preview = useDesignPreview();
   const showRunning =
     displayRunning || preview.running || preview.warmup || preview.preloading;
@@ -692,30 +695,41 @@ export function ChatView() {
     }
     if (isSubagent || running) return [];
     const parsed = parseSubagentReplies(chat.rows);
-    // Hide notices as soon as the next turn produces any activity (assistant,
-    // reasoning, tool, or a new user message). Contiguous task notifications at
-    // the tail remain visible until the agent starts or the user moves on.
-    let lastActivity = -1;
-    for (let index = 0; index < chat.rows.length; index += 1) {
-      const row = chat.rows[index];
-      if (!row) continue;
-      const isNotification =
-        row.kind === "user" &&
-        /^\s*<(?:task-notification|system-reminder)/i.test(row.text);
-      if (!isNotification) lastActivity = index;
-    }
     return parsed
-      .filter((reply) => reply.rowIndex > lastActivity)
       .filter((reply) => Boolean(reply.agentId) && subagents.some((agent) => agent.id === reply.agentId))
       .filter((reply) => !dismissedReplies.has(reply.key))
       .slice(-3);
   }, [chat.rows, dismissedReplies, isSubagent, preview.subagentReplies, running, subagents]);
+  const runningSubagents = useMemo(
+    () =>
+      isSubagent
+        ? []
+        : subagents.filter(
+            (item) => item.subagentType !== "reflection" && item.subagentStatus === "running",
+          ),
+    [isSubagent, subagents],
+  );
   const openSubagentReply = async (agentId: string | null) => {
     if (!agentId) return;
     const parentId = isSubagent ? (agent?.parentAgentId ?? null) : (agent?.id ?? null);
     if (parentId) await refreshSubagents(parentId);
     await selectAgent(agentId, { persist: false });
   };
+
+  // Notify when a background subagent finishes, even if the parent keeps going.
+  const previousRunningSubagentsRef = useRef<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (isSubagent) return;
+    const current = new Map(runningSubagents.map((item) => [item.id, item.name]));
+    for (const [id, name] of previousRunningSubagentsRef.current) {
+      if (!current.has(id)) {
+        useAppStore
+          .getState()
+          .setNotice(`${name} finished`, "done", "Open its transcript from the Sub-agents menu.");
+      }
+    }
+    previousRunningSubagentsRef.current = current;
+  }, [runningSubagents, isSubagent]);
 
   const activeReflection = isSubagent
     ? null
@@ -742,7 +756,7 @@ export function ChatView() {
     void useAppStore.getState().refreshSubagents(parentId);
     const timer = window.setInterval(
       () => void useAppStore.getState().refreshSubagents(parentId),
-      isSubagent ? 1_000 : 2_000,
+      1_000,
     );
     return () => window.clearInterval(timer);
   }, [agent?.id, agent?.parentAgentId, isSubagent]);
@@ -767,9 +781,9 @@ export function ChatView() {
     if (!activeId || !chat.loaded || chat.running) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void syncHistory(activeId);
-    }, liveReflectionRunning ? 1_000 : 2_500);
+    }, liveReflectionRunning || liveSubagentRunning ? 500 : 2_500);
     return () => window.clearInterval(timer);
-  }, [activeId, chat.loaded, chat.running, syncHistory, liveReflectionRunning]);
+  }, [activeId, chat.loaded, chat.running, syncHistory, liveReflectionRunning, liveSubagentRunning]);
   const liveTps = useAppStore((state) => (state.activeId ? state.chats[state.activeId]?.liveTps : undefined));
   const turnProgress = useAppStore((state) => state.turnProgress);
   const preloading = useAppStore((state) => state.preloading);
@@ -1070,6 +1084,29 @@ export function ChatView() {
       <SupervisorBar conversationId={activeId} />
       <PerformanceBanner />
 
+      {!isSubagent && runningSubagents.length > 0 ? (
+        <div className="shrink-0 border-b border-border bg-surface/95">
+          <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-1 px-6 py-2">
+            {runningSubagents.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => void openSubagentReply(item.id)}
+                title="Open this sub-agent's live transcript"
+                className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-accent/35 bg-accent/10 px-3 py-1.5 text-left text-xs text-ink-800 transition-colors hover:border-accent/60 hover:bg-accent/15"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <Spinner className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span className="truncate">
+                    <strong>{item.name}</strong> is working...
+                  </span>
+                </span>
+                <span className="shrink-0 text-[11px] font-medium text-accent">Open transcript</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {!isSubagent && subagentReplies.length > 0 ? (
         <div className="shrink-0 border-b border-border bg-surface/95">
           {!isSubagent && subagentReplies.length > 0 ? (
@@ -1417,59 +1454,6 @@ export function ChatView() {
               </div>
             </div>
           ) : null}
-          {isSubagent || preview.subagentBanner ? (
-            <div className="pointer-events-auto mx-auto mb-2 w-full max-w-[1400px] px-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-ink-800">
-                <span className="min-w-0 flex-1">
-                  <strong>Sub-agent transcript (view only).</strong> Sub-agents share the currently loaded model; only
-                  one local model runs at a time, so background sub-agents queue behind the main chat.
-                </span>
-                {agent?.id || preview.subagentBanner ? (
-                  <span className="flex shrink-0 items-center gap-1.5">
-                    {confirmDeleteSubagent ? (
-                      <>
-                        <button
-                          type="button"
-                          className="rounded-md border border-error/60 bg-error/15 px-2 py-0.5 text-[11px] font-medium text-error hover:bg-error/25"
-                          onClick={() => {
-                            if (preview.subagentBanner) {
-                              setNotice("Sub-agent banner preview only", "info", "Toggle it off in Developer -> Preview UI.");
-                              setConfirmDeleteSubagent(false);
-                            } else if (agent?.id) {
-                              void deleteSubagent(agent.id).finally(() => setConfirmDeleteSubagent(false));
-                            }
-                          }}
-                        >
-                          Confirm delete
-                        </button>
-                        <button
-                          type="button"
-                          className="rounded-md border border-border px-2 py-0.5 text-[11px] text-muted hover:text-ink-800"
-                          onClick={() => setConfirmDeleteSubagent(false)}
-                        >
-                          Cancel
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!preview.subagentBanner && agent?.subagentStatus === "running"}
-                        title={
-                          !preview.subagentBanner && agent?.subagentStatus === "running"
-                            ? "Stop the sub-agent before deleting it"
-                            : "Delete this sub-agent and its transcript"
-                        }
-                        className="rounded-md border border-error/40 px-2 py-0.5 text-[11px] font-medium text-error hover:bg-error/10 disabled:cursor-not-allowed disabled:opacity-40"
-                        onClick={() => setConfirmDeleteSubagent(true)}
-                      >
-                        Delete sub-agent
-                      </button>
-                    )}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
 
           {(approval || preview.approval) && (
             <div className="pointer-events-auto">
@@ -1527,9 +1511,72 @@ export function ChatView() {
               </button>
             </div>
           ) : null}
-          <div className="pointer-events-auto">
-            <Composer disabled={!ready || isSubagent} disabledReason={isSubagent ? "Sub-agent transcript (view only)" : undefined} />
-          </div>
+          {isSubagent ? (
+            <div className="pointer-events-auto mx-auto flex w-full max-w-[1400px] items-center justify-between gap-2 px-6 pb-1 pt-1">
+              <span className="inline-flex min-w-0 items-center gap-2 rounded-full border border-border bg-surface-secondary/90 px-3 py-1 text-[11px] text-muted shadow-card backdrop-blur">
+                {displayRunning ? (
+                  <Spinner className="h-3 w-3 shrink-0 text-accent" />
+                ) : (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-muted-light" />
+                )}
+                <span className="truncate">
+                  <strong className="font-medium text-ink-700">{agent?.name || "Sub-agent"}</strong>
+                  {" - "}
+                  {displayRunning ? "working" : "complete"}
+                  {" - view only"}
+                </span>
+              </span>
+              {agent?.id || preview.subagentBanner ? (
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {confirmDeleteSubagent ? (
+                    <>
+                      <button
+                        type="button"
+                        className="rounded-md border border-error/60 bg-error/15 px-2 py-0.5 text-[11px] font-medium text-error hover:bg-error/25"
+                        onClick={() => {
+                          if (preview.subagentBanner) {
+                            setNotice("Sub-agent status preview only", "info", "Toggle it off in Developer -> Preview UI.");
+                            setConfirmDeleteSubagent(false);
+                          } else if (agent?.id) {
+                            void deleteSubagent(agent.id).finally(() => setConfirmDeleteSubagent(false));
+                          }
+                        }}
+                      >
+                        Confirm delete
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-md border border-border px-2 py-0.5 text-[11px] text-muted hover:text-ink-800"
+                        onClick={() => setConfirmDeleteSubagent(false)}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!preview.subagentBanner && agent?.subagentStatus === "running"}
+                      title={
+                        !preview.subagentBanner && agent?.subagentStatus === "running"
+                          ? "Stop the sub-agent before deleting it"
+                          : "Delete this sub-agent and its transcript"
+                      }
+                      className="rounded-md border border-error/40 px-2 py-0.5 text-[11px] font-medium text-error hover:bg-error/10 disabled:cursor-not-allowed disabled:opacity-40"
+                      onClick={() => setConfirmDeleteSubagent(true)}
+                    >
+                      Delete sub-agent
+                    </button>
+                  )}
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <div className="pointer-events-auto">
+              <Composer disabled={!ready} />
+            </div>
+          )}
+      {!isSubagent ? (
+      <>
       {/* The model selector lives under the composer, centered on the chat
           column: the side groups take equal flexible width so the middle chip
           stays on the center line however the pane is resized. */}
@@ -1590,6 +1637,8 @@ export function ChatView() {
           {developerMode ? <DebugNoticeButton /> : null}
         </div>
       </div>
+      </>
+      ) : null}
         </div>
       </div>
       </div>
