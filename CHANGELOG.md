@@ -59,6 +59,10 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Chat context ring now uses the desktop prompt budget and full window from conversation history instead of only settings.json.
 - Added a Resend button on portal user messages.
 - Portal mobile memory map starfield matches the single-sphere shell.
+### Sub-agent view: regular view-only chat + live running state
+- Sub-agent transcript now uses the regular chat view: removed the blue view-only banner and disabled composer/model footer, replaced with a slim bottom status pill (name - working/complete - view only) and the delete control.
+- Sub-agent running state is inferred from its own transcript (pending tool call / tool result / user task = running, final assistant text = complete) instead of a 90s write-age heuristic, so slow API subagent turns no longer show as ended.
+- While a subagent is running, ChatView marks its last row active (animated tool/spinner) and polls the transcript every second.
 ### Voice reliability: tap-to-talk, echo gate and hallucination filter
 - Portal voice mode is now tap-to-talk: opening voice skips wake-word dormancy, tapping the center orb stops TTS and starts listening immediately, hold-to-talk remains.
 - Disabled automatic barge listening while TTS/turns run; portal stops recording while TTS plays, delays re-listen until playback finishes, and no longer plays the wake chime into the mic.
