@@ -59,6 +59,9 @@ Every change commit updates this file (date, what changed, why, how verified).
 - Chat context ring now uses the desktop prompt budget and full window from conversation history instead of only settings.json.
 - Added a Resend button on portal user messages.
 - Portal mobile memory map starfield matches the single-sphere shell.
+### Portal composer menu: presets, templates, search toggle, attachments
+- Reworked the phone portal plus button into a composer menu with attach files/photos, per-message search toggle (off/auto/always), desktop presets, and prompt templates.
+- Portal turns now carry selected preset names and search mode through the bridge; desktop resolves preset prompts and maps Deep Research/Long Haul to supervisor modes.
 ### Temporary wake-word bypass in portal and desktop voice
 - Added `WAKE_WORD_ENABLED = false` bypass while preserving all wake-word code and "Hey <name>" stripping logic. Every utterance passes through verbatim; UI labels no longer wait for/Say the wake word until re-enabled.
 ### Sub-agent replies spacing + context ring model switch sync

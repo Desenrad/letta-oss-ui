@@ -24,6 +24,8 @@ export type PortalSendInput = {
   /** Voice conversation turn: turn the model's thinking off for a quick spoken reply. */
   fast?: boolean;
   model?: string;
+  /** Names of desktop presets selected for this one portal turn. */
+  presets?: string[];
 };
 
 export type PortalBridge = {
@@ -462,6 +464,9 @@ export function startPortalBridge(options: {
             body.searchMode === "auto" || body.searchMode === "always" || body.searchMode === "off"
               ? body.searchMode
               : options.activeSearchMode?.() ?? "off";
+          const presets = Array.isArray(body.presets)
+            ? body.presets.filter((name): name is string => typeof name === "string" && Boolean(name.trim()))
+            : [];
           try {
             const summary = await options.send({
               agentId,
@@ -472,6 +477,7 @@ export function startPortalBridge(options: {
               searchMode,
               ...(body.fast === true ? { fast: true } : {}),
               ...(typeof body.model === "string" && body.model ? { model: body.model } : {}),
+              ...(presets.length ? { presets } : {}),
             });
             noteUserMessage(summary.conversationId, visibleUserText(text), otid);
             options.onSent?.(summary.conversationId, text, otid);

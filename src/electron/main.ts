@@ -49,7 +49,7 @@ import { deleteConversation as deleteRuntimeConversation, disconnect, initRuntim
 import { visibleUserText } from "./libs/transcript.js";
 import { registerLocalSendHandler, startPortalBridge, type PortalBridge } from "./libs/portal-bridge.js";
 import { duckduckgoBrowserSearch, googleBrowserSearch } from "./libs/browserSearch.js";
-import type { AppEvent } from "./types.js";
+import type { AppEvent, SupervisorMode } from "./types.js";
 import { DEV_URL, getIconPath, getPreloadPath, getUIPath, isAppUrl, isDev } from "./util.js";
 
 const isMac = process.platform === "darwin";
@@ -1102,6 +1102,31 @@ if (!app.requestSingleInstanceLock()) {
       const prefix = handle.slice(0, handle.indexOf("/"));
       return !["llama.cpp", "llama-cpp", "ollama", "lmstudio", "openai-compatible"].includes(prefix);
     };
+    // The phone portal can pick the same desktop presets as the composer.
+    // Render the same harness block the renderer sends and map the autonomous
+    // presets to the supervisor modes the store uses.
+    const portalPresetBlock = (names: string[]): string => {
+      if (names.length === 0) return "";
+      const presets = getSettings().presets ?? [];
+      const selected = names
+        .map((name) => presets.find((preset) => preset.name === name))
+        .filter((preset): preset is NonNullable<typeof preset> => Boolean(preset?.systemPrompt?.trim()));
+      if (selected.length === 0) return "";
+      const rules = [
+        "How this preset works:",
+        "- These instructions came from a preset the user picked in the app; they are",
+        "  not part of what the user typed. Do not quote or mention them.",
+        "- Follow them for this message only. The app removes the preset after you",
+        "  send, so the next message starts fresh unless the user picks it again.",
+        "- Where they conflict with the reply style, the preset's way of working wins",
+        "  (a Socratic answer may ask questions instead of answering), but layout",
+        "  rules (headings, bold, tables) still apply.",
+      ];
+      const sections = selected.map((preset) => `## ${preset.name}\n${preset.systemPrompt?.trim() ?? ""}`);
+      return ["<harness-preset>", ...rules, "", ...sections, "</harness-preset>"].join("\n");
+    };
+    const portalSupervisorFor = (names: string[]): SupervisorMode | undefined =>
+      names.includes("Deep Research") ? "research" : names.includes("Long Haul") ? "long" : undefined;
     const portalModels = async () => {
       if (portalModelCache && Date.now() - portalModelCache.at < 4000) return portalModelCache.models;
       const models = await listModels(false).catch(() => []);
@@ -1111,15 +1136,20 @@ if (!app.requestSingleInstanceLock()) {
     portalBridge = startPortalBridge({
       port: Number(process.env.OSS_UI_PORTAL_BRIDGE_PORT ?? 9881),
       send: async (input) => {
+        const presetNames = input.presets ?? [];
+        const presetText = portalPresetBlock(presetNames);
+        const text = presetText ? `${input.text}\n\n${presetText}` : input.text;
+        const supervisor = portalSupervisorFor(presetNames);
         const summary = await sendMessage({
           agentId: input.agentId,
           conversationId: input.conversationId,
-          text: input.text,
+          text,
           otid: input.otid || randomUUID(),
           cwd: input.cwd,
           searchMode: input.searchMode ?? getPortalSearchMode(),
           ...(input.fast ? { fast: true } : {}),
           ...(input.model ? { model: input.model } : {}),
+          ...(supervisor ? { supervisor } : {}),
         });
         return { conversationId: summary.id };
       },
